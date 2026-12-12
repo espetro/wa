@@ -169,13 +169,13 @@ test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async ()
     assert.equal(badReq.code, 1)
   })
 
-  const missing = await runCli(["status"], { WA_SOCKET: "/tmp/wa-definitely-missing.sock", WA_TOKEN: TOKEN })
+  const missing = await runCli(["status"], { WA_SOCKET: "/tmp/wa-definitely-missing.sock", WA_TOKEN: TOKEN, WA_AUTOSTART: "0" })
   assert.equal(missing.code, 3)
   assert.match(missing.stderr, /cannot reach hub/)
 })
 
 test("stubs print not implemented yet and exit 1", async () => {
-  for (const cmd of ["tui", "daemon", "pair", "import"]) {
+  for (const cmd of ["tui", "pair", "import"]) {
     const res = await runCli([cmd])
     assert.equal(res.code, 1)
     assert.match(res.stderr, /not implemented yet/)

@@ -32,7 +32,8 @@ Commands:
   token create [--profile <name>]             create an agent token
   doctor                        PII-scrubbed diagnostics
   mcp                           MCP server over stdio
-  tui | daemon | pair | import  not implemented yet
+  daemon run|start|stop|status  manage the hub daemon
+  tui | pair | import           not implemented yet
 `
 
 interface Flags {
@@ -146,7 +147,11 @@ export async function run(argv: string[]): Promise<number> {
     process.stdout.write(HELP)
     return flags.help ? 0 : 1
   }
-  if (cmd === "tui" || cmd === "daemon" || cmd === "pair" || cmd === "import") {
+  if (cmd === "daemon") {
+    const { runDaemon } = await import("./daemon.ts")
+    return runDaemon(pos.slice(1))
+  }
+  if (cmd === "tui" || cmd === "pair" || cmd === "import") {
     process.stderr.write(`wa ${cmd}: not implemented yet\n`)
     return 1
   }
@@ -156,6 +161,10 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
+  if (process.env.WA_AUTOSTART !== "0") {
+    const { ensureHub } = await import("./daemon.ts")
+    await ensureHub()
+  }
   const client = clientFor(flags)
   try {
     switch (cmd) {
