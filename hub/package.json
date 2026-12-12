@@ -2,9 +2,14 @@
   "name": "wa-hub",
   "private": true,
   "type": "module",
-  "bin": { "wa": "src/cli/main.ts" },
+  "bin": {
+    "wa": "src/cli/main.ts"
+  },
   "scripts": {
     "test": "node --test test/",
     "start": "node src/cli/main.ts"
+  },
+  "dependencies": {
+    "tui": "0.4.1"
   }
 }

@@ -1,0 +1,352 @@
+// A fake hub for the TUI tests: the same unix-socket NDJSON protocol as
+// hub/test/cli/fake-hub.ts, with mutable chats, messages, drafts, SendGuard
+// delays and errors, and a way to drop connections to test reconnects.
+//
+// Fake names only. Never touches the real WhatsApp daemon.
+
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createServer, type Server, type Socket } from "node:net"
+
+export const TUI_TOKEN = "tui-test-token"
+
+export interface FakeChat {
+  chat: string
+  name: string
+  group: boolean
+  unread: number
+  mentioned: boolean
+  pinned: boolean
+  archived: boolean
+  lastTime: number
+  preview: string
+}
+
+export interface FakeMessage {
+  id: string
+  chat: string
+  chatName: string
+  sender: string
+  senderName: string
+  fromMe: boolean
+  text: string
+  time: number
+  hasMedia: boolean
+  replyTo?: string
+}
+
+export interface FakeDraft {
+  id: string
+  chat: { id: string; name: string }
+  agent: string
+  text: string
+  state: "pending" | "sent" | "discarded" | "stale"
+  revision: number
+  createdAt: number
+  updatedAt: number
+  history: { text: string; at: number }[]
+}
+
+export interface FakeHubExtOptions {
+  chats?: FakeChat[]
+  messages?: Record<string, FakeMessage[]>
+  drafts?: FakeDraft[]
+  /** Per-method error responses. */
+  errors?: Record<string, { code: string; message: string }>
+  /** Delay in ms before answering a method (e.g. send). */
+  delays?: Record<string, number>
+  /** Events sent right after a subscribe ack. */
+  events?: Record<string, unknown>[]
+  /** A function called on each request; return a result or `{ error }` to override. */
+  onRequest?: (method: string, params: Record<string, unknown>) => unknown
+}
+
+export interface FakeHubExt {
+  path: string
+  dir: string
+  chats: FakeChat[]
+  messages: Record<string, FakeMessage[]>
+  drafts: FakeDraft[]
+  requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
+  push(event: Record<string, unknown>): void
+  /** Drop all live connections, as a hub restart would. */
+  dropConnections(): void
+  close(): Promise<void>
+}
+
+export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<FakeHubExt> {
+  const dir = mkdtempSync(join(tmpdir(), "wa-tui-fake-"))
+  const path = join(dir, "hub.sock")
+  const requests: FakeHubExt["requests"] = []
+  const sockets = new Set<Socket>()
+  const subscribers = new Set<Socket>()
+  const chats = opts.chats ?? defaultChats()
+  const messages = opts.messages ?? defaultMessages()
+  const drafts = opts.drafts ?? []
+  const errors = opts.errors ?? {}
+  const delays = opts.delays ?? {}
+  const events = opts.events ?? []
+
+  const server: Server = createServer((sock) => {
+    sockets.add(sock)
+    let buf = ""
+    sock.setEncoding("utf8")
+    sock.on("data", (chunk: string) => {
+      buf += chunk
+      let nl = buf.indexOf("\n")
+      while (nl >= 0) {
+        const line = buf.slice(0, nl)
+        buf = buf.slice(nl + 1)
+        if (line.trim()) handle(sock, line)
+        nl = buf.indexOf("\n")
+      }
+    })
+    sock.on("close", () => {
+      sockets.delete(sock)
+      subscribers.delete(sock)
+    })
+    sock.on("error", () => {})
+  })
+
+  function handle(sock: Socket, line: string): void {
+    let req: { id?: number; method?: string; params?: Record<string, unknown>; auth?: string }
+    try {
+      req = JSON.parse(line)
+    } catch {
+      return
+    }
+    const method = typeof req.method === "string" ? req.method : ""
+    const params = req.params ?? {}
+    requests.push({ method, params, auth: req.auth })
+    const reply = (payload: unknown): void => {
+      const send = (): void => {
+        if (!sock.destroyed) sock.write(JSON.stringify({ id: req.id, ...payload }) + "\n")
+      }
+      const delay = delays[method]
+      if (delay && delay > 0) setTimeout(send, delay)
+      else send()
+    }
+
+    if (req.auth !== TUI_TOKEN) {
+      reply({ error: { code: "denied", message: "bad token" } })
+      return
+    }
+    const forced = errors[method]
+    if (forced) {
+      reply({ error: forced })
+      return
+    }
+    if (opts.onRequest) {
+      const custom = opts.onRequest(method, params)
+      if (custom !== undefined) {
+        reply(custom as Record<string, unknown>)
+        return
+      }
+    }
+
+    switch (method) {
+      case "status":
+        reply({ result: { connected: true, send_allowed: true, profile: "human" } })
+        return
+      case "chats":
+        reply({ result: chats })
+        return
+      case "read": {
+        const chat = String(params.chat ?? "")
+        const all = messages[chat] ?? []
+        const before = params.before !== undefined ? Number(params.before) : undefined
+        const filtered = before !== undefined ? all.filter((msg) => msg.time < before) : all
+        const limit = typeof params.limit === "number" ? params.limit : 50
+        reply({ result: filtered.slice(-limit) })
+        return
+      }
+      case "draft.list":
+        reply({ result: drafts.filter((draft) => draft.state === "pending" || draft.state === "stale") })
+        return
+      case "draft.approve": {
+        const draft = drafts.find((item) => item.id === params.id)
+        if (!draft) {
+          reply({ error: { code: "not_found", message: "unknown draft" } })
+          return
+        }
+        if (draft.state !== "pending") {
+          reply({ error: { code: "bad_request", message: `draft ${draft.id} is ${draft.state}` } })
+          return
+        }
+        const text = typeof params.text === "string" ? params.text : draft.text
+        draft.state = "sent"
+        const chat = chats.find((item) => item.chat === draft.chat.id)
+        const sent: FakeMessage = {
+          id: `sent-${draft.id}`,
+          chat: draft.chat.id,
+          chatName: draft.chat.name,
+          sender: "me",
+          senderName: "Me",
+          fromMe: true,
+          text,
+          time: Math.floor(Date.now() / 1000),
+          hasMedia: false,
+        }
+        messages[draft.chat.id] = [...(messages[draft.chat.id] ?? []), sent]
+        if (chat) chat.preview = text
+        reply({ result: draft })
+        return
+      }
+      case "draft.discard": {
+        const draft = drafts.find((item) => item.id === params.id)
+        if (draft) draft.state = "discarded"
+        reply({ result: draft ?? { id: params.id, state: "discarded" } })
+        return
+      }
+      case "send": {
+        const chat = String(params.chat ?? "")
+        const text = String(params.text ?? "")
+        const target = chats.find((item) => item.chat === chat)
+        const sent: FakeMessage = {
+          id: `sent-${requests.length}`,
+          chat,
+          chatName: target?.name ?? chat,
+          sender: "me",
+          senderName: "Me",
+          fromMe: true,
+          text,
+          time: Math.floor(Date.now() / 1000),
+          hasMedia: false,
+        }
+        messages[chat] = [...(messages[chat] ?? []), sent]
+        if (target) {
+          target.preview = text
+          target.lastTime = sent.time
+        }
+        reply({ result: { ok: true } })
+        return
+      }
+      case "mark_read": {
+        const target = chats.find((item) => item.chat === params.chat)
+        if (target) {
+          target.unread = 0
+          target.mentioned = false
+        }
+        reply({ result: { ok: true } })
+        return
+      }
+      case "subscribe": {
+        reply({ result: { subscribed: true } })
+        subscribers.add(sock)
+        for (const ev of events) sock.write(JSON.stringify(ev) + "\n")
+        return
+      }
+      default:
+        reply({ error: { code: "bad_request", message: `unknown method ${method}` } })
+    }
+  }
+
+  await new Promise<void>((resolve) => server.listen(path, resolve))
+
+  return {
+    path,
+    dir,
+    chats,
+    messages,
+    drafts,
+    requests,
+    push(event: Record<string, unknown>) {
+      for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")
+    },
+    dropConnections() {
+      for (const sock of sockets) sock.destroy()
+    },
+    close() {
+      for (const sock of sockets) sock.destroy()
+      return new Promise<void>((resolve) => {
+        server.close(() => {
+          rmSync(dir, { recursive: true, force: true })
+          resolve()
+        })
+      })
+    },
+  }
+}
+
+export function defaultChats(): FakeChat[] {
+  return [
+    {
+      chat: "p_1",
+      name: "family-ppas",
+      group: true,
+      unread: 2,
+      mentioned: true,
+      pinned: true,
+      archived: false,
+      lastTime: 1800000000,
+      preview: "see you monday",
+    },
+    {
+      chat: "p_2",
+      name: "boss",
+      group: false,
+      unread: 0,
+      mentioned: false,
+      pinned: false,
+      archived: false,
+      lastTime: 1799999000,
+      preview: "ok",
+    },
+    {
+      chat: "p_3",
+      name: "weekend-hikers",
+      group: true,
+      unread: 1,
+      mentioned: false,
+      pinned: false,
+      archived: false,
+      lastTime: 1799998000,
+      preview: "trail map",
+    },
+  ]
+}
+
+export function defaultMessages(): Record<string, FakeMessage[]> {
+  return {
+    p_1: [
+      {
+        id: "m1",
+        chat: "p_1",
+        chatName: "family-ppas",
+        sender: "p_a",
+        senderName: "Ana",
+        fromMe: false,
+        text: "hi",
+        time: 1799999000,
+        hasMedia: false,
+      },
+      {
+        id: "m2",
+        chat: "p_1",
+        chatName: "family-ppas",
+        sender: "p_b",
+        senderName: "Me",
+        fromMe: true,
+        text: "see you monday",
+        time: 1800000000,
+        hasMedia: false,
+        replyTo: "m1",
+      },
+    ],
+    p_2: [
+      {
+        id: "m3",
+        chat: "p_2",
+        chatName: "boss",
+        sender: "p_c",
+        senderName: "Bo",
+        fromMe: false,
+        text: "ok",
+        time: 1799999000,
+        hasMedia: false,
+      },
+    ],
+    p_3: [],
+  }
+}
