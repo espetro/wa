@@ -175,7 +175,7 @@ test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async ()
 })
 
 test("stubs print not implemented yet and exit 1", async () => {
-  for (const cmd of ["tui", "import"]) {
+  for (const cmd of ["tui"]) {
     const res = await runCli([cmd])
     assert.equal(res.code, 1)
     assert.match(res.stderr, /not implemented yet/)

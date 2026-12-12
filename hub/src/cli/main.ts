@@ -32,7 +32,9 @@ Commands:
   doctor [--bundle <dir>]               PII-scrubbed diagnostics
   mcp                           MCP server over stdio
   daemon run|start|stop|status  manage the hub daemon
-  tui | import                  not implemented yet
+  import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
+                                  adopt nchat keys/theme/app config and sessions
+  tui                           not implemented yet
 `
 
 interface Flags {
@@ -49,11 +51,15 @@ interface Flags {
   phone?: string
   force?: boolean
   bundle?: string
+  from?: string
+  out?: string
+  dryRun: boolean
+  adoptSession: boolean
   help: boolean
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
-  const flags: Flags = { json: false, help: false }
+  const flags: Flags = { json: false, help: false, dryRun: false, adoptSession: false }
   const pos: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -79,6 +85,10 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--phone") flags.phone = next()
     else if (a === "--force") flags.force = true
     else if (a === "--bundle") flags.bundle = next()
+    else if (a === "--from") flags.from = next()
+    else if (a === "--out") flags.out = next()
+    else if (a === "--dry-run") flags.dryRun = true
+    else if (a === "--adopt-session") flags.adoptSession = true
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -129,7 +139,7 @@ export async function run(argv: string[]): Promise<number> {
     const { runDaemon } = await import("./daemon.ts")
     return runDaemon(pos.slice(1))
   }
-  if (cmd === "tui" || cmd === "import") {
+  if (cmd === "tui") {
     process.stderr.write(`wa ${cmd}: not implemented yet\n`)
     return 1
   }
@@ -140,6 +150,27 @@ export async function run(argv: string[]): Promise<number> {
   if (cmd === "pair" || cmd === "doctor") {
     const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
     return cmd === "pair" ? pairCommand(flags) : doctorCommand(flags)
+  }
+  if (cmd === "import") {
+    if (pos[1] !== "nchat") {
+      process.stderr.write("usage: wa import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]\n")
+      return 1
+    }
+    const { importNchat, formatSummary } = await import("../importers/nchat.ts")
+    try {
+      const result = importNchat({
+        from: flags.from,
+        out: flags.out,
+        dryRun: flags.dryRun,
+        adoptSession: flags.adoptSession,
+      })
+      if (jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })) emitJson(result)
+      else process.stdout.write(formatSummary(result))
+      return 0
+    } catch (e) {
+      process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
   }
 
   const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
