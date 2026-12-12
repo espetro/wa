@@ -121,7 +121,9 @@ export class HubConnection {
 }
 
 export function describeError(err: unknown): string {
-  if (isHubError(err)) return `${err.code}: ${err.message}`
-  if (err instanceof Error) return err.message
+  if (err instanceof Error) {
+    if (isHubError(err)) return `${err.code}: ${err.message}`
+    return err.message
+  }
   return String(err)
 }

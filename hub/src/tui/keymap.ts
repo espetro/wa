@@ -172,7 +172,9 @@ export function buildKeymap(config: KeyConfig = {}): Keymap {
   for (const id of Object.keys(ACTIONS) as ActionId[]) {
     const spec = ACTIONS[id]
     const keys = overrides.get(id) ?? spec.keys
-    bindings[id] = [...keys]
+    const copy: string[] = []
+    for (const key of keys) copy.push(key)
+    bindings[id] = copy
   }
   return {
     bindings,

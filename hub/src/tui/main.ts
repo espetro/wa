@@ -29,7 +29,16 @@ import {
   str,
 } from "./model.ts"
 import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme.ts"
-import { drawComposer, drawHelpOverlay, drawListPane, drawStatusBar, drawThreadPane, drawWhichKey, inside, threadRows } from "./view.ts"
+import {
+  drawComposer,
+  drawHelpOverlay,
+  drawListPane,
+  drawStatusBar,
+  drawThreadPane,
+  drawWhichKey,
+  inside,
+  threadRows,
+} from "./view.ts"
 
 export interface RunTuiOptions {
   socket?: string
@@ -173,7 +182,7 @@ function nowSeconds(): number {
 export function createTui(opts: RunTuiOptions = {}): TuiController {
   const keymap = buildKeymap(loadKeyConfig(opts.configPath))
   const noColor = noColorRequested()
-  let shadeOverride = ""
+  let shadeOverride = process.env.COLORFGBG ?? ""
   let lastFrame: Frame | null = null
   let started = false
   let stopped = false
@@ -435,6 +444,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       }
       return
     }
+    if (type === "send.queued") {
+      const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
+      const sendsIn = num(data.sendsIn !== undefined ? data.sendsIn : data.sends_in, 0)
+      state.send = { status: "queued", text: state.composer, queuedAt: nowSeconds() + sendsIn, error: "" }
+      state.notice = `queued, sends in ${sendsIn}s`
+      return
+    }
     if (type.startsWith("draft.")) {
       const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
       const draft = normalizeDraft(data.draft ?? data)
@@ -484,8 +500,18 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = "sending..."
     redraw()
     try {
-      await conn.call("send", { chat: chatId, text })
+      const result = await conn.call("send", { chat: chatId, text })
       if (stopped) return
+      if (result && typeof result === "object") {
+        const r = result as Record<string, unknown>
+        if (r.queued === true) {
+          const sendsIn = num(r.sendsIn !== undefined ? r.sendsIn : r.sends_in, 0)
+          state.send = { status: "queued", text, queuedAt: nowSeconds() + sendsIn, error: "" }
+          state.notice = `queued, sends in ${sendsIn}s`
+          redraw()
+          return
+        }
+      }
       if (state.composer === text) {
         state.composer = ""
         state.composerCursor = 0
@@ -973,6 +999,12 @@ export async function runTui(opts: RunTuiOptions = {}): Promise<number> {
     return 0
   }
   appHandle = runApp(options)
+  // tui-sdk only asks OSC 11 itself when RGB surfaces are on. We keep surfaces
+  // off (no RGB cells), so ask for the background here; the reply arrives as a
+  // `reply` key and only selects which ANSI palette indexes we emphasize.
+  if (process.stdout.isTTY && process.env.TERM !== "linux") {
+    process.stdout.write("\x1b]11;?\x07")
+  }
   await controller.start()
   const code = await appHandle.done()
   controller.stop()

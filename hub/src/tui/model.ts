@@ -58,9 +58,10 @@ export function bool(value: unknown): boolean {
 }
 
 export function rows(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) return []
   const out: Record<string, unknown>[] = []
-  for (const item of value) {
+  if (!Array.isArray(value)) return out
+  const list: unknown[] = value
+  for (const item of list) {
     if (item && typeof item === "object") out.push(item as Record<string, unknown>)
   }
   return out
