@@ -32,7 +32,9 @@ Commands:
   token create [--profile <name>]             create an agent token
   doctor                        PII-scrubbed diagnostics
   mcp                           MCP server over stdio
-  tui | daemon | pair | import  not implemented yet
+  import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
+                                  adopt nchat keys/theme/app config and sessions
+  tui | daemon | pair           not implemented yet
 `
 
 interface Flags {
@@ -44,11 +46,15 @@ interface Flags {
   events?: string[]
   replyTo?: string
   note?: string
+  from?: string
+  out?: string
+  dryRun: boolean
+  adoptSession: boolean
   help: boolean
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
-  const flags: Flags = { json: false, help: false }
+  const flags: Flags = { json: false, help: false, dryRun: false, adoptSession: false }
   const pos: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -69,6 +75,10 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--events") flags.events = next().split(",").filter(Boolean)
     else if (a === "--reply-to") flags.replyTo = next()
     else if (a === "--note") flags.note = next()
+    else if (a === "--from") flags.from = next()
+    else if (a === "--out") flags.out = next()
+    else if (a === "--dry-run") flags.dryRun = true
+    else if (a === "--adopt-session") flags.adoptSession = true
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -146,13 +156,34 @@ export async function run(argv: string[]): Promise<number> {
     process.stdout.write(HELP)
     return flags.help ? 0 : 1
   }
-  if (cmd === "tui" || cmd === "daemon" || cmd === "pair" || cmd === "import") {
+  if (cmd === "tui" || cmd === "daemon" || cmd === "pair") {
     process.stderr.write(`wa ${cmd}: not implemented yet\n`)
     return 1
   }
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
     return runMcp(flags.profile)
+  }
+  if (cmd === "import") {
+    if (pos[1] !== "nchat") {
+      process.stderr.write("usage: wa import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]\n")
+      return 1
+    }
+    const { importNchat, formatSummary } = await import("../importers/nchat.ts")
+    try {
+      const result = importNchat({
+        from: flags.from,
+        out: flags.out,
+        dryRun: flags.dryRun,
+        adoptSession: flags.adoptSession,
+      })
+      if (jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })) emitJson(result)
+      else process.stdout.write(formatSummary(result))
+      return 0
+    } catch (e) {
+      process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
   }
 
   const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
