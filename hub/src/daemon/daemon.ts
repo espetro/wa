@@ -1,0 +1,779 @@
+// The hub daemon: NDJSON-over-unix-socket server implementing docs/PROTOCOL.md.
+// All network access goes through an injected NetworkPort factory; all state
+// (tokens, audit, alias secret) lives under stateDir.
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs"
+import { randomBytes } from "node:crypto"
+import { join } from "node:path"
+import {
+  type ChatRef,
+  type Message,
+  type Profile,
+  type RawProfile,
+  canDraft,
+  canRead,
+  makeAliaser,
+  projectMessage,
+  resolveProfile,
+} from "../profile.ts"
+import {
+  type AuditPort,
+  type ChatSummary,
+  type Clock,
+  type NetEvent,
+  type NetMessage,
+  type NetworkPort,
+} from "../ports.ts"
+import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
+import { AuditLog } from "./audit.ts"
+import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
+import { TokenStore } from "./tokens.ts"
+import type { Conn, Transport } from "./transport.ts"
+
+export type ErrorCode = "denied" | "bad_request" | "unavailable" | "not_found" | "internal"
+
+export class HubError extends Error {
+  code: ErrorCode
+  constructor(code: ErrorCode, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+const HUMAN_RAW: RawProfile = {
+  read: { chats: ["*"], fields: ["text", "time", "sender", "media", "raw_ids"] },
+  draft: { chats: ["*"] },
+}
+
+const KNOWN_EVENTS = [
+  "message",
+  "mention",
+  "reaction",
+  "connection",
+  "draft.put",
+  "draft.approved",
+  "draft.discarded",
+  "draft.stale",
+  "draft.expired",
+]
+
+interface ClientCtx {
+  conn: Conn
+  profile: Profile | null
+  tokenId: string | null
+  rawToken: string | null
+  isHuman: boolean
+  agentId: string
+  subscriptions: Set<string> | null
+  closed: boolean
+  queue: Promise<void>
+}
+
+export interface DaemonOptions {
+  transport: Transport
+  socketPath: string
+  /** Factory for the network adapter; called on start and after each drop. */
+  network: () => Promise<NetworkPort>
+  profiles?: Record<string, RawProfile>
+  stateDir: string
+  clock?: Clock
+  audit?: AuditPort
+  sendGuard?: SendGuard
+  drafts?: DraftStore
+  sendPolicy?: Partial<SendPolicy>
+  aliasSecret?: string
+  reconnectMs?: number
+  directoryTtlMs?: number
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function toMessage(nm: NetMessage): Message {
+  return {
+    id: nm.id,
+    chat: { id: nm.chat, name: nm.chatName },
+    sender: nm.sender,
+    senderName: nm.senderName,
+    text: nm.text,
+    time: nm.time,
+    hasMedia: nm.hasMedia,
+  }
+}
+
+export class Daemon {
+  readonly socketPath: string
+  private opts: DaemonOptions
+  private transport: Transport
+  private stateDir: string
+  private clock: Clock
+  private audit!: AuditPort
+  private sendGuard!: SendGuard
+  private drafts!: DraftStore
+  private tokens!: TokenStore
+  private rawProfiles: Record<string, RawProfile>
+  private profileCache = new Map<string, Profile>()
+  private alias!: (v: string) => string
+  private net: NetworkPort | null = null
+  private connected = false
+  private closed = false
+  private subscribers = new Set<ClientCtx>()
+  private draftIndex = new Map<string, Draft>()
+  private dirCache: { at: number; chats: ChatSummary[] } | null = null
+  private chatNames = new Map<string, string>()
+
+  private constructor(opts: DaemonOptions) {
+    this.opts = opts
+    this.transport = opts.transport
+    this.socketPath = opts.socketPath
+    this.stateDir = opts.stateDir
+    this.clock = opts.clock ?? { now: () => Math.floor(Date.now() / 1000) }
+    this.rawProfiles = { ...(opts.profiles ?? {}), human: HUMAN_RAW }
+    this.init()
+  }
+
+  static create(opts: DaemonOptions): Daemon {
+    return new Daemon(opts)
+  }
+
+  private init(): void {
+    mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
+    try {
+      chmodSync(this.stateDir, 0o700)
+    } catch {
+      // best effort
+    }
+
+    let secret = this.opts.aliasSecret
+    if (!secret) {
+      const secretPath = join(this.stateDir, "alias.secret")
+      try {
+        secret = readFileSync(secretPath, "utf8").trim()
+      } catch {
+        secret = randomBytes(32).toString("hex")
+        writeFileSync(secretPath, secret + "\n")
+        try {
+          chmodSync(secretPath, 0o600)
+        } catch {
+          // best effort
+        }
+      }
+    }
+    this.alias = makeAliaser(secret)
+
+    this.audit = this.opts.audit ?? new AuditLog(join(this.stateDir, "audit.jsonl"))
+    this.sendGuard =
+      this.opts.sendGuard ??
+      new SendGuard({ policy: this.opts.sendPolicy, audit: this.audit })
+    this.tokens = new TokenStore(this.stateDir, { now: () => this.clock.now() })
+    this.tokens.ensureHuman()
+    this.drafts =
+      this.opts.drafts ??
+      new DraftStore({ now: () => this.clock.now(), emit: (e) => this.onDraftEvent(e) })
+
+    this.transport.onConnection((conn) => this.onConn(conn))
+  }
+
+  get humanToken(): string {
+    return this.tokens.ensureHuman()
+  }
+
+  async listen(): Promise<void> {
+    await this.transport.listen(this.socketPath)
+    void this.runNetwork()
+  }
+
+  async close(): Promise<void> {
+    this.closed = true
+    if (this.net) {
+      try {
+        await this.net.close()
+      } catch {
+        // best effort
+      }
+      this.net = null
+    }
+    await this.transport.close()
+  }
+
+  // ---- network lifecycle ----
+
+  private async runNetwork(): Promise<void> {
+    const retry = this.opts.reconnectMs ?? 1000
+    for (;;) {
+      if (this.closed) return
+      try {
+        const port = await this.opts.network()
+        this.net = port
+        this.connected = true
+        await this.pump(port)
+      } catch {
+        // factory failed or pump threw; fall through to retry
+      }
+      this.connected = false
+      this.net = null
+      if (this.closed) return
+      await sleep(retry)
+    }
+  }
+
+  private async pump(port: NetworkPort): Promise<void> {
+    const it = port.events()[Symbol.asyncIterator]()
+    for (;;) {
+      const r = await it.next()
+      if (r.done) return
+      this.onNetEvent(r.value)
+    }
+  }
+
+  // ---- fan-out ----
+
+  private fanout(event: string, payloadFor: (ctx: ClientCtx) => unknown): void {
+    for (const ctx of this.subscribers) {
+      if (ctx.closed) continue
+      if (ctx.subscriptions && !ctx.subscriptions.has(event)) continue
+      let data: unknown
+      try {
+        data = payloadFor(ctx)
+      } catch {
+        continue
+      }
+      if (data === null || data === undefined) continue
+      try {
+        ctx.conn.send(JSON.stringify({ event, data }))
+      } catch {
+        // connection is going away
+      }
+    }
+  }
+
+  private onNetEvent(e: NetEvent): void {
+    switch (e.type) {
+      case "message":
+      case "mention":
+        this.onMessageEvent(e.type, e.message)
+        break
+      case "reaction":
+        this.onReactionEvent(e)
+        break
+      case "connection":
+        this.fanout("connection", () => ({ connected: e.connected }))
+        break
+    }
+  }
+
+  private onMessageEvent(kind: "message" | "mention", nm: NetMessage): void {
+    this.drafts.sweep()
+    if (!nm.fromMe) this.drafts.onIncoming(nm.chat)
+    this.chatNames.set(nm.chat, nm.chatName)
+    const m = toMessage(nm)
+    this.fanout(kind, (ctx) => {
+      if (ctx.isHuman) return { chat: nm.chat, message: nm }
+      const proj = projectMessage(ctx.profile as Profile, m, this.alias, this.clock.now())
+      if (!proj) return null
+      return { chat: this.alias(nm.chat), message: proj }
+    })
+  }
+
+  private onReactionEvent(e: Extract<NetEvent, { type: "reaction" }>): void {
+    const name = this.chatNames.get(e.chat) ?? e.chat
+    const chatRef: ChatRef = { id: e.chat, name }
+    this.fanout("reaction", (ctx) => {
+      if (!canRead(ctx.profile as Profile, chatRef)) return null
+      return {
+        chat: ctx.isHuman ? e.chat : this.alias(e.chat),
+        messageId: e.messageId,
+        emoji: e.emoji,
+        from: ctx.isHuman ? e.from : this.alias(e.from),
+      }
+    })
+  }
+
+  private draftOfEvent(e: DraftEvent): Draft {
+    return e.draft
+  }
+
+  private onDraftEvent(e: DraftEvent): void {
+    const d = this.draftOfEvent(e)
+    this.draftIndex.set(d.id, d)
+    this.fanout(e.type, (ctx) => {
+      if (!ctx.isHuman && !canDraft(ctx.profile as Profile, d.chat)) return null
+      if (ctx.isHuman) return e
+      const draft = { ...d, chat: { id: this.alias(d.chat.id), name: d.chat.name } }
+      if (e.type === "draft.approved") {
+        return { type: e.type, draft, finalText: e.finalText, edited: e.edited }
+      }
+      return { type: e.type, draft }
+    })
+  }
+
+  // ---- connections and dispatch ----
+
+  private onConn(conn: Conn): void {
+    const ctx: ClientCtx = {
+      conn,
+      profile: null,
+      tokenId: null,
+      rawToken: null,
+      isHuman: false,
+      agentId: "",
+      subscriptions: null,
+      closed: false,
+      queue: Promise.resolve(),
+    }
+    conn.onLine((line) => {
+      ctx.queue = ctx.queue.then(() => this.dispatch(ctx, line))
+    })
+    conn.onClose(() => {
+      ctx.closed = true
+      this.subscribers.delete(ctx)
+    })
+  }
+
+  private respond(ctx: ClientCtx, id: unknown, result: unknown): void {
+    if (ctx.closed) return
+    try {
+      ctx.conn.send(JSON.stringify({ id, result }))
+    } catch {
+      // going away
+    }
+  }
+
+  private respondError(ctx: ClientCtx, id: unknown, code: ErrorCode, message: string): void {
+    if (ctx.closed) return
+    try {
+      ctx.conn.send(JSON.stringify({ id, error: { code, message } }))
+    } catch {
+      // going away
+    }
+  }
+
+  private auditReq(
+    ctx: ClientCtx,
+    method: string,
+    params: Record<string, unknown>,
+    allowed: boolean,
+    reason?: string,
+  ): void {
+    const chatParam = params.chat
+    let size: number | undefined
+    if (typeof params.text === "string") size = params.text.length
+    this.audit.record({
+      ts: this.clock.now(),
+      actor: ctx.profile?.name ?? "anonymous",
+      action: method,
+      chatAlias: typeof chatParam === "string" ? this.alias(chatParam) : undefined,
+      size,
+      allowed,
+      reason,
+    })
+  }
+
+  private async dispatch(ctx: ClientCtx, line: string): Promise<void> {
+    let req: { id?: unknown; method?: unknown; params?: unknown; auth?: unknown }
+    try {
+      req = JSON.parse(line)
+    } catch {
+      this.respondError(ctx, null, "bad_request", "invalid JSON")
+      return
+    }
+    if (req === null || typeof req !== "object") {
+      this.respondError(ctx, null, "bad_request", "invalid request")
+      return
+    }
+    const id = req.id ?? null
+    const method = typeof req.method === "string" ? req.method : ""
+    const params =
+      req.params !== null && typeof req.params === "object" && !Array.isArray(req.params)
+        ? (req.params as Record<string, unknown>)
+        : {}
+
+    if (!ctx.profile) {
+      const token = typeof req.auth === "string" ? req.auth : null
+      const who = token ? this.tokens.resolve(token) : null
+      if (!who) {
+        this.auditReq(ctx, method || "auth", params, false, "invalid or missing token")
+        this.respondError(ctx, id, "denied", token ? "invalid token" : "auth required")
+        return
+      }
+      try {
+        ctx.profile = this.profileFor(who.profile)
+      } catch (e) {
+        this.auditReq(ctx, method || "auth", params, false, "unknown profile")
+        this.respondError(ctx, id, "denied", e instanceof Error ? e.message : "unknown profile")
+        return
+      }
+      ctx.tokenId = who.id
+      ctx.agentId = who.id
+      ctx.rawToken = token
+      ctx.isHuman = ctx.profile.name === "human"
+    }
+
+    if (req.auth !== undefined && req.auth !== ctx.rawToken) {
+      this.auditReq(ctx, method || "auth", params, false, "token mismatch")
+      this.respondError(ctx, id, "denied", "token mismatch")
+      return
+    }
+
+    if (!method) {
+      this.auditReq(ctx, "invalid", params, false, "missing method")
+      this.respondError(ctx, id, "bad_request", "missing method")
+      return
+    }
+
+    try {
+      const result = await this.route(ctx, method, params)
+      this.auditReq(ctx, method, params, true)
+      this.respond(ctx, id, result)
+      if (method === "subscribe") this.subscribers.add(ctx)
+    } catch (e) {
+      const code = e instanceof HubError ? e.code : e instanceof SendDenied ? "denied" : "internal"
+      const message = e instanceof Error ? e.message : String(e)
+      this.auditReq(ctx, method, params, false, message)
+      this.respondError(ctx, id, code, message)
+    }
+  }
+
+  private profileFor(name: string): Profile {
+    const cached = this.profileCache.get(name)
+    if (cached) return cached
+    const p = resolveProfile(this.rawProfiles, name)
+    this.profileCache.set(name, p)
+    return p
+  }
+
+  private requireNet(): NetworkPort {
+    if (!this.net) throw new HubError("unavailable", "network adapter not connected")
+    return this.net
+  }
+
+  private async netCall<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (e) {
+      if (e instanceof HubError) throw e
+      throw new HubError("unavailable", e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  private requireHuman(ctx: ClientCtx): void {
+    if (!ctx.isHuman) throw new HubError("denied", "human only")
+  }
+
+  private outId(ctx: ClientCtx, jid: string): string {
+    return ctx.isHuman ? jid : this.alias(jid)
+  }
+
+  private outDraft(ctx: ClientCtx, d: Draft): unknown {
+    if (ctx.isHuman) return d
+    return { ...d, chat: { id: this.alias(d.chat.id), name: d.chat.name } }
+  }
+
+  // ---- chat directory: resolves raw jids and agent aliases to ChatRef ----
+
+  private async directory(): Promise<ChatSummary[]> {
+    const ttl = (this.opts.directoryTtlMs ?? 5000) / 1000
+    if (this.dirCache && this.clock.now() - this.dirCache.at < ttl) return this.dirCache.chats
+    const chats = await this.netCall(() => this.requireNet().chats())
+    this.dirCache = { at: this.clock.now(), chats }
+    for (const c of chats) this.chatNames.set(c.chat, c.name)
+    return chats
+  }
+
+  private async resolveChat(_ctx: ClientCtx, param: unknown): Promise<ChatRef> {
+    if (typeof param !== "string" || param.length === 0) {
+      throw new HubError("bad_request", "chat required")
+    }
+    const chats = await this.directory()
+    for (const c of chats) {
+      if (c.chat === param) return { id: c.chat, name: c.name }
+    }
+    for (const c of chats) {
+      if (this.alias(c.chat) === param) return { id: c.chat, name: c.name }
+    }
+    return { id: param, name: param }
+  }
+
+  private async requireReadable(ctx: ClientCtx, chat: ChatRef): Promise<void> {
+    if (!canRead(ctx.profile as Profile, chat)) {
+      throw new HubError("denied", `profile ${ctx.profile?.name} may not read ${chat.name}`)
+    }
+  }
+
+  // ---- method router ----
+
+  private async route(ctx: ClientCtx, method: string, params: Record<string, unknown>): Promise<unknown> {
+    switch (method) {
+      case "status":
+        return this.mStatus(ctx)
+      case "chats":
+        return this.mChats(ctx, params)
+      case "read":
+        return this.mRead(ctx, params)
+      case "search":
+        return this.mSearch(ctx, params)
+      case "subscribe":
+        return this.mSubscribe(ctx, params)
+      case "draft.put":
+        return this.mDraftPut(ctx, params)
+      case "draft.list":
+        return this.mDraftList(ctx, params)
+      case "draft.discard":
+        return this.mDraftDiscard(ctx, params)
+      case "draft.approve":
+        return this.mDraftApprove(ctx, params)
+      case "send":
+        return this.mSend(ctx, params)
+      case "mark_read":
+        return this.mMarkRead(ctx, params)
+      case "token.create":
+        return this.mTokenCreate(ctx, params)
+      case "token.revoke":
+        return this.mTokenRevoke(ctx, params)
+      case "profiles.list":
+        return this.mProfilesList(ctx)
+      default:
+        throw new HubError("bad_request", `unknown method ${JSON.stringify(method)}`)
+    }
+  }
+
+  private async mStatus(ctx: ClientCtx): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    if (!this.net) {
+      return { connected: false, send_allowed: false, profile: profile.name }
+    }
+    const st = await this.netCall(() => this.requireNet().status())
+    return {
+      connected: st.connected,
+      send_allowed: ctx.isHuman && st.capabilities.send,
+      profile: profile.name,
+    }
+  }
+
+  private async mChats(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    const limit = typeof params.limit === "number" ? params.limit : undefined
+    const chats = await this.netCall(() =>
+      this.requireNet().chats(limit !== undefined ? { limit } : undefined),
+    )
+    const out: unknown[] = []
+    for (const c of chats) {
+      const ref: ChatRef = { id: c.chat, name: c.name }
+      if (!canRead(profile, ref)) continue
+      if (ctx.isHuman) {
+        out.push(c)
+      } else {
+        out.push({
+          ...c,
+          chat: this.alias(c.chat),
+          preview: profile.readFields.includes("text") ? c.preview : "",
+        })
+      }
+    }
+    return out
+  }
+
+  private async mRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    const chat = await this.resolveChat(ctx, params.chat)
+    await this.requireReadable(ctx, chat)
+    const limit = typeof params.limit === "number" ? params.limit : undefined
+    const before = typeof params.before === "string" ? params.before : undefined
+    const msgs = await this.netCall(() =>
+      this.requireNet().messages(chat.id, { limit, before }),
+    )
+    const out: unknown[] = []
+    for (const nm of msgs) {
+      const m = toMessage(nm)
+      if (ctx.isHuman) {
+        out.push(nm)
+      } else {
+        const proj = projectMessage(profile, m, this.alias, this.clock.now())
+        if (proj) out.push(proj)
+      }
+    }
+    return out
+  }
+
+  private async mSearch(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    const query = params.query
+    if (typeof query !== "string" || query.length === 0) {
+      throw new HubError("bad_request", "query required")
+    }
+    let chatId: string | undefined
+    if (params.chat !== undefined) {
+      const chat = await this.resolveChat(ctx, params.chat)
+      await this.requireReadable(ctx, chat)
+      chatId = chat.id
+    }
+    const limit = typeof params.limit === "number" ? params.limit : undefined
+    const msgs = await this.netCall(() => this.requireNet().search(query, { chat: chatId, limit }))
+    const out: unknown[] = []
+    for (const nm of msgs) {
+      const m = toMessage(nm)
+      if (ctx.isHuman) {
+        out.push(nm)
+      } else {
+        const proj = projectMessage(profile, m, this.alias, this.clock.now())
+        if (proj) out.push(proj)
+      }
+    }
+    return out
+  }
+
+  private mSubscribe(ctx: ClientCtx, params: Record<string, unknown>): unknown {
+    const events = params.events
+    if (events !== undefined) {
+      if (!Array.isArray(events) || events.some((e) => typeof e !== "string")) {
+        throw new HubError("bad_request", "events must be an array of strings")
+      }
+      for (const e of events as string[]) {
+        if (!KNOWN_EVENTS.includes(e)) {
+          throw new HubError("bad_request", `unknown event ${JSON.stringify(e)}`)
+        }
+      }
+      ctx.subscriptions = new Set(events as string[])
+    } else {
+      ctx.subscriptions = null
+    }
+    return { subscribed: true }
+  }
+
+  private async mDraftPut(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    const chat = await this.resolveChat(ctx, params.chat)
+    const text = params.text
+    if (typeof text !== "string") throw new HubError("bad_request", "text required")
+    const replyTo = typeof params.replyTo === "string" ? params.replyTo : undefined
+    const note = typeof params.note === "string" ? params.note : undefined
+    try {
+      const d = this.drafts.put(profile, chat, ctx.agentId, text, { replyTo, note })
+      return this.outDraft(ctx, d)
+    } catch (e) {
+      if (e instanceof DraftDenied) {
+        const msg = e.message
+        throw new HubError(msg.includes("may not draft") ? "denied" : "bad_request", msg)
+      }
+      throw e
+    }
+  }
+
+  private async mDraftList(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    let chatId: string | undefined
+    if (params.chat !== undefined) {
+      chatId = (await this.resolveChat(ctx, params.chat)).id
+    }
+    const out: unknown[] = []
+    for (const d of this.drafts.pending(chatId)) {
+      if (!ctx.isHuman && !canDraft(profile, d.chat)) continue
+      out.push(this.outDraft(ctx, d))
+    }
+    return out
+  }
+
+  private async mDraftDiscard(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const id = params.id
+    if (typeof id !== "string") throw new HubError("bad_request", "id required")
+    const known = this.draftIndex.get(id)
+    if (known && !ctx.isHuman && known.agent !== ctx.agentId) {
+      throw new HubError("denied", "not your draft")
+    }
+    try {
+      const d = this.drafts.discard(id)
+      return this.outDraft(ctx, d)
+    } catch (e) {
+      if (e instanceof DraftDenied) {
+        throw new HubError(e.message.includes("unknown draft") ? "not_found" : "bad_request", e.message)
+      }
+      throw e
+    }
+  }
+
+  private async mDraftApprove(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const id = params.id
+    if (typeof id !== "string") throw new HubError("bad_request", "id required")
+    const finalText = typeof params.text === "string" ? params.text : undefined
+    const pending = this.draftIndex.get(id)
+    if (!pending) throw new HubError("not_found", `unknown draft ${id}`)
+    if (pending.state !== "pending") {
+      throw new HubError("bad_request", `draft ${id} is ${pending.state}`)
+    }
+    const text = finalText ?? pending.text
+    const chat = pending.chat
+    await this.sendGuard.check(chat.id)
+    await this.netCall(() => this.requireNet().send(chat.id, text, { replyTo: pending.replyTo }))
+    this.sendGuard.record(this.alias(chat.id), "human", text.length)
+    try {
+      const { draft } = this.drafts.approve(id, text)
+      return this.outDraft(ctx, draft)
+    } catch (e) {
+      if (e instanceof DraftDenied) throw new HubError("bad_request", e.message)
+      throw e
+    }
+  }
+
+  private async mSend(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const chat = await this.resolveChat(ctx, params.chat)
+    const text = params.text
+    if (typeof text !== "string" || text.length === 0) {
+      throw new HubError("bad_request", "text required")
+    }
+    const replyTo = typeof params.replyTo === "string" ? params.replyTo : undefined
+    const st = await this.netCall(() => this.requireNet().status())
+    if (!st.capabilities.send) throw new HubError("denied", "network is read-only")
+    await this.sendGuard.check(chat.id)
+    await this.netCall(() => this.requireNet().send(chat.id, text, { replyTo }))
+    this.sendGuard.record(this.alias(chat.id), "human", text.length)
+    return { ok: true }
+  }
+
+  private async mMarkRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const chat = await this.resolveChat(ctx, params.chat)
+    const read = params.read !== false
+    await this.netCall(() => this.requireNet().markRead(chat.id, read))
+    return { ok: true }
+  }
+
+  private mTokenCreate(ctx: ClientCtx, params: Record<string, unknown>): unknown {
+    this.requireHuman(ctx)
+    const name = params.profile
+    if (typeof name !== "string" || name.length === 0) {
+      throw new HubError("bad_request", "profile required")
+    }
+    if (name === "human" || !(name in this.rawProfiles)) {
+      throw new HubError("bad_request", `unknown profile ${JSON.stringify(name)}`)
+    }
+    // Force resolution now so a broken profile cannot mint a token.
+    this.profileFor(name)
+    const t = this.tokens.create(name)
+    return { id: t.id, token: t.token, profile: name }
+  }
+
+  private mTokenRevoke(ctx: ClientCtx, params: Record<string, unknown>): unknown {
+    this.requireHuman(ctx)
+    const id = params.id
+    if (typeof id !== "string") throw new HubError("bad_request", "id required")
+    if (!this.tokens.revoke(id)) throw new HubError("not_found", `unknown token ${id}`)
+    return { ok: true }
+  }
+
+  private mProfilesList(_ctx: ClientCtx): unknown {
+    this.requireHuman(_ctx)
+    const out: unknown[] = []
+    for (const name of Object.keys(this.rawProfiles)) {
+      const p = this.profileFor(name)
+      out.push({
+        name: p.name,
+        readChats: p.readChats,
+        readWindowDays: p.readWindowDays,
+        readFields: p.readFields,
+        draftChats: p.draftChats,
+      })
+    }
+    return out
+  }
+}
