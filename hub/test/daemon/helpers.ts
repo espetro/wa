@@ -1,0 +1,298 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync } from "node:fs"
+import { connect } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { Socket } from "node:net"
+import { Daemon, type DaemonOptions } from "../../src/daemon/daemon.ts"
+import { UnixSocketTransport } from "../../src/daemon/transport.ts"
+import type {
+  ChatSummary,
+  NetEvent,
+  NetMessage,
+  NetworkCapabilities,
+  NetworkPort,
+} from "../../src/ports.ts"
+import type { RawProfile } from "../../src/profile.ts"
+
+export const FAMILY = { id: "1@g.us", name: "family-x" }
+export const BOSS = { id: "2@s.whatsapp.net", name: "boss" }
+
+export const TEST_PROFILES: Record<string, RawProfile> = {
+  reader: { read: { chats: ["family-*"], fields: ["text", "time", "sender"] } },
+  drafter: { extends: "reader", draft: { chats: ["family-*"] } },
+}
+
+export class FakeNet implements NetworkPort {
+  id = "wa"
+  connected = true
+  capabilities: NetworkCapabilities = { send: true, reply: true, schedule: false, markRead: true }
+  chatsList: ChatSummary[] = []
+  messagesList: NetMessage[] = []
+  searchResults: NetMessage[] = []
+  sent: { chat: string; text: string; replyTo?: string }[] = []
+  readMarks: { chat: string; read: boolean }[] = []
+  failNextSend = false
+  private queue: NetEvent[] = []
+  private waiters: Array<() => void> = []
+  private genDone = false
+
+  status() {
+    return Promise.resolve({ connected: this.connected, capabilities: this.capabilities })
+  }
+  chats(opts?: { limit?: number }) {
+    const list = opts?.limit !== undefined ? this.chatsList.slice(0, opts.limit) : this.chatsList
+    return Promise.resolve(list)
+  }
+  messages(chat: string, opts?: { limit?: number; before?: string }) {
+    void opts
+    return Promise.resolve(this.messagesList.filter((m) => m.chat === chat))
+  }
+  search(query: string, opts?: { chat?: string; limit?: number }) {
+    void opts
+    return Promise.resolve(this.searchResults.filter((m) => m.text.includes(query)))
+  }
+  send(chat: string, text: string, opts?: { replyTo?: string }) {
+    if (this.failNextSend) {
+      this.failNextSend = false
+      return Promise.reject(new Error("sidecar exploded"))
+    }
+    this.sent.push({ chat, text, replyTo: opts?.replyTo })
+    return Promise.resolve()
+  }
+  markRead(chat: string, read: boolean) {
+    this.readMarks.push({ chat, read })
+    return Promise.resolve()
+  }
+  close() {
+    this.genDone = true
+    this.flush()
+    return Promise.resolve()
+  }
+  push(e: NetEvent) {
+    this.queue.push(e)
+    this.flush()
+  }
+  private flush() {
+    for (const w of this.waiters.splice(0)) w()
+  }
+  async *events(): AsyncIterable<NetEvent> {
+    for (;;) {
+      if (this.genDone) return
+      const ev = this.queue.shift()
+      if (ev) {
+        yield ev
+        continue
+      }
+      await new Promise<void>((resolve) => this.waiters.push(resolve))
+    }
+  }
+}
+
+export interface Rig {
+  dir: string
+  stateDir: string
+  sockPath: string
+  net: FakeNet
+  daemon: Daemon
+  humanToken: string
+}
+
+export async function setup(over: Partial<DaemonOptions> = {}): Promise<Rig> {
+  const dir = mkdtempSync(join(tmpdir(), "wa-daemon-test-"))
+  const stateDir = join(dir, "state")
+  const sockPath = join(dir, "run", "hub.sock")
+  const net = new FakeNet()
+  net.chatsList = [
+    { chat: FAMILY.id, name: FAMILY.name, group: true, unread: 2, mentioned: false, pinned: false, archived: false, lastTime: 100, preview: "hey" },
+    { chat: BOSS.id, name: BOSS.name, group: false, unread: 0, mentioned: false, pinned: false, archived: false, lastTime: 90, preview: "yo" },
+  ]
+  net.messagesList = [
+    {
+      id: "m1",
+      chat: FAMILY.id,
+      chatName: FAMILY.name,
+      sender: "34699122190@s.whatsapp.net",
+      fromMe: false,
+      text: "family secret text",
+      time: 1_700_000_000,
+      hasMedia: false,
+    },
+    {
+      id: "m2",
+      chat: BOSS.id,
+      chatName: BOSS.name,
+      sender: BOSS.id,
+      fromMe: false,
+      text: "boss text",
+      time: 1_700_000_001,
+      hasMedia: false,
+    },
+  ]
+  const daemon = await Daemon.create({
+    transport: new UnixSocketTransport(),
+    socketPath: sockPath,
+    network: async () => net,
+    profiles: TEST_PROFILES,
+    stateDir,
+    reconnectMs: 5,
+    directoryTtlMs: 0,
+    ...over,
+  })
+  await daemon.listen()
+  const humanToken = readFileSync(join(stateDir, "human.token"), "utf8").trim()
+  return { dir, stateDir, sockPath, net, daemon, humanToken }
+}
+
+export async function teardown(rig: Rig): Promise<void> {
+  await rig.daemon.close()
+}
+
+interface Pending {
+  resolve: (v: unknown) => void
+  reject: (e: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+export class Client {
+  private sock: Socket
+  private buf = ""
+  private seq = 0
+  private pending = new Map<number, Pending>()
+  private eventWaiters: Array<{ resolve: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }> = []
+  private events: unknown[] = []
+  private closedFlag = false
+
+  private constructor(sock: Socket) {
+    this.sock = sock
+    sock.on("data", (chunk: Buffer | string) => {
+      this.buf += chunk.toString("utf8")
+      for (;;) {
+        const idx = this.buf.indexOf("\n")
+        if (idx < 0) break
+        const line = this.buf.slice(0, idx)
+        this.buf = this.buf.slice(idx + 1)
+        if (!line) continue
+        let msg: Record<string, unknown>
+        try {
+          msg = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (typeof msg.event === "string") {
+          this.pushEvent(msg)
+        } else {
+          const p = this.pending.get(msg.id as number)
+          if (p) {
+            this.pending.delete(msg.id as number)
+            clearTimeout(p.timer)
+            if (msg.error) {
+              const err = msg.error as { code: string; message: string }
+              p.reject(Object.assign(new Error(err.message), { code: err.code }))
+            } else {
+              p.resolve(msg.result)
+            }
+          }
+        }
+      }
+    })
+  }
+
+  static async connect(sockPath: string): Promise<Client> {
+    const sock = connect(sockPath)
+    await new Promise<void>((resolve, reject) => {
+      sock.once("connect", resolve)
+      sock.once("error", reject)
+    })
+    return new Client(sock)
+  }
+
+  private pushEvent(msg: Record<string, unknown>): void {
+    const w = this.eventWaiters.shift()
+    if (w) {
+      clearTimeout(w.timer)
+      w.resolve(msg)
+    } else {
+      this.events.push(msg)
+    }
+  }
+
+  request(method: string, params: Record<string, unknown> = {}, token?: string): Promise<unknown> {
+    const id = ++this.seq
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`timeout waiting for ${method}`))
+      }, 5000)
+      this.pending.set(id, { resolve, reject, timer })
+      const msg: Record<string, unknown> = { id, method, params }
+      if (token !== undefined) msg.auth = token
+      this.sock.write(JSON.stringify(msg) + "\n")
+    })
+  }
+
+  /** Wait for the next server-pushed event line. */
+  nextEvent(timeoutMs = 2000): Promise<Record<string, unknown>> {
+    const queued = this.events.shift() as Record<string, unknown> | undefined
+    if (queued) return Promise.resolve(queued)
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout waiting for event")), timeoutMs)
+      this.eventWaiters.push({
+        resolve: (v) => resolve(v as Record<string, unknown>),
+        timer,
+      })
+    })
+  }
+
+  close(): void {
+    if (this.closedFlag) return
+    this.closedFlag = true
+    this.sock.destroy()
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer)
+      p.reject(new Error("connection closed"))
+    }
+    this.pending.clear()
+    for (const w of this.eventWaiters) {
+      clearTimeout(w.timer)
+      w.resolve({ event: "__closed__" })
+    }
+    this.eventWaiters = []
+  }
+}
+
+export async function expectCode(p: Promise<unknown>, code: string): Promise<Error & { code: string }> {
+  try {
+    await p
+  } catch (e) {
+    const err = e as Error & { code: string }
+    assert.equal(err.code, code, `expected ${code}, got ${err.code}: ${err.message}`)
+    return err
+  }
+  assert.fail(`expected error ${code}, request succeeded`)
+}
+
+export function auditLines(stateDir: string): Record<string, unknown>[] {
+  try {
+    return readFileSync(join(stateDir, "audit.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.trim())
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+  } catch {
+    return []
+  }
+}
+
+export function netMessage(over: Partial<NetMessage> = {}): NetMessage {
+  return {
+    id: "mx",
+    chat: FAMILY.id,
+    chatName: FAMILY.name,
+    sender: "34699122190@s.whatsapp.net",
+    fromMe: false,
+    text: "hello",
+    time: 1_700_000_000,
+    hasMedia: false,
+    ...over,
+  }
+}
