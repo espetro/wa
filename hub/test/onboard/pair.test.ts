@@ -1,0 +1,238 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import {
+  parsePairLine,
+  runPair,
+  type PairEvent,
+  type PairSpawn,
+  type SpawnOptions,
+} from "../../src/onboard/pair.ts"
+import { defaultIdentity, loadOnboard, recordOnboard } from "../../src/onboard/onboard.ts"
+
+function tmp(): string {
+  return mkdtempSync(join(tmpdir(), "wa-pair-"))
+}
+
+interface FakeScript {
+  out?: string[]
+  err?: string[]
+  code?: number
+  delayMs?: number
+}
+
+function fakeSpawn(script: FakeScript): { spawn: PairSpawn; calls: SpawnOptions[] } {
+  const calls: SpawnOptions[] = []
+  const spawn: PairSpawn = (opts) => {
+    calls.push(opts)
+    const done = new Promise<{ code: number | null; error?: string }>((resolve) => {
+      setTimeout(() => {
+        for (const l of script.err ?? []) opts.onLine("err", l)
+        for (const l of script.out ?? []) opts.onLine("out", l)
+        resolve({ code: script.code ?? 0 })
+      }, script.delayMs ?? 0)
+    })
+    return { done, kill: () => {} }
+  }
+  return { spawn, calls }
+}
+
+function collect(): { events: PairEvent[]; emit: (ev: PairEvent) => void } {
+  const events: PairEvent[] = []
+  return { events, emit: (ev) => events.push(ev) }
+}
+
+test("parsePairLine maps wapair-style output to stages", () => {
+  assert.deepEqual(parsePairLine("err", "connected, requesting pairing code…"), [{ stage: "link" }])
+  assert.deepEqual(parsePairLine("out", "pairing code: K7P2-QM9X"), [{ stage: "code", code: "K7P2-QM9X" }])
+  assert.deepEqual(parsePairLine("out", "paired as 123"), [{ stage: "connect" }])
+  assert.deepEqual(parsePairLine("out", "success — restart whatsapp-tui"), [{ stage: "connect" }])
+  const hist = parsePairLine("out", "history sync: 42 chats, 1337 messages")
+  assert.deepEqual(hist, [{ stage: "history", chats: 42, messages: 1337 }])
+  const lo = parsePairLine("err", "stream errored: device logged out")
+  assert.equal(lo[0]?.loggedOut, true)
+  assert.deepEqual(parsePairLine("out", "some random noise"), [])
+  // structured forward-compat lines
+  const j = parsePairLine("out", '{"stage":"history","chats":7,"messages":70}')
+  assert.deepEqual(j, [{ stage: "history", chats: 7, messages: 70 }])
+})
+
+test("runPair refuses to re-pair when session.db exists", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn, calls } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+34612345678" })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /refusing to re-pair/)
+    assert.match(res.message, /--force/)
+    assert.equal(calls.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair refuses when onboard.json exists even without session.db", async () => {
+  const dir = tmp()
+  try {
+    recordOnboard(dir, defaultIdentity(), "dev")
+    const { spawn, calls } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({ stateDir: dir, sessionDb: join(dir, "missing.db"), spawn, mode: "qr" })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /already onboarded/)
+    assert.equal(calls.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runPair --force re-pairs, pins identity, backs up session.db, emits stages", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake-session-bytes")
+    recordOnboardForTest(dir)
+    const { spawn, calls } = fakeSpawn({
+      err: ["connected, requesting pairing code…"],
+      out: ["pairing code: ABCD-1234", "paired as device1", "success"],
+    })
+    const { events, emit } = collect()
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      mode: "code",
+      phone: "+34612345678",
+      force: true,
+      emit,
+      version: "test-1",
+    })
+    assert.equal(res.ok, true, res.message)
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0]?.args, ["+34612345678"])
+    const stages = events.map((e) => e.stage)
+    assert.ok(stages.includes("link"))
+    assert.ok(stages.includes("code"))
+    assert.ok(stages.includes("connect"))
+    assert.ok(stages.includes("done"))
+    const codeEv = events.find((e) => e.stage === "code")
+    assert.equal(codeEv?.code, "ABCD-1234")
+
+    const ob = loadOnboard(dir)
+    assert.equal(ob?.version, "test-1")
+    assert.equal(ob?.identity.browser, "Chrome") // pinned from first record
+    assert.ok(res.backupPath)
+    assert.equal(readFileSync(res.backupPath as string, "utf8"), "fake-session-bytes")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+function recordOnboardForTest(dir: string): void {
+  // pre-existing onboard state with a distinctive identity to prove pinning
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    join(dir, "onboard.json"),
+    JSON.stringify({
+      linkedAt: "2026-01-01T00:00:00.000Z",
+      identity: { os: "Mac OS", browser: "Chrome", platformType: "CHROME" },
+      version: "old",
+    }),
+  )
+}
+
+test("runPair surfaces logged-out clearly and never retries", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn, calls } = fakeSpawn({
+      err: ["stream errored: device logged out"],
+      code: 1,
+    })
+    const { events, emit } = collect()
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+34612345678", force: true, emit })
+    assert.equal(res.ok, false)
+    assert.equal(res.loggedOut, true)
+    assert.match(res.message, /logged out/)
+    assert.equal(calls.length, 1) // exactly one attempt, no loop
+    assert.equal(loadOnboard(dir), null) // nothing recorded on failure
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair qr mode passes --qr and optional phone", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn, calls } = fakeSpawn({ out: ["qr: CODE", "success"] })
+    const { events, emit } = collect()
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, mode: "qr", phone: "+15551234567", force: true, emit })
+    assert.equal(res.ok, true)
+    assert.deepEqual(calls[0]?.args, ["--qr", "+15551234567"])
+    const qr = events.find((e) => e.stage === "qr")
+    assert.equal(qr?.data, "CODE")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair reports history sync counts from the probe", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn } = fakeSpawn({ out: ["paired as x", "success"] })
+    const { events, emit } = collect()
+    let polls = 0
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      phone: "+34612345678",
+      force: true,
+      probe: async () => {
+        polls += 1
+        return { connected: true, chats: polls < 3 ? polls * 10 : 20, syncing: polls < 4 }
+      },
+      probeTimeoutMs: 5_000,
+      emit,
+    })
+    assert.equal(res.ok, true)
+    const hist = events.filter((e) => e.stage === "history")
+    assert.ok(hist.length >= 3)
+    assert.ok(hist.some((e) => e.chats === 20))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair binary missing surfaces a clean failure", async () => {
+  const dir = tmp()
+  try {
+    const spawn: PairSpawn = () => ({
+      done: Promise.resolve({ code: null, error: "spawn wapair ENOENT" }),
+      kill: () => {},
+    })
+    const res = await runPair({ stateDir: dir, sessionDb: join(dir, "none.db"), spawn, phone: "+34612345678" })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /pairing failed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

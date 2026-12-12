@@ -1,13 +1,11 @@
 // `wa` entry point: every subcommand is a thin client of the hub daemon.
 
-import { existsSync } from "node:fs"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
-import { DEFAULT_PROFILE, socketPath, stateDir, tokenPath } from "./paths.ts"
+import { DEFAULT_PROFILE } from "./paths.ts"
 import {
   emitJson,
   jsonMode,
   renderChats,
-  renderDoctor,
   renderDrafts,
   renderMessages,
   renderStatus,
@@ -30,10 +28,11 @@ Commands:
   draft discard <id>            discard a draft
   send <chat> <text> [--reply-to <id>]        human-only send
   token create [--profile <name>]             create an agent token
-  doctor                        PII-scrubbed diagnostics
+  pair [--code|--qr] [--phone +NN...] [--force]   pair this device (one-time wizard)
+  doctor [--bundle <dir>]               PII-scrubbed diagnostics
   mcp                           MCP server over stdio
   daemon run|start|stop|status  manage the hub daemon
-  tui | pair | import           not implemented yet
+  tui | import                  not implemented yet
 `
 
 interface Flags {
@@ -45,6 +44,11 @@ interface Flags {
   events?: string[]
   replyTo?: string
   note?: string
+  code?: boolean
+  qr?: boolean
+  phone?: string
+  force?: boolean
+  bundle?: string
   help: boolean
 }
 
@@ -70,6 +74,11 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--events") flags.events = next().split(",").filter(Boolean)
     else if (a === "--reply-to") flags.replyTo = next()
     else if (a === "--note") flags.note = next()
+    else if (a === "--code") flags.code = true
+    else if (a === "--qr") flags.qr = true
+    else if (a === "--phone") flags.phone = next()
+    else if (a === "--force") flags.force = true
+    else if (a === "--bundle") flags.bundle = next()
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -87,37 +96,6 @@ function record(value: unknown): Record<string, unknown> {
 function clientFor(flags: Flags): HubClient {
   const profile = flags.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
   return new HubClient({ profile })
-}
-
-async function runDoctor(flags: Flags): Promise<void> {
-  const sock = socketPath()
-  const dir = stateDir()
-  const profile = flags.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
-  const checks: Record<string, unknown> = {
-    socket_path: sock,
-    socket_exists: existsSync(sock),
-    state_dir: dir,
-    profile,
-    token_file: tokenPath(profile),
-    token_file_exists: existsSync(tokenPath(profile)),
-    env_token_set: Boolean(process.env.WA_TOKEN),
-  }
-  let hubOk = false
-  try {
-    const c = clientFor(flags)
-    const status = record(await c.call("status"))
-    c.close()
-    hubOk = true
-    checks.hub_reachable = true
-    checks.connected = Boolean(status.connected)
-    checks.send_allowed = Boolean(status.send_allowed)
-  } catch (e) {
-    checks.hub_reachable = false
-    checks.hub_error = isHubError(e) ? e.code : "internal"
-  }
-  if (jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })) emitJson(checks)
-  else renderDoctor(checks)
-  if (!hubOk) process.exitCode = 3
 }
 
 async function runWatch(client: HubClient, flags: Flags): Promise<void> {
@@ -151,13 +129,17 @@ export async function run(argv: string[]): Promise<number> {
     const { runDaemon } = await import("./daemon.ts")
     return runDaemon(pos.slice(1))
   }
-  if (cmd === "tui" || cmd === "pair" || cmd === "import") {
+  if (cmd === "tui" || cmd === "import") {
     process.stderr.write(`wa ${cmd}: not implemented yet\n`)
     return 1
   }
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
     return runMcp(flags.profile)
+  }
+  if (cmd === "pair" || cmd === "doctor") {
+    const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
+    return cmd === "pair" ? pairCommand(flags) : doctorCommand(flags)
   }
 
   const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
@@ -255,10 +237,6 @@ export async function run(argv: string[]): Promise<number> {
         const res = record(await client.call("token.create", { profile }))
         if (json) emitJson(res)
         else renderToken(res)
-        break
-      }
-      case "doctor": {
-        await runDoctor(flags)
         break
       }
       default:
