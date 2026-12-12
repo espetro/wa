@@ -1,0 +1,21 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node app.ts",
+    "build": "scriptc build app.ts -o app",
+    "start": "./app"
+  },
+  "dependencies": {
+    "tui": "latest"
+  },
+  "devDependencies": {
+    "scriptc": "latest"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "scriptc"
+    ]
+  }
+}
