@@ -47,7 +47,6 @@ export class WaClient {
       }
       sock.once("error", fail)
       sock.once("connect", () => {
-        sock.off("error", fail)
         this.sock = sock
         this.connecting = null
         sock.on("data", (chunk: string) => this.onData(chunk))

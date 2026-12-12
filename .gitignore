@@ -2,3 +2,7 @@ __pycache__/
 .venv/
 node_modules/
 *.db
+spike/app/wa-tui
+spike/app/*.ll
+spike/probes/probe-*
+!spike/probes/*.ts
