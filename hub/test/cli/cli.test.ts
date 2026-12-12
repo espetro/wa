@@ -174,14 +174,6 @@ test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async ()
   assert.match(missing.stderr, /cannot reach hub/)
 })
 
-test("stubs print not implemented yet and exit 1", async () => {
-  for (const cmd of ["tui"]) {
-    const res = await runCli([cmd])
-    assert.equal(res.code, 1)
-    assert.match(res.stderr, /not implemented yet/)
-  }
-})
-
 test("doctor reports hub reachability without PII", async () => {
   await withHub({}, async (hub) => {
     const res = await runCli(["doctor"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })

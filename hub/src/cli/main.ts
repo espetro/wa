@@ -34,7 +34,7 @@ Commands:
   daemon run|start|stop|status  manage the hub daemon
   import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
                                   adopt nchat keys/theme/app config and sessions
-  tui                           not implemented yet
+  tui                           interactive terminal UI
 `
 
 interface Flags {
@@ -140,8 +140,12 @@ export async function run(argv: string[]): Promise<number> {
     return runDaemon(pos.slice(1))
   }
   if (cmd === "tui") {
-    process.stderr.write(`wa ${cmd}: not implemented yet\n`)
-    return 1
+    if (process.env.WA_AUTOSTART !== "0") {
+      const { ensureHub } = await import("./daemon.ts")
+      await ensureHub()
+    }
+    const { runTui } = await import("../tui/main.ts")
+    return runTui({ profile: flags.profile })
   }
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
