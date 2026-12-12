@@ -2,5 +2,9 @@
   "name": "wa-hub",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/" }
+  "bin": { "wa": "src/cli/main.ts" },
+  "scripts": {
+    "test": "node --test test/",
+    "start": "node src/cli/main.ts"
+  }
 }

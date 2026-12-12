@@ -1,0 +1,153 @@
+// A fake hub speaking docs/PROTOCOL.md over a unix socket, for the CLI tests.
+// No daemon, no network, no WhatsApp: it answers a fixed set of methods.
+
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createServer, type Server, type Socket } from "node:net"
+
+export const TOKEN = "test-token"
+
+export interface FakeHubOptions {
+  /** Methods that answer with `{ code, message }` instead of a result. */
+  errors?: Record<string, { code: string; message: string }>
+  /** The events pushed after a `subscribe` ack. */
+  events?: Record<string, unknown>[]
+  /** Require this token; a wrong one answers `denied`. */
+  token?: string
+}
+
+export interface FakeHub {
+  path: string
+  dir: string
+  /** The requests the fake hub received, in order. */
+  requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
+  /** Push an event to every subscribed client. */
+  push(event: Record<string, unknown>): void
+  close(): void
+}
+
+const CHATS = [
+  { chat: "p_1", name: "family-ppas", group: true, unread: 2, mentioned: false, pinned: true, archived: false, lastTime: 1800000000, preview: "see you monday" },
+  { chat: "p_2", name: "boss", group: false, unread: 0, mentioned: false, pinned: false, archived: false, lastTime: 1799999000, preview: "ok" },
+]
+
+const MESSAGES = [
+  { id: "m1", chat: "p_1", chatName: "family-ppas", sender: "p_a", senderName: "Ana", fromMe: false, text: "hi", time: 1799999000, hasMedia: false },
+  { id: "m2", chat: "p_1", chatName: "family-ppas", sender: "p_b", senderName: "Me", fromMe: true, text: "see you monday", time: 1800000000, hasMedia: false },
+]
+
+const DRAFTS = [
+  {
+    id: "d1",
+    chat: { id: "p_1", name: "family-ppas" },
+    agent: "agent",
+    text: "see you monday at 8",
+    state: "pending",
+    revision: 1,
+    createdAt: 1800000000,
+    updatedAt: 1800000000,
+    history: [],
+  },
+]
+
+export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> {
+  const dir = mkdtempSync(join(tmpdir(), "wa-fake-hub-"))
+  const path = join(dir, "hub.sock")
+  const requests: FakeHub["requests"] = []
+  const subscribers = new Set<Socket>()
+  const errors = opts.errors ?? {}
+  const events = opts.events ?? []
+  const expectedToken = opts.token ?? TOKEN
+
+  const server: Server = createServer((sock) => {
+    let buf = ""
+    sock.setEncoding("utf8")
+    sock.on("data", (chunk: string) => {
+      buf += chunk
+      let nl = buf.indexOf("\n")
+      while (nl >= 0) {
+        const line = buf.slice(0, nl)
+        buf = buf.slice(nl + 1)
+        if (line.trim()) handle(sock, line)
+        nl = buf.indexOf("\n")
+      }
+    })
+    sock.on("error", () => {})
+  })
+
+  function handle(sock: Socket, line: string) {
+    let req: { id?: number; method?: string; params?: Record<string, unknown>; auth?: string }
+    try {
+      req = JSON.parse(line)
+    } catch {
+      return
+    }
+    const method = typeof req.method === "string" ? req.method : ""
+    requests.push({ method, params: req.params ?? {}, auth: req.auth })
+
+    if (req.auth !== expectedToken) {
+      sock.write(JSON.stringify({ id: req.id, error: { code: "denied", message: "bad token" } }) + "\n")
+      return
+    }
+
+    const forced = errors[method]
+    if (forced) {
+      sock.write(JSON.stringify({ id: req.id, error: forced }) + "\n")
+      return
+    }
+
+    switch (method) {
+      case "status":
+        sock.write(JSON.stringify({ id: req.id, result: { connected: true, send_allowed: true, profile: "reader" } }) + "\n")
+        return
+      case "chats":
+        sock.write(JSON.stringify({ id: req.id, result: CHATS }) + "\n")
+        return
+      case "read":
+        sock.write(JSON.stringify({ id: req.id, result: MESSAGES }) + "\n")
+        return
+      case "search":
+        sock.write(JSON.stringify({ id: req.id, result: [MESSAGES[1]] }) + "\n")
+        return
+      case "draft.put":
+        sock.write(JSON.stringify({ id: req.id, result: DRAFTS[0] }) + "\n")
+        return
+      case "draft.list":
+        sock.write(JSON.stringify({ id: req.id, result: DRAFTS }) + "\n")
+        return
+      case "draft.discard":
+        sock.write(JSON.stringify({ id: req.id, result: { ...DRAFTS[0], state: "discarded" } }) + "\n")
+        return
+      case "send":
+        sock.write(JSON.stringify({ id: req.id, result: { sent: true } }) + "\n")
+        return
+      case "token.create":
+        sock.write(JSON.stringify({ id: req.id, result: { id: "tok_1", profile: req.params?.profile, token: "new-token" } }) + "\n")
+        return
+      case "subscribe": {
+        sock.write(JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n")
+        subscribers.add(sock)
+        for (const ev of events) sock.write(JSON.stringify(ev) + "\n")
+        return
+      }
+      default:
+        sock.write(JSON.stringify({ id: req.id, error: { code: "bad_request", message: `unknown method ${method}` } }) + "\n")
+    }
+  }
+
+  await new Promise<void>((resolveListen) => server.listen(path, resolveListen))
+
+  return {
+    path,
+    dir,
+    requests,
+    push(event: Record<string, unknown>) {
+      for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")
+    },
+    close() {
+      server.close()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
