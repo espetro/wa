@@ -188,7 +188,7 @@ class Conn {
     return this.connect().then(
       () =>
         new Promise<unknown>((resolve, reject) => {
-          if (this.closed) {
+          if (this.closed || !this.sock) {
             reject(new Error("sidecar connection closed"))
             return
           }
