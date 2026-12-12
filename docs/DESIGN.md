@@ -146,3 +146,10 @@ The web search tool returned unusable results, so this list is from my knowledge
 ## Open questions
 
 - Fold `msgd-spike` into the hub, or keep it for LinkedIn only? Default: keep separate, since WhatsApp-only now.
+
+## Status (2026-12-12)
+
+All packages merged: hub, sidecar adapter, daemon, CLI and MCP, onboarding, nchat importer, TUI core.
+`wa` is one native scriptc binary (`scriptc build hub/src/cli/main.ts -o wa`), installed at `~/.local/bin/wa`, replacing the Python shim.
+Verified read-only against the live sidecar: `wa tui` renders the chat list and help overlay.
+Not done: command palette, search view, inline image previews (kitty), schedule on the network port.
