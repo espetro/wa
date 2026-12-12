@@ -85,3 +85,12 @@ test("incoming message makes draft stale; ttl expires", () => {
   assert.equal(ds.pending().length, 0)
   assert.throws(() => ds.approve(d2.id), /expired/)
 })
+
+test("DraftStore.all includes non-pending drafts", () => {
+  const profiles = { ...raw }
+  const store = new DraftStore()
+  const d = store.put(resolveProfile(profiles, "drafter"), fam, "agent", "hi")
+  store.discard(d.id)
+  assert.equal(store.pending().length, 0)
+  assert.equal(store.all().length, 1)
+})

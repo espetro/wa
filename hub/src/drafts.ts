@@ -111,6 +111,11 @@ export class DraftStore {
     return [...this.drafts.values()].filter((d) => d.state === "pending" && (!chatId || d.chat.id === chatId))
   }
 
+  /** Every draft in any state (latest per chat+agent). */
+  all(chatId?: string): Draft[] {
+    return [...this.drafts.values()].filter((d) => !chatId || d.chat.id === chatId)
+  }
+
   private byId(id: string): Draft {
     for (const d of this.drafts.values()) if (d.id === id) return d
     throw new DraftDenied(`unknown draft ${id}`)

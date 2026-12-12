@@ -26,6 +26,7 @@ import {
 } from "../ports.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
+import { warmupStatus } from "../onboard/warmup.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
 import { TokenStore } from "./tokens.ts"
 import type { Conn, Transport } from "./transport.ts"
@@ -163,7 +164,14 @@ export class Daemon {
     this.audit = this.opts.audit ?? new AuditLog(join(this.stateDir, "audit.jsonl"))
     this.sendGuard =
       this.opts.sendGuard ??
-      new SendGuard({ policy: this.opts.sendPolicy, audit: this.audit })
+      new SendGuard({
+        policy: this.opts.sendPolicy,
+        audit: this.audit,
+        gate: () => {
+          const w = warmupStatus(this.stateDir)
+          return w.sendAllowed ? null : `warmup: ${w.reason}`
+        },
+      })
     this.tokens = new TokenStore(this.stateDir, { now: () => this.clock.now() })
     this.tokens.ensureHuman()
     this.drafts =
@@ -665,7 +673,7 @@ export class Daemon {
       chatId = (await this.resolveChat(ctx, params.chat)).id
     }
     const out: unknown[] = []
-    for (const d of this.drafts.pending(chatId)) {
+    for (const d of params.all === true ? this.drafts.all(chatId) : this.drafts.pending(chatId)) {
       if (!ctx.isHuman && !canDraft(profile, d.chat)) continue
       out.push(this.outDraft(ctx, d))
     }

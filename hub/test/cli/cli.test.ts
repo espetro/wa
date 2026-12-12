@@ -204,7 +204,7 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
     },
     async (hub) => {
       const child = spawn(process.execPath, [MAIN, "watch", "--events", "message,draft.put"], {
-        env: { ...process.env, WA_SOCKET: hub.path, WA_TOKEN: TOKEN },
+        env: { ...process.env, WA_SOCKET: hub.path, WA_TOKEN: TOKEN, WA_AUTOSTART: "0" },
         stdio: ["ignore", "pipe", "pipe"],
       })
       let stdout = ""

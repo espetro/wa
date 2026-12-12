@@ -29,6 +29,8 @@ export interface SendGuardDeps {
   sleep?: (ms: number) => Promise<void>
   rand?: () => number // 0..1
   audit?: AuditPort
+  /** Returns a denial reason (e.g. warmup) or null to allow; checked before every other rule. */
+  gate?: () => string | null
 }
 
 export class SendDenied extends Error {}
@@ -43,6 +45,7 @@ export class SendGuard {
   private sleep: (ms: number) => Promise<void>
   private rand: () => number
   private audit: AuditPort | null
+  private gate: (() => string | null) | null
   private lastSend = Number.NEGATIVE_INFINITY
   private window: number[] = []
 
@@ -54,11 +57,14 @@ export class SendGuard {
     this.sleep = deps.sleep ?? realSleep
     this.rand = deps.rand ?? Math.random
     this.audit = deps.audit ?? null
+    this.gate = deps.gate ?? null
   }
 
   /** Throws SendDenied when the send must not happen now. Sleeps out the spacing gap otherwise. */
   async check(chat: string): Promise<void> {
     const p = this.policy
+    const blocked = this.gate ? this.gate() : null
+    if (blocked) throw new SendDenied(blocked)
     if (p.allowlistFile) {
       let allowed: Set<string> | null = null
       try {
