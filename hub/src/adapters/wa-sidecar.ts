@@ -17,6 +17,8 @@ import type {
 
 /** Mirror of src/wa/client.py socket_path() and the daemon's api.SocketPath. */
 export function socketPath(): string {
+  const override = process.env.WA_SIDECAR_SOCKET
+  if (override) return override
   const runtime = process.env.XDG_RUNTIME_DIR
   const dir =
     runtime ||

@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
+import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
 import { UnixSocketTransport } from "./transport.ts"
@@ -78,9 +79,7 @@ const invokedAsScript =
 
 if (invokedAsScript) {
   main({
-    network: async () => {
-      throw new Error("no network adapter configured")
-    },
+    network: async () => new WaSidecar(),
   })
     .then((daemon) => {
       console.log(`wa hub listening on ${daemon.socketPath}`)

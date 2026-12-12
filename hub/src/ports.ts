@@ -43,7 +43,7 @@ export interface NetworkPort {
   readonly id: string // "wa"
   status(): Promise<{ connected: boolean; capabilities: NetworkCapabilities }>
   chats(opts?: { limit?: number }): Promise<ChatSummary[]>
-  messages(chat: string, opts?: { limit?: number; before?: string }): Promise<NetMessage[]>
+  messages(chat: string, opts?: { limit?: number; before?: string /* unix seconds as a string; the adapter drops non-numeric values */ }): Promise<NetMessage[]>
   search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>
   send(chat: string, text: string, opts?: { replyTo?: string }): Promise<void>
   markRead(chat: string, read: boolean): Promise<void>
