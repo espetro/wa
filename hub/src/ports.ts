@@ -1,0 +1,71 @@
+// Ports the hub depends on. Adapters implement them; the hub never imports an adapter directly.
+
+export interface ChatSummary {
+  chat: string // jid
+  name: string
+  group: boolean
+  unread: number
+  mentioned: boolean
+  pinned: boolean
+  archived: boolean
+  lastTime: number // unix seconds
+  preview: string
+}
+
+export interface NetMessage {
+  id: string
+  chat: string
+  chatName: string
+  sender: string
+  senderName?: string
+  fromMe: boolean
+  text: string
+  time: number // unix seconds
+  hasMedia: boolean
+  replyTo?: string
+}
+
+export type NetEvent =
+  | { type: "message"; message: NetMessage }
+  | { type: "mention"; message: NetMessage }
+  | { type: "reaction"; chat: string; messageId: string; emoji: string; from: string }
+  | { type: "connection"; connected: boolean }
+
+export interface NetworkCapabilities {
+  send: boolean // false when the session is read-only
+  reply: boolean
+  schedule: boolean
+  markRead: boolean
+}
+
+/** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */
+export interface NetworkPort {
+  readonly id: string // "wa"
+  status(): Promise<{ connected: boolean; capabilities: NetworkCapabilities }>
+  chats(opts?: { limit?: number }): Promise<ChatSummary[]>
+  messages(chat: string, opts?: { limit?: number; before?: string }): Promise<NetMessage[]>
+  search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>
+  send(chat: string, text: string, opts?: { replyTo?: string }): Promise<void>
+  markRead(chat: string, read: boolean): Promise<void>
+  /** Async iterable of events; ends when the connection to the sidecar drops. */
+  events(): AsyncIterable<NetEvent>
+  close(): Promise<void>
+}
+
+export interface Clock {
+  now(): number // unix seconds
+}
+
+export interface AuditEntry {
+  ts: number
+  actor: string // client or profile name
+  action: string // "read" | "search" | "draft.put" | "send" | ...
+  chatAlias?: string // aliased, never raw jid
+  size?: number // bytes or count, never content
+  allowed: boolean
+  reason?: string
+}
+
+export interface AuditPort {
+  record(e: AuditEntry): void
+}

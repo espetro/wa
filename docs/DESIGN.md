@@ -126,7 +126,7 @@ The web search tool returned unusable results, so this list is from my knowledge
 
 ## Plan
 
-1. Spike (1-2 days): scriptc-compiled tui-sdk app that lists chats and renders an image from the existing daemon over its socket. Answers the sqlite, socket and image questions.
+1. Spike: DONE (2026-12-12), see `spike/REPORT.md`. A scriptc-compiled tui-sdk app lists live chats over the raw NDJSON socket (`node:net`), 1.77 MB, ~10 ms start. Compile with `scriptc coverage app.ts` and `scriptc build app.ts` (the `tui` CLI has no check/build). Kitty runtime rendering and `subscribe` still unverified.
 2. Extract `wa-sidecar` NDJSON protocol from whatsapp-tui; write the TS hub with store, SendGuard, policy engine, profiles.
 3. CLI and MCP surfaces on the hub with profiles and redaction, then sandbox recipe for agents.
 4. Drafts feature slice end to end (hub, MCP, TUI badge and approve flow).
