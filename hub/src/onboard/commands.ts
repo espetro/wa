@@ -1,0 +1,104 @@
+// CLI glue for `wa pair` and `wa doctor`: flag parsing, progress rendering,
+// exit codes. Keeps main.ts a thin dispatcher.
+
+import { runPair, sidecarSyncProbe, type PairEvent, type PairMode } from "./pair.ts"
+import { doctorExitCode, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
+import { stateDir as defaultStateDir } from "../cli/paths.ts"
+import { jsonMode } from "../cli/output.ts"
+
+export interface CommandFlags {
+  json: boolean
+  profile?: string
+  code?: boolean
+  qr?: boolean
+  phone?: string
+  force?: boolean
+  bundle?: string
+}
+
+const PHONE_RE = /^\+[1-9]\d{6,14}$/
+
+function renderPairEvent(ev: PairEvent): void {
+  const line = (() => {
+    switch (ev.stage) {
+      case "spawn":
+        return null // too noisy for humans; tests see it via emit
+      case "link":
+        return "pair: connecting to WhatsApp…"
+      case "code":
+        return `pair: enter code ${ev.code ?? ""} on your phone (WhatsApp → Linked devices → Link with phone number)`
+      case "qr":
+        return "pair: scan the QR code on your phone (WhatsApp → Linked devices → Link a device)"
+      case "connect":
+        return "pair: device linked, waiting for connection…"
+      case "history":
+        return `pair: syncing history (${ev.chats ?? 0} chats${ev.messages !== undefined ? `, ${ev.messages} messages` : ""})`
+      case "done":
+        return "pair: done"
+      case "error":
+        return `pair: ${ev.message ?? "error"}`
+      default:
+        return null
+    }
+  })()
+  if (!line) return
+  process.stderr.write(line + "\n")
+}
+
+export async function pairCommand(flags: CommandFlags): Promise<number> {
+  if (flags.code && flags.qr) {
+    process.stderr.write("wa pair: --code and --qr are mutually exclusive\n")
+    return 1
+  }
+  const mode: PairMode = flags.qr ? "qr" : "code"
+  const phone = flags.phone
+  if (mode === "code" && phone !== undefined && !PHONE_RE.test(phone)) {
+    process.stderr.write(`wa pair: --phone must be E.164 like +346XXXXXXXXX, got ${JSON.stringify(phone)}\n`)
+    return 1
+  }
+  if (mode === "code" && phone === undefined) {
+    process.stderr.write("wa pair: --phone +NN... is required for pair-code mode (or use --qr)\n")
+    return 1
+  }
+  const res = await runPair({
+    mode,
+    phone,
+    force: flags.force === true,
+    stateDir: defaultStateDir(),
+    probe: sidecarSyncProbe(),
+    probeTimeoutMs: 30_000,
+    emit: renderPairEvent,
+  })
+  if (res.ok) {
+    process.stderr.write(`wa pair: ${res.message}${res.backupPath ? ` (session backup: ${res.backupPath})` : ""}\n`)
+    return 0
+  }
+  process.stderr.write(`wa pair: ${res.message}\n`)
+  return 1
+}
+
+function renderChecks(checks: DoctorCheck[]): void {
+  const width = Math.max(...checks.map((c) => c.name.length), 4)
+  for (const c of checks) {
+    const label = c.status.toUpperCase().padEnd(4)
+    process.stdout.write(`${label}  ${c.name.padEnd(width)}  ${c.detail}\n`)
+  }
+}
+
+export async function doctorCommand(flags: CommandFlags): Promise<number> {
+  const report = await runDoctor({ profile: flags.profile })
+  if (flags.bundle) {
+    const dir = writeBundle(flags.bundle, report, report.facts.state_dir)
+    process.stderr.write(`wa doctor: bundle written to ${dir}\n`)
+  }
+  if (jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })) {
+    // Single JSON object; keeps the legacy flat keys other tools parse.
+    process.stdout.write(JSON.stringify({ ...report.facts, checks: report.checks, warmup: report.warmup, generatedAt: report.generatedAt, version: report.version }) + "\n")
+  } else {
+    renderChecks(report.checks)
+    const fails = report.checks.filter((c) => c.status === "fail").length
+    const warns = report.checks.filter((c) => c.status === "warn").length
+    process.stdout.write(`\n${fails} fail, ${warns} warn, ${report.checks.length - fails - warns} pass\n`)
+  }
+  return doctorExitCode(report)
+}
