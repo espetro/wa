@@ -1,0 +1,23 @@
+# Translation catalogs for the TUI chrome (status, hints, help, dialogs, notices).
+# Message content, chat names and hub errors are data and are never translated.
+locale_dir = "src/tui/i18n/locales"
+source = "en"
+targets = ["es"]
+processor = "icu"
+
+# Deterministic replay provider: no network, no agent. The cassette maps each English source
+# value to its Spanish text. To let a real model fill future keys, replace this block with an
+# http or command provider (see docs/i18n.md) and run `pnpm i18n:fill`.
+[provider]
+kind = "replay"
+file = "src/tui/i18n/cassette.json"
+
+[[checks]]
+id = "icu"
+
+[[checks]]
+id = "placeholder-parity"
+
+[check]
+# Replay-filled entries stay "unreviewed" until a human runs `intl-ai review`; that is not a failure.
+fail_on = ["missing", "stale", "invalid", "modified"]

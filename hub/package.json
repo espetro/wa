@@ -7,9 +7,13 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "start": "node src/cli/main.ts"
+    "start": "node src/cli/main.ts",
+    "i18n:validate": "intl-ai config validate",
+    "i18n:check": "intl-ai config validate && intl-ai check",
+    "i18n:fill": "intl-ai fill"
   },
   "dependencies": {
+    "intl-messageformat": "12.2.1",
     "tui": "0.4.1"
   }
 }
