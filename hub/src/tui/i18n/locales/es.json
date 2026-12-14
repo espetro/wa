@@ -1,7 +1,7 @@
 {
   "action": {
     "archive_chat": "archivar",
-    "auth": "vincular / desvincular WhatsApp",
+    "auth": "iniciar / cerrar sesión (vincular WhatsApp)",
     "auto_compose": "redactar",
     "bottom": "final",
     "cancel": "volver un nivel",
@@ -49,11 +49,12 @@
     "authBigger": "Agranda la terminal para mostrar el código QR",
     "authCode": "En el teléfono: Dispositivos vinculados > Vincular con número, e introduce",
     "authLinked": "Vinculado a WhatsApp {phone}",
+    "authLinkedKeys": "o cerrar sesión · esc cerrar",
     "authLoading": "consultando al hub…",
     "authLogoutAsk": "¿Cerrar sesión? Se desvincula este dispositivo; vincular de nuevo requiere el teléfono.",
     "authLogoutKeys": "y cerrar sesión · n o esc mantener vinculado",
     "authScan": "Escanea con WhatsApp > Dispositivos vinculados > Vincular un dispositivo",
-    "authTitle": "vínculo de WhatsApp",
+    "authTitle": "WhatsApp: iniciar / cerrar sesión",
     "authUnlinked": "Sin vincular. Pulsa r para un código QR o c para un código de emparejamiento.",
     "discardKeys": "y descartar · n o esc conservar",
     "discardQuestion": "¿Descartar el borrador de {agent}?",
@@ -66,14 +67,19 @@
     "back": "esc volver",
     "confirm": "y confirmar · n/esc cancelar",
     "emoji": "↑↓ elegir · enter insertar · esc cerrar",
+    "emojiHint": ":nombre emoji",
     "filter": "escribe para filtrar · enter elegir · esc limpiar",
-    "helpClose": "esc cerrar",
+    "helpClose": "↑↓ desplazar · esc cerrar",
     "newline": "shift+enter nueva línea",
     "send": "enter enviar"
   },
+  "help": {
+    "emoji": "En el editor, escribe :sm (2+ letras) para el selector de emojis; ↑↓ elige, enter inserta.",
+    "nativeEmoji": "El selector de emojis del sistema (macOS ctrl+cmd+espacio) escribe en el editor como texto normal."
+  },
   "hint": {
     "archived": "archivados",
-    "auth": "vincular",
+    "auth": "sesión",
     "back": "volver",
     "clear": "quitar selección",
     "compose": "redactar",

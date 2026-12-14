@@ -138,6 +138,8 @@ export interface TuiState {
   emoji: { index: number; dismissed: string }
   /** The picker is showing; set each frame for the footer. */
   emojiOpen: boolean
+  /** First visible line of the scrollable help dialog. */
+  helpOffset: number
   /** The last text put on the clipboard; the web rig shows it since there is no real clipboard. */
   lastCopied: string
   messages: Record<string, MessageView[]>
@@ -282,6 +284,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     auth: { info: null, confirmLogout: false, busy: false },
     emoji: { index: 0, dismissed: "" },
     emojiOpen: false,
+    helpOffset: 0,
     lastCopied: "",
     messages: {},
     transcript: { offset: 0, total: 0, rows: 0, atEnd: true },
@@ -1114,6 +1117,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "toggle_help":
         state.mode = state.mode === "help" ? "normal" : "help"
+        state.helpOffset = 0
         return true
       case "next_page":
         if (inList) moveHighlight(PAGE_STEP, false)
@@ -1514,7 +1518,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           if (info.state === "linked") {
             line(t("dialog.authLinked", { phone: info.phone }), theme.success)
             y += 1
-            line(t("footer.auth"), theme.muted)
+            line(t("dialog.authLinkedKeys"), theme.muted)
           } else if (info.state === "unlinked") {
             line(t("dialog.authUnlinked"))
           } else if (matrix) {
@@ -1560,6 +1564,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             state.mode = "normal"
             return true
           }
+          // The list is longer than a short terminal: arrows, j/k and the page keys scroll it.
+          const step = key.name === "down" || (key.name === "char" && key.text === "j") ? 1 : key.name === "up" || (key.name === "char" && key.text === "k") ? -1 : key.name === "pagedown" ? 8 : key.name === "pageup" ? -8 : 0
+          if (step !== 0) {
+            state.helpOffset = Math.max(0, state.helpOffset + step)
+            return true
+          }
           return false
         },
       },
@@ -1570,8 +1580,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const height = Math.min(frame.rect.rows - 2, lines.length + 2)
         Dialog.Content(root, center(frame.rect, width, height), (content) => {
           const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          state.helpOffset = clamp(state.helpOffset, 0, Math.max(0, lines.length - inner.rows))
           for (let row = 0; row < inner.rows; row++) {
-            const line = lines[row]
+            const line = lines[state.helpOffset + row]
             if (line === undefined) break
             text(frame, inner.x, inner.y + row, truncate(line, inner.columns), frame.theme.selected, inner)
           }
