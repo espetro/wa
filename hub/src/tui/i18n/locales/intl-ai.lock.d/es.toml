@@ -1,0 +1,729 @@
+version = 1
+
+[entries."action.archive_chat"]
+value = "archivar"
+source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.auto_compose"]
+value = "redactar"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.bottom"]
+value = "final"
+source_hash = "c03e9099aad17cb58e4fff1d93d751105735c9c2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.cancel"]
+value = "volver un nivel"
+source_hash = "a4b38c2c4e3369c4f9063f47cd134ba5fdca4786"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.delete_msg"]
+value = "eliminar mensaje"
+source_hash = "59815a2b4b6746da7c39025d1b702aa57973b526"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.discard_draft"]
+value = "descartar borrador"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.down"]
+value = "abajo"
+source_hash = "77346d0447daff959358a0ecbeec83bfd9ec86bb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.find"]
+value = "filtrar"
+source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.leave_insert"]
+value = "volver a la conversación"
+source_hash = "b9d3a0ab2912eafc8820795e1abf7db451427de0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.linebreak"]
+value = "nueva línea (fija en el editor)"
+source_hash = "3e57cdde550aa655736b8de4f3bbf5a7bc1471bb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.mark_read"]
+value = "marcar como leído"
+source_hash = "59664e6cc84286c0d82b894ff851e02b0dccadf8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.next_chat"]
+value = "chat siguiente"
+source_hash = "39f673aae33ca92dba3b940ee52379fbc52b167a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.next_page"]
+value = "página abajo"
+source_hash = "8577a9196d7296b516251dde171d133681234282"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.next_pane"]
+value = "panel siguiente"
+source_hash = "65f9b7d369f28c4629beedeba72285f72f883b52"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.next_unread"]
+value = "siguiente no leído"
+source_hash = "80919484578d7ae5e7c88c0092ac59a37e838a16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.open"]
+value = "abrir chat"
+source_hash = "0da277e22907a79665a66b431643b5e7bfdd7461"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.prev_chat"]
+value = "chat anterior"
+source_hash = "d1fff5ab36ef30261fe26729de131a3818c632cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.prev_page"]
+value = "página arriba"
+source_hash = "6dc55a416cbc09cd3adc3b9cf34e851babade228"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.prev_pane"]
+value = "panel anterior"
+source_hash = "488086175d7f743eac0985f20140e6e189c81045"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.quit"]
+value = "salir"
+source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.send_msg"]
+value = "enviar"
+source_hash = "37ed539c0cef13959abd980bebf30f4922f606e3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.toggle_help"]
+value = "ayuda"
+source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.top"]
+value = "inicio"
+source_hash = "af2c7b4ca07ae6c74d261bc745e174df8ab3ffef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."action.up"]
+value = "arriba"
+source_hash = "7c0a25c06ea30bae50e39a37a5997e31a1a96e20"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.compose"]
+value = "redactar"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.draft"]
+value = "borrador de {agent}"
+source_hash = "490f69b90d449a405760266654d095abdbbd8080"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.draftStale"]
+value = "borrador de {agent} (desactualizado)"
+source_hash = "6909fdb354fb3fcffa74ea0be56f67eb6c044dbf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.failed"]
+value = "falló: {error}"
+source_hash = "39bf7dae1b6471e3b83c72872e5c8c5bbcd52a0a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.placeholder"]
+value = "Escribe un mensaje"
+source_hash = "46bfc6e80d6de06e6f452ba7816df660814d7e5c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.placeholderReadOnly"]
+value = "Escribe un mensaje (perfil de solo lectura)"
+source_hash = "401ee6fd454dd80f1fe2361ca0f9c3aaa030f389"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.queued"]
+value = "en cola, se envía en {seconds}s"
+source_hash = "57e0ea8ca342b7b1e5d9c1f2f9ec53eb5a5bdfca"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.sending"]
+value = "enviando…"
+source_hash = "0a93b67e6b6f0c331fe1c2d9f486ac6d130108b6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.staleDraft"]
+value = "hay un mensaje nuevo desde este borrador"
+source_hash = "1c6b801954b317d38a03f794e147c02778fec1c5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."composer.staleDraftDiscard"]
+value = "hay un mensaje nuevo desde este borrador; descártalo primero (x)"
+source_hash = "74ce773512ef265bed2dbaf219ebdfd0e4419a0c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."dialog.discardKeys"]
+value = "y descartar · n o esc conservar"
+source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."dialog.discardQuestion"]
+value = "¿Descartar el borrador de {agent}?"
+source_hash = "439edce216100ccf70aeaa3a3124fa4ccacfde07"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."dialog.discardTitle"]
+value = "descartar borrador"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."dialog.helpTitle"]
+value = "teclas de wa"
+source_hash = "7fe819414b2db46942daffeee721918940607792"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."dialog.nothingToDiscard"]
+value = "Nada que descartar"
+source_hash = "4649e47a972f67379dfc623e7bd8d380e484fe4f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.back"]
+value = "esc volver"
+source_hash = "f5347b58e0cb5a494772b7886a722092b331a71f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.confirm"]
+value = "y confirmar · n/esc cancelar"
+source_hash = "7e3c61bf55a7fcbbdbc5b45ecb63c998c0ad3c61"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.filter"]
+value = "escribe para filtrar · enter elegir · esc limpiar"
+source_hash = "7d4dc993fbdebdb9afdd1bff03e6f0961bb789d9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.helpClose"]
+value = "esc cerrar"
+source_hash = "169565cb9de8eafa5a8c1ed8e823627a55c8b0ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.newline"]
+value = "shift+enter nueva línea"
+source_hash = "09fbd2c2c7aa270d946fcf587224ec02f9b1a53d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."footer.send"]
+value = "enter enviar"
+source_hash = "2fc8bf6561857206e337eba143ee8efd7a605f77"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.back"]
+value = "volver"
+source_hash = "61bb8d29b5be7db307cb29005bff087ebe300454"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.compose"]
+value = "redactar"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.discardDraft"]
+value = "descartar borrador"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.end"]
+value = "final"
+source_hash = "7a92f3d26362d6557d5701de77a63a01df61e57f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.filter"]
+value = "filtrar"
+source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.help"]
+value = "ayuda"
+source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.move"]
+value = "mover"
+source_hash = "379d6ce99a8a95a7096ab579d454784c82a994d8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.open"]
+value = "abrir"
+source_hash = "5fc7e38bffe00ca46add89145464a2eaf759d5c2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.pane"]
+value = "panel"
+source_hash = "61747d255f4a6a715394cd36cb8acf19674d0075"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.quit"]
+value = "salir"
+source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.read"]
+value = "leído"
+source_hash = "a7afddb68260a60f86c02a021efba7f216c2e7cf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.scroll"]
+value = "desplazar"
+source_hash = "c29dac5a5a8c62fe45bd56e1ab7b51b1f12fabc3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.top"]
+value = "inicio"
+source_hash = "af2c7b4ca07ae6c74d261bc745e174df8ab3ffef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."hint.unread"]
+value = "no leídos"
+source_hash = "1b9aebd6c04d25979fd542b8fac744ac3abc3972"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."list.empty"]
+value = "sin chats"
+source_hash = "b93c92afc360e9dec55c5912672353d53819bc6f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."list.filterLabel"]
+value = "Filtrar chats"
+source_hash = "77c61846ac17225dd83f2d7ff6e25f08ab702ba9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."list.filterPlaceholder"]
+value = "filtrar chats"
+source_hash = "ab6c5ef79fdc6b8db809c0808f358c666afba7ae"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."list.noMatch"]
+value = "sin coincidencias"
+source_hash = "b6ca9661ee4854c80b874ba35a362e0ff4e71269"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."list.title"]
+value = "chats"
+source_hash = "beb09c5b8c52546783a813d30a78881cefefe6e7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."main.loadingOlder"]
+value = "cargando anteriores…"
+source_hash = "8b2f0e3641f97f56cbef42a6a962a8e91eb308ea"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."main.noChat"]
+value = "ningún chat abierto"
+source_hash = "14275bcb86f709a5621c9417502e19fa02572d3a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."main.older"]
+value = "↑ anteriores"
+source_hash = "0e42ca61c918a5b3afb44ad953f1822b8a9a56c6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.approved"]
+value = "borrador aprobado y enviado"
+source_hash = "234465d31c8504d916ed3a8c8fa73c757b5499d3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.approving"]
+value = "aprobando borrador..."
+source_hash = "fabea76a33e999fb2b6ff9b15820fe368a95def0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.archiveUnsupported"]
+value = "el hub aún no admite archivar"
+source_hash = "7fbc9615cc845dcf14f5596c49846f6019ef8a5c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.deleteUnsupported"]
+value = "el hub aún no admite eliminar"
+source_hash = "55d969c78ac531b187b9f231bb022c6b4d10bc25"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.discarded"]
+value = "borrador descartado"
+source_hash = "9d9dc39f4e75608a52ec50907c2ab34d38b594f5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.noAgentDraft"]
+value = "no hay borrador de agente en este chat"
+source_hash = "7e779300151b1b0865e3a0605f9987135c024017"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.noUnread"]
+value = "no hay chats sin leer"
+source_hash = "32947c06a5c36dee94c4df01ab085546c05b1e67"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.sending"]
+value = "enviando..."
+source_hash = "6cd4085528c156159545696a31fb06677142dd98"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."notice.sent"]
+value = "enviado"
+source_hash = "27e7700fdaa16b99ae9d594813284eb0a992cc16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.chats"]
+value = "{count, plural, one {# chat} other {# chats}}"
+source_hash = "522392b0276a8d4c51d1cd7a9a85f01b1c635d29"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.connected"]
+value = "conectado"
+source_hash = "c5e23457aa7c2b399d3293c894ebbd3f530f1bda"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.connecting"]
+value = "conectando…"
+source_hash = "f8f4714587575060f58c44a8eb833ed4dcfef366"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.hubDown"]
+value = "hub activo, whatsapp caído"
+source_hash = "9701b8d520ca71978672b4357ead08854b2b5095"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.offline"]
+value = "sin conexión"
+source_hash = "d1ffda5dc9903c9a42d66636aea9405e311c6f85"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.profileHuman"]
+value = "humano"
+source_hash = "d787f56b080945c1ec0b3343cbf962ca427bb8ef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.profileReadOnly"]
+value = "solo lectura"
+source_hash = "1d8d39a6e91a5d579d831544fb5c2b08d7ea8d5d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."status.reconnecting"]
+value = "reconectando…"
+source_hash = "6b1600447eb8f356235c28f31f7d6a32af4cd839"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.empty"]
+value = "sin mensajes"
+source_hash = "3a141b09ab075ae1036be8ad2608741d760f97f4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.loadingOlder"]
+value = "cargando mensajes anteriores…"
+source_hash = "d596ae1a47334261f4bf3e56925d793b3c23d0f1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.media"]
+value = "[multimedia]"
+source_hash = "03e57b2bcde0cefbfe3d2b36e9f8bc58e70a6ee5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.replyTo"]
+value = "respuesta a {id}"
+source_hash = "45c539d9eeee6de6bc0b772fd2bdf7e985fe49e6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.today"]
+value = "Hoy"
+source_hash = "24345a14377fd821d3932f4e82f6431640955b0b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.yesterday"]
+value = "Ayer"
+source_hash = "da24830f1f7072d55862afb6969c1a4c433ac056"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"
+
+[entries."transcript.you"]
+value = "tú"
+source_hash = "8af56de68279cb6f5ed022f31af18b9fcdcc2e92"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T13:44:05Z"

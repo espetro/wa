@@ -1,0 +1,113 @@
+{
+  "action": {
+    "archive_chat": "archivar",
+    "auto_compose": "redactar",
+    "bottom": "final",
+    "cancel": "volver un nivel",
+    "delete_msg": "eliminar mensaje",
+    "discard_draft": "descartar borrador",
+    "down": "abajo",
+    "find": "filtrar",
+    "leave_insert": "volver a la conversación",
+    "linebreak": "nueva línea (fija en el editor)",
+    "mark_read": "marcar como leído",
+    "next_chat": "chat siguiente",
+    "next_page": "página abajo",
+    "next_pane": "panel siguiente",
+    "next_unread": "siguiente no leído",
+    "open": "abrir chat",
+    "prev_chat": "chat anterior",
+    "prev_page": "página arriba",
+    "prev_pane": "panel anterior",
+    "quit": "salir",
+    "send_msg": "enviar",
+    "toggle_help": "ayuda",
+    "top": "inicio",
+    "up": "arriba"
+  },
+  "composer": {
+    "compose": "redactar",
+    "draft": "borrador de {agent}",
+    "draftStale": "borrador de {agent} (desactualizado)",
+    "failed": "falló: {error}",
+    "placeholder": "Escribe un mensaje",
+    "placeholderReadOnly": "Escribe un mensaje (perfil de solo lectura)",
+    "queued": "en cola, se envía en {seconds}s",
+    "sending": "enviando…",
+    "staleDraft": "hay un mensaje nuevo desde este borrador",
+    "staleDraftDiscard": "hay un mensaje nuevo desde este borrador; descártalo primero (x)"
+  },
+  "dialog": {
+    "discardKeys": "y descartar · n o esc conservar",
+    "discardQuestion": "¿Descartar el borrador de {agent}?",
+    "discardTitle": "descartar borrador",
+    "helpTitle": "teclas de wa",
+    "nothingToDiscard": "Nada que descartar"
+  },
+  "footer": {
+    "back": "esc volver",
+    "confirm": "y confirmar · n/esc cancelar",
+    "filter": "escribe para filtrar · enter elegir · esc limpiar",
+    "helpClose": "esc cerrar",
+    "newline": "shift+enter nueva línea",
+    "send": "enter enviar"
+  },
+  "hint": {
+    "back": "volver",
+    "compose": "redactar",
+    "discardDraft": "descartar borrador",
+    "end": "final",
+    "filter": "filtrar",
+    "help": "ayuda",
+    "move": "mover",
+    "open": "abrir",
+    "pane": "panel",
+    "quit": "salir",
+    "read": "leído",
+    "scroll": "desplazar",
+    "top": "inicio",
+    "unread": "no leídos"
+  },
+  "list": {
+    "empty": "sin chats",
+    "filterLabel": "Filtrar chats",
+    "filterPlaceholder": "filtrar chats",
+    "noMatch": "sin coincidencias",
+    "title": "chats"
+  },
+  "main": {
+    "loadingOlder": "cargando anteriores…",
+    "noChat": "ningún chat abierto",
+    "older": "↑ anteriores"
+  },
+  "notice": {
+    "approved": "borrador aprobado y enviado",
+    "approving": "aprobando borrador...",
+    "archiveUnsupported": "el hub aún no admite archivar",
+    "deleteUnsupported": "el hub aún no admite eliminar",
+    "discarded": "borrador descartado",
+    "noAgentDraft": "no hay borrador de agente en este chat",
+    "noUnread": "no hay chats sin leer",
+    "sending": "enviando...",
+    "sent": "enviado"
+  },
+  "status": {
+    "chats": "{count, plural, one {# chat} other {# chats}}",
+    "connected": "conectado",
+    "connecting": "conectando…",
+    "hubDown": "hub activo, whatsapp caído",
+    "offline": "sin conexión",
+    "profileHuman": "humano",
+    "profileReadOnly": "solo lectura",
+    "reconnecting": "reconectando…"
+  },
+  "transcript": {
+    "empty": "sin mensajes",
+    "loadingOlder": "cargando mensajes anteriores…",
+    "media": "[multimedia]",
+    "replyTo": "respuesta a {id}",
+    "today": "Hoy",
+    "yesterday": "Ayer",
+    "you": "tú"
+  }
+}

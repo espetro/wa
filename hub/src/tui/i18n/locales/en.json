@@ -1,0 +1,113 @@
+{
+  "action": {
+    "archive_chat": "archive",
+    "auto_compose": "compose",
+    "bottom": "bottom",
+    "cancel": "back one level",
+    "delete_msg": "delete msg",
+    "discard_draft": "discard draft",
+    "down": "down",
+    "find": "filter",
+    "leave_insert": "back to transcript",
+    "linebreak": "newline (fixed by Textarea)",
+    "mark_read": "mark read",
+    "next_chat": "next chat",
+    "next_page": "page down",
+    "next_pane": "next pane",
+    "next_unread": "next unread",
+    "open": "open chat",
+    "prev_chat": "prev chat",
+    "prev_page": "page up",
+    "prev_pane": "previous pane",
+    "quit": "quit",
+    "send_msg": "send",
+    "toggle_help": "help",
+    "top": "top",
+    "up": "up"
+  },
+  "composer": {
+    "compose": "compose",
+    "draft": "draft from {agent}",
+    "draftStale": "draft from {agent} (stale)",
+    "failed": "failed: {error}",
+    "placeholder": "Write a message",
+    "placeholderReadOnly": "Write a message (read-only profile)",
+    "queued": "queued, sends in {seconds}s",
+    "sending": "sending…",
+    "staleDraft": "new message since this draft",
+    "staleDraftDiscard": "new message since this draft; discard it first (x)"
+  },
+  "dialog": {
+    "discardKeys": "y discard · n or esc keep",
+    "discardQuestion": "Discard the draft from {agent}?",
+    "discardTitle": "discard draft",
+    "helpTitle": "wa keys",
+    "nothingToDiscard": "Nothing to discard"
+  },
+  "footer": {
+    "back": "esc back",
+    "confirm": "y confirm · n/esc cancel",
+    "filter": "type to filter · enter pick · esc clear",
+    "helpClose": "esc close",
+    "newline": "shift+enter newline",
+    "send": "enter send"
+  },
+  "hint": {
+    "back": "back",
+    "compose": "compose",
+    "discardDraft": "discard draft",
+    "end": "end",
+    "filter": "filter",
+    "help": "help",
+    "move": "move",
+    "open": "open",
+    "pane": "pane",
+    "quit": "quit",
+    "read": "read",
+    "scroll": "scroll",
+    "top": "top",
+    "unread": "unread"
+  },
+  "list": {
+    "empty": "no chats",
+    "filterLabel": "Filter chats",
+    "filterPlaceholder": "filter chats",
+    "noMatch": "no match",
+    "title": "chats"
+  },
+  "main": {
+    "loadingOlder": "loading older…",
+    "noChat": "no chat open",
+    "older": "↑ older"
+  },
+  "notice": {
+    "approved": "draft approved and sent",
+    "approving": "approving draft...",
+    "archiveUnsupported": "archive is not supported by the hub yet",
+    "deleteUnsupported": "delete is not supported by the hub yet",
+    "discarded": "draft discarded",
+    "noAgentDraft": "no agent draft in this chat",
+    "noUnread": "no unread chats",
+    "sending": "sending...",
+    "sent": "sent"
+  },
+  "status": {
+    "chats": "{count, plural, one {# chat} other {# chats}}",
+    "connected": "connected",
+    "connecting": "connecting…",
+    "hubDown": "hub up, whatsapp down",
+    "offline": "offline",
+    "profileHuman": "human",
+    "profileReadOnly": "read-only",
+    "reconnecting": "reconnecting…"
+  },
+  "transcript": {
+    "empty": "no messages",
+    "loadingOlder": "loading older messages…",
+    "media": "[media]",
+    "replyTo": "reply to {id}",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "you": "you"
+  }
+}
