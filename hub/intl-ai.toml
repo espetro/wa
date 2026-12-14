@@ -2,7 +2,7 @@
 # Message content, chat names and hub errors are data and are never translated.
 locale_dir = "src/tui/i18n/locales"
 source = "en"
-targets = ["es"]
+targets = ["es", "de", "fr", "pt-BR", "hi", "zh-CN"]
 processor = "icu"
 
 # Deterministic replay provider: no network, no agent. The cassette maps each English source

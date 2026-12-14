@@ -1,0 +1,1033 @@
+version = 1
+
+[entries."action.archive_chat"]
+value = "आर्काइव करें"
+source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.auth"]
+value = "लॉग इन / लॉग आउट (WhatsApp लिंक करें)"
+source_hash = "e9e1275535fb06e9e580f209931ce7916ccdba4c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.auto_compose"]
+value = "लिखें"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.bottom"]
+value = "अंत"
+source_hash = "c03e9099aad17cb58e4fff1d93d751105735c9c2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.cancel"]
+value = "एक स्तर पीछे"
+source_hash = "a4b38c2c4e3369c4f9063f47cd134ba5fdca4786"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.copy_msgs"]
+value = "चयन या मौजूदा मैसेज कॉपी करें"
+source_hash = "6f5a6dbf92e107ad36be47be9122cb8edca3fdd4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.copy_name"]
+value = "चैट का नाम कॉपी करें"
+source_hash = "0b16e515eaadcbadd36c05b4e246d8bf66adf631"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.delete_msg"]
+value = "मैसेज हटाएँ"
+source_hash = "59815a2b4b6746da7c39025d1b702aa57973b526"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.discard_draft"]
+value = "ड्राफ़्ट हटाएँ"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.down"]
+value = "नीचे"
+source_hash = "77346d0447daff959358a0ecbeec83bfd9ec86bb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.extend_down"]
+value = "चयन नीचे बढ़ाएँ"
+source_hash = "29f934bda6d90a48523f7dfa16c81015a9d2ff19"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.extend_up"]
+value = "चयन ऊपर बढ़ाएँ"
+source_hash = "1bb07c8840bc39a3763a4c51612e0a223fc97df1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.find"]
+value = "फ़िल्टर करें"
+source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.leave_insert"]
+value = "मैसेज पर वापस"
+source_hash = "b9d3a0ab2912eafc8820795e1abf7db451427de0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.linebreak"]
+value = "नई पंक्ति (संदेश बॉक्स द्वारा तय)"
+source_hash = "3e57cdde550aa655736b8de4f3bbf5a7bc1471bb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.mark_msg"]
+value = "मैसेज चिह्नित करें"
+source_hash = "fe9c7ae319fe170e1f8a8ebb214096a3aba46c3c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.mark_read"]
+value = "पढ़ा हुआ चिह्नित करें"
+source_hash = "59664e6cc84286c0d82b894ff851e02b0dccadf8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.next_chat"]
+value = "अगली चैट"
+source_hash = "39f673aae33ca92dba3b940ee52379fbc52b167a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.next_page"]
+value = "पेज नीचे"
+source_hash = "8577a9196d7296b516251dde171d133681234282"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.next_pane"]
+value = "अगला पैनल"
+source_hash = "65f9b7d369f28c4629beedeba72285f72f883b52"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.next_unread"]
+value = "अगला अपठित"
+source_hash = "80919484578d7ae5e7c88c0092ac59a37e838a16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.open"]
+value = "चैट खोलें"
+source_hash = "0da277e22907a79665a66b431643b5e7bfdd7461"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.prev_chat"]
+value = "पिछली चैट"
+source_hash = "d1fff5ab36ef30261fe26729de131a3818c632cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.prev_page"]
+value = "पेज ऊपर"
+source_hash = "6dc55a416cbc09cd3adc3b9cf34e851babade228"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.prev_pane"]
+value = "पिछला पैनल"
+source_hash = "488086175d7f743eac0985f20140e6e189c81045"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.quit"]
+value = "बाहर निकलें"
+source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.select_mode"]
+value = "विज़ुअल मोड: j/k चयन बढ़ाते हैं"
+source_hash = "9d0cd8c7d5145a278e7d4864dc862341b87ac14e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.send_msg"]
+value = "भेजें"
+source_hash = "37ed539c0cef13959abd980bebf30f4922f606e3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.toggle_archived"]
+value = "सक्रिय / आर्काइव्ड चैट"
+source_hash = "75587f068da9734e4e0ce471291426207fa5d26a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.toggle_help"]
+value = "मदद"
+source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.top"]
+value = "शुरुआत"
+source_hash = "af2c7b4ca07ae6c74d261bc745e174df8ab3ffef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.up"]
+value = "ऊपर"
+source_hash = "7c0a25c06ea30bae50e39a37a5997e31a1a96e20"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.compose"]
+value = "लिखें"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.draft"]
+value = "{agent} का ड्राफ़्ट"
+source_hash = "490f69b90d449a405760266654d095abdbbd8080"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.draftStale"]
+value = "{agent} का ड्राफ़्ट (पुराना)"
+source_hash = "6909fdb354fb3fcffa74ea0be56f67eb6c044dbf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.failed"]
+value = "विफल: {error}"
+source_hash = "39bf7dae1b6471e3b83c72872e5c8c5bbcd52a0a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.placeholder"]
+value = "मैसेज लिखें"
+source_hash = "46bfc6e80d6de06e6f452ba7816df660814d7e5c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.placeholderReadOnly"]
+value = "मैसेज लिखें (रीड-ओनली प्रोफ़ाइल)"
+source_hash = "401ee6fd454dd80f1fe2361ca0f9c3aaa030f389"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.queued"]
+value = "कतार में, {seconds} सेकंड में भेजा जाएगा"
+source_hash = "57e0ea8ca342b7b1e5d9c1f2f9ec53eb5a5bdfca"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.sending"]
+value = "भेजा जा रहा है…"
+source_hash = "0a93b67e6b6f0c331fe1c2d9f486ac6d130108b6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.staleDraft"]
+value = "इस ड्राफ़्ट के बाद नया मैसेज आया है"
+source_hash = "1c6b801954b317d38a03f794e147c02778fec1c5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.staleDraftDiscard"]
+value = "इस ड्राफ़्ट के बाद नया मैसेज आया है; पहले इसे हटाएँ (x)"
+source_hash = "74ce773512ef265bed2dbaf219ebdfd0e4419a0c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authBigger"]
+value = "QR कोड दिखाने के लिए टर्मिनल बड़ा करें"
+source_hash = "e7c30c0f0e8d44d049b887a375e79c57a3f822f2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authCode"]
+value = "फ़ोन पर: लिंक किए गए डिवाइस > फ़ोन नंबर से लिंक करें, फिर दर्ज करें"
+source_hash = "6a4980f60507c18dd4fc91a397ffd74228698e75"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authLinked"]
+value = "WhatsApp {phone} से लिंक है"
+source_hash = "7da07a936dc4f2cf3992f60e46fdf6cbea8862ac"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authLinkedKeys"]
+value = "o लॉग आउट · esc बंद करें"
+source_hash = "78bf33466d55e21a20d68a7b705ae49a02a44b96"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authLoading"]
+value = "hub से पूछा जा रहा है…"
+source_hash = "c54080eaa30d1749412f410bc02ef2a02a59c7f0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authLogoutAsk"]
+value = "लॉग आउट करें? इससे यह डिवाइस अनलिंक हो जाएगा; दोबारा लिंक करने के लिए फ़ोन चाहिए।"
+source_hash = "76c71b3ad5dfc9153d1746a1983dbe76203dbf4a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authLogoutKeys"]
+value = "y लॉग आउट · n या esc लिंक रखें"
+source_hash = "7176cc4476122e90d5ab753e0e88b4865c5db0d2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authScan"]
+value = "WhatsApp > लिंक किए गए डिवाइस > डिवाइस लिंक करें में स्कैन करें"
+source_hash = "9de4863622a3bd016252c1f6dc5fee3c678b71fe"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authTitle"]
+value = "WhatsApp लॉग इन / लॉग आउट"
+source_hash = "0772d12aef4b293b13c922abaa609890676ed124"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.authUnlinked"]
+value = "लिंक नहीं है। QR कोड के लिए r या पेयरिंग कोड के लिए c दबाएँ।"
+source_hash = "366b8e57e6f8fb5ba2e98a20249204ae2e3b8723"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.discardKeys"]
+value = "y हटाएँ · n या esc रखें"
+source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.discardQuestion"]
+value = "{agent} का ड्राफ़्ट हटाएँ?"
+source_hash = "439edce216100ccf70aeaa3a3124fa4ccacfde07"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.discardTitle"]
+value = "ड्राफ़्ट हटाएँ"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.helpTitle"]
+value = "wa की कुंजियाँ"
+source_hash = "7fe819414b2db46942daffeee721918940607792"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.nothingToDiscard"]
+value = "हटाने के लिए कुछ नहीं"
+source_hash = "4649e47a972f67379dfc623e7bd8d380e484fe4f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.auth"]
+value = "r qr · c कोड · o लॉग आउट · esc बंद करें"
+source_hash = "84fa1a81637b9123c69419f892d2627abd858808"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.back"]
+value = "esc वापस"
+source_hash = "f5347b58e0cb5a494772b7886a722092b331a71f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.confirm"]
+value = "y पुष्टि करें · n/esc रद्द करें"
+source_hash = "7e3c61bf55a7fcbbdbc5b45ecb63c998c0ad3c61"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.emoji"]
+value = "↑↓ चुनें · enter डालें · esc बंद करें"
+source_hash = "aead8f0b0ec7e6b61e3fc109e5f5b72854c90f31"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.emojiHint"]
+value = ":name इमोजी"
+source_hash = "197dd0c1aae2ee8224cea8921339e0dcc41e0525"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.filter"]
+value = "फ़िल्टर करने के लिए टाइप करें · enter चुनें · esc साफ़ करें"
+source_hash = "7d4dc993fbdebdb9afdd1bff03e6f0961bb789d9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.helpClose"]
+value = "↑↓ स्क्रॉल · esc बंद करें"
+source_hash = "a56b751231438058a5d0027be7c582da8fdd6916"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.newline"]
+value = "shift+enter नई पंक्ति"
+source_hash = "09fbd2c2c7aa270d946fcf587224ec02f9b1a53d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.send"]
+value = "enter भेजें"
+source_hash = "2fc8bf6561857206e337eba143ee8efd7a605f77"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."help.emoji"]
+value = "संदेश बॉक्स में :sm (2+ अक्षर) टाइप करने पर इमोजी पिकर खुलता है; ↑↓ से चुनें, enter से डालें।"
+source_hash = "7a920e25e2b508cdb93c7393a84ee6a36d10f5e1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."help.nativeEmoji"]
+value = "सिस्टम का इमोजी पिकर (macOS ctrl+cmd+space) संदेश बॉक्स में सामान्य टेक्स्ट की तरह लिखता है।"
+source_hash = "261b7f738fb0bae7072d5ea41a438b0e782335f3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.archived"]
+value = "आर्काइव्ड"
+source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.auth"]
+value = "लॉगिन"
+source_hash = "757a381d595165882f054f914a95aef9e67fc9a0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.back"]
+value = "वापस"
+source_hash = "61bb8d29b5be7db307cb29005bff087ebe300454"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.clear"]
+value = "चयन हटाएँ"
+source_hash = "1ba6ed1811f74b995babf0d3fac72ce2505fc704"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.compose"]
+value = "लिखें"
+source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.copy"]
+value = "कॉपी"
+source_hash = "f84e2e2dadd87384fb55f25886926b777e8378f1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.copyName"]
+value = "नाम कॉपी"
+source_hash = "edb5e52ff247e2ec1e68ae3f262895651f21f6d8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.copySelected"]
+value = "{count} कॉपी"
+source_hash = "2dd4e6ea9368590f4d3c6373810ff177a0539b00"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.discardDraft"]
+value = "ड्राफ़्ट हटाएँ"
+source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.extend"]
+value = "चुनें"
+source_hash = "81448fe273247b533b9f018e96c158cab7901247"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.filter"]
+value = "फ़िल्टर करें"
+source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.help"]
+value = "मदद"
+source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.move"]
+value = "ले जाएँ"
+source_hash = "379d6ce99a8a95a7096ab579d454784c82a994d8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.open"]
+value = "खोलें"
+source_hash = "5fc7e38bffe00ca46add89145464a2eaf759d5c2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.pane"]
+value = "पैनल"
+source_hash = "61747d255f4a6a715394cd36cb8acf19674d0075"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.quit"]
+value = "बाहर निकलें"
+source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.read"]
+value = "पढ़ी हुई"
+source_hash = "a7afddb68260a60f86c02a021efba7f216c2e7cf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.unread"]
+value = "अपठित"
+source_hash = "1b9aebd6c04d25979fd542b8fac744ac3abc3972"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.empty"]
+value = "कोई चैट नहीं"
+source_hash = "b93c92afc360e9dec55c5912672353d53819bc6f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.emptyArchived"]
+value = "कोई आर्काइव्ड चैट नहीं"
+source_hash = "e5f2f9967d4fb9a7c2d6f7d323ea3444e6ba0ead"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.filterLabel"]
+value = "चैट फ़िल्टर करें"
+source_hash = "77c61846ac17225dd83f2d7ff6e25f08ab702ba9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.filterPlaceholder"]
+value = "चैट फ़िल्टर करें"
+source_hash = "ab6c5ef79fdc6b8db809c0808f358c666afba7ae"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.noMatch"]
+value = "कोई मिलान नहीं"
+source_hash = "b6ca9661ee4854c80b874ba35a362e0ff4e71269"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.title"]
+value = "चैट"
+source_hash = "beb09c5b8c52546783a813d30a78881cefefe6e7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.titleArchived"]
+value = "आर्काइव्ड"
+source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."main.loadingOlder"]
+value = "पुराने लोड हो रहे हैं…"
+source_hash = "8b2f0e3641f97f56cbef42a6a962a8e91eb308ea"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."main.noChat"]
+value = "कोई चैट खुली नहीं है"
+source_hash = "14275bcb86f709a5621c9417502e19fa02572d3a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."main.older"]
+value = "↑ पुराने"
+source_hash = "0e42ca61c918a5b3afb44ad953f1822b8a9a56c6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.approved"]
+value = "ड्राफ़्ट मंज़ूर होकर भेजा गया"
+source_hash = "234465d31c8504d916ed3a8c8fa73c757b5499d3"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.approving"]
+value = "ड्राफ़्ट मंज़ूर किया जा रहा है..."
+source_hash = "fabea76a33e999fb2b6ff9b15820fe368a95def0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.archiveUnsupported"]
+value = "hub अभी आर्काइव का समर्थन नहीं करता"
+source_hash = "7fbc9615cc845dcf14f5596c49846f6019ef8a5c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.authUnsupported"]
+value = "यह hub अभी लिंक या अनलिंक नहीं कर सकता (wa pair इस्तेमाल करें)"
+source_hash = "1683973c5af5407f1bfb154d75d4fcf716bed5e9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.copied"]
+value = "{count, plural, one {# मैसेज कॉपी किया गया} other {# मैसेज कॉपी किए गए}}"
+source_hash = "050de2521e7dd1340babe8914ff7803618db225b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.copiedName"]
+value = "चैट का नाम कॉपी किया गया"
+source_hash = "70986349d4c1be490575219fcf7420045eb2f786"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.deleteUnsupported"]
+value = "hub अभी हटाने का समर्थन नहीं करता"
+source_hash = "55d969c78ac531b187b9f231bb022c6b4d10bc25"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.discarded"]
+value = "ड्राफ़्ट हटा दिया गया"
+source_hash = "9d9dc39f4e75608a52ec50907c2ab34d38b594f5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.linked"]
+value = "लिंक हो गया"
+source_hash = "ff539c96a2ed9f72a47a5e1c7d59e143ba1fba94"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.loggedOut"]
+value = "लॉग आउट हो गया"
+source_hash = "4ee967afc2396bb8a544d5fb1e75b819ba5fffd2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.noAgentDraft"]
+value = "इस चैट में एजेंट का कोई ड्राफ़्ट नहीं है"
+source_hash = "7e779300151b1b0865e3a0605f9987135c024017"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.noMessages"]
+value = "चुनने के लिए कोई मैसेज नहीं"
+source_hash = "bb62aedb517fca91096482c0a0acb4005c530d45"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.noUnread"]
+value = "कोई अपठित चैट नहीं"
+source_hash = "32947c06a5c36dee94c4df01ab085546c05b1e67"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.selectFirst"]
+value = "पहले कोई चैट खोलें और उसके मैसेज तक पहुँचने के लिए tab दबाएँ"
+source_hash = "4e716c04a27f256e42195b89189e6cee8802e033"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.sending"]
+value = "भेजा जा रहा है..."
+source_hash = "6cd4085528c156159545696a31fb06677142dd98"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.sent"]
+value = "भेज दिया गया"
+source_hash = "27e7700fdaa16b99ae9d594813284eb0a992cc16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.showingActive"]
+value = "सक्रिय चैट दिख रही हैं"
+source_hash = "c1e894cfd18cdfcbb906808857404dbbe9dda676"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.showingArchived"]
+value = "आर्काइव्ड चैट दिख रही हैं"
+source_hash = "44fc283c3e6cb2dffad84240c1284b90b1bf55b5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.chats"]
+value = "{count, plural, one {# चैट} other {# चैट}}"
+source_hash = "522392b0276a8d4c51d1cd7a9a85f01b1c635d29"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.connected"]
+value = "कनेक्ट है"
+source_hash = "c5e23457aa7c2b399d3293c894ebbd3f530f1bda"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.connecting"]
+value = "कनेक्ट हो रहा है…"
+source_hash = "f8f4714587575060f58c44a8eb833ed4dcfef366"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.hubDown"]
+value = "hub चालू, whatsapp बंद"
+source_hash = "9701b8d520ca71978672b4357ead08854b2b5095"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.offline"]
+value = "ऑफ़लाइन"
+source_hash = "d1ffda5dc9903c9a42d66636aea9405e311c6f85"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.profileHuman"]
+value = "इंसान"
+source_hash = "d787f56b080945c1ec0b3343cbf962ca427bb8ef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.profileReadOnly"]
+value = "रीड-ओनली"
+source_hash = "1d8d39a6e91a5d579d831544fb5c2b08d7ea8d5d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.reconnecting"]
+value = "फिर से कनेक्ट हो रहा है…"
+source_hash = "6b1600447eb8f356235c28f31f7d6a32af4cd839"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.empty"]
+value = "कोई मैसेज नहीं"
+source_hash = "3a141b09ab075ae1036be8ad2608741d760f97f4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.loadingOlder"]
+value = "पुराने मैसेज लोड हो रहे हैं…"
+source_hash = "d596ae1a47334261f4bf3e56925d793b3c23d0f1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.media"]
+value = "[मीडिया]"
+source_hash = "03e57b2bcde0cefbfe3d2b36e9f8bc58e70a6ee5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.replyTo"]
+value = "{id} का जवाब"
+source_hash = "45c539d9eeee6de6bc0b772fd2bdf7e985fe49e6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.today"]
+value = "आज"
+source_hash = "24345a14377fd821d3932f4e82f6431640955b0b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.yesterday"]
+value = "कल"
+source_hash = "da24830f1f7072d55862afb6969c1a4c433ac056"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
+
+[entries."transcript.you"]
+value = "आप"
+source_hash = "8af56de68279cb6f5ed022f31af18b9fcdcc2e92"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-14T21:21:02Z"
