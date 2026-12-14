@@ -35,13 +35,31 @@ playwright-cli press i
 playwright-cli screenshot
 ```
 
-The page forwards `keydown` to the app, so `press` and `type` act as terminal input. `curl http://127.0.0.1:5273/snapshot` returns the screen as text for assertions.
+The page forwards `keydown` to the app (arrows, Home, End and the page keys carry their Shift, Alt and Ctrl modifiers as xterm `CSI 1;m` sequences), so `press` and `type` act as terminal input. `curl http://127.0.0.1:5273/snapshot` returns the screen as text for assertions.
 
 ## UX batch keys (all demonstrable in the rig)
 
 - Focus: the focused pane's title is an accent bar with a mark; unfocused titles are dim.
 - `?` opens help in the list and transcript; in the composer and filter it types a `?`, and `ctrl+g` or `f1` open help from anywhere.
 - `a` toggles the list between active and archived chats (the archived flag is already in the hub's `chats` rows; there is no archive or unarchive method yet).
-- `v` selects messages in the transcript: `j`/`k` move, `space` marks, `y` copies, `esc` cancels. `Y` copies the chat name from the list or transcript. The copy goes to the terminal clipboard (OSC 52) and pbcopy on a local Mac. The rig has no clipboard: the last copy is shown in the strip under the page, in `/snapshot` as `clipboard`, and in `state.lastCopied`.
-- `:smi` in the composer opens an emoji picker: up/down pick, `enter` inserts, `esc` dismisses; a typed `:tada:` converts itself.
-- `L` opens the WhatsApp link dialog: `r` QR (half blocks), `c` pairing code, `o` then `y` log out. The rig's fake hub starts linked and a pairing links itself after 20 s. A real hub has no `auth.*` methods yet, so `L` only shows a notice there.
+- The transcript always has a message cursor: a `◀` at the end of the current message's first row (accent colored while the transcript is focused, dim otherwise). It starts on the newest message. Up/Down (or `j`/`k`) move it, `g`/`G` jump to the oldest loaded and the newest.
+- `Shift+Up` / `Shift+Down` extend a selection from the cursor over several messages (selected messages show `✓` and an inverse body). `c` copies the selection, or the current message when nothing is selected, in WhatsApp Web layout. `y` is an alias. `space` marks single messages, `esc` clears the selection first and leaves the pane second.
+- The footer shows `c copy` (or `c copy 3` with a selection) and `shift+down select` while the transcript is focused. There is no popup context menu: the footer hint plus the key bindings are the discoverable path.
+- Fallback when a terminal cannot send Shift+arrow: `v` starts visual mode, then plain `j`/`k` extend the range, `v` or `esc` ends it. Shift+Up/Down arrive as `CSI 1;2 A/B`, Ctrl as `CSI 1;5 A/B`, Alt as `CSI 1;3 A/B`; kitty, WezTerm, iTerm2, Ghostty, Alacritty, xterm, Terminal.app and Windows Terminal send them, tmux forwards them with `xterm-keys on` (the default since 2.4), and the Linux virtual console and some PuTTY modes do not.
+- `Y` copies the chat name from the list or transcript.
+- Clipboard: the terminal's OSC 52 copy always goes out, and a platform tool follows when one is available (`hub/src/tui/clipboard.ts`): macOS `pbcopy`; Linux `wl-copy`, then `xclip`, then `xsel` (chosen by `WAYLAND_DISPLAY` and `DISPLAY`); WSL `clip.exe`, then the Linux tools; Windows `clip`; nothing over ssh (OSC 52 only). `clip.exe` gets UTF-16LE with a BOM so accents and emoji survive. The rig has no clipboard: the last copy is shown in the strip under the page, in `/snapshot` as `clipboard`, and in `state.lastCopied`.
+- Arrow keys work everywhere `j`/`k` do: the chat list, the transcript cursor, the filter, the emoji picker and the help dialog. In the rig the list highlight is an inverse cell on the terminal's default colors; the page now maps that to its own colors, so the moving highlight is visible (before, it was invisible and arrows looked dead).
+- `:sm` in the composer (two or more letters after a colon) opens an emoji picker: up/down pick, `enter` inserts, `esc` dismisses; a typed `:tada:` converts itself. The composer footer shows `:name emoji` and the help dialog explains it.
+- Native emoji and IMEs: in a real terminal the macOS picker (ctrl+cmd+space) inserts ordinary text and works. The rig page has an off-screen textarea that receives text which does not come through `keydown` (the native emoji picker, IME composition, dictation) and forwards it as input. Not carried over: IME candidate windows are positioned at the page corner rather than at the composer's caret, and the macOS picker's skin tone and search state are not echoed back.
+- `L` (shown as `L login/logout` in the list and transcript footers and in the help dialog) opens the WhatsApp login and logout dialog: `r` QR (half blocks), `c` pairing code, `o` then `y` log out. The rig's fake hub starts linked and a pairing links itself after 20 s. A real hub has no `auth.*` methods yet, so `L` only shows a notice there.
+
+## Platform notes (best effort audit)
+
+Only the clipboard chain is cross-platform today. What would break elsewhere:
+
+- Hub socket: `hub/src/cli/paths.ts` uses a unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock` or `$TMPDIR/wa-<uid>/hub.sock`. On Windows `process.getuid` is missing so the uid is 0 (every user shares `wa-0`), and a unix socket path is not a named pipe. On WSL it works as Linux, as long as the socket is on the Linux filesystem and not under `/mnt/c` (drvfs has no AF_UNIX).
+- State and tokens: `chmod`/mode `0o600`/`0o700` are enforced and checked by `src/onboard/doctor.ts` and `src/cli/daemon.ts`; on NTFS the mode bits are not real, so `wa doctor` would flag them. State lives under `~/.local/state/wa`, config under `~/.config/wa`; there is no `%APPDATA%` handling.
+- Session db: `src/onboard/onboard.ts` knows macOS (`~/Library/Application Support/whatsapp-tui`) and everything else as XDG; Windows would get a dotfile path.
+- Daemon: `src/cli/daemon.ts` forks a detached child with log fds and stops it with `SIGTERM`; Windows has no SIGTERM handlers and `process.kill` is a hard kill. The sidecar and pair tool are looked up by bare binary name (no `.exe`).
+- The TUI itself: raw tty input comes from the tui library, fine in Windows Terminal (ConPTY) and WSL. Shift/Ctrl arrows need a terminal that sends modifier sequences. The preview rig is portable (unix socket in a temp dir; on native Windows it would need a named pipe).
+- Shell invocations: none in the TUI besides the clipboard tools; the rig's docs use `pkill`-style process handling only in the commands shown here.
