@@ -14,10 +14,10 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
-import { spawn } from "node:child_process"
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
+import { createNativeClipboard, currentEnvironment } from "./clipboard.ts"
 import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
@@ -64,7 +64,7 @@ export interface RunTuiOptions {
   backoffMs?: number
   maxBackoffMs?: number
   timeoutMs?: number
-  /** Extra clipboard writer next to the terminal's OSC 52 (the real run uses pbcopy on a local Mac). */
+  /** Extra clipboard writer next to the terminal's OSC 52 (the real run uses the platform tool: pbcopy, wl-copy, xclip, xsel, clip.exe). */
   nativeCopy?: (text: string) => void
   /** Test seam: called instead of runApp when set. */
   run?: (options: AppOptions) => void
@@ -1685,22 +1685,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 }
 
-/** Writes the macOS clipboard with pbcopy, for a local session; elsewhere OSC 52 does the job. */
-function pbcopy(value: string): void {
-  if (process.platform !== "darwin" || process.env.SSH_CONNECTION) return
-  try {
-    const child = spawn("pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] })
-    child.on("error", () => {})
-    child.stdin.on("error", () => {})
-    child.stdin.end(value)
-  } catch {
-    // The terminal's OSC 52 copy already went out.
-  }
-}
 
 /** Runs the TUI in the terminal until the user quits. */
 export async function runTui(opts: RunTuiOptions = {}): Promise<number> {
-  const controller = createTui({ nativeCopy: opts.run ? undefined : pbcopy, ...opts })
+  const native = createNativeClipboard(currentEnvironment())
+  const controller = createTui({ nativeCopy: opts.run ? undefined : (value) => void native(value), ...opts })
   let appHandle: { stop: () => void; done: () => Promise<number>; redraw: () => void; focus: (id: string) => boolean } | null = null
   const options: AppOptions = {
     mouse: { motion: false },
