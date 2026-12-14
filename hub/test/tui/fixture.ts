@@ -163,5 +163,6 @@ export function fixtureOptions(nowMs: number = Date.now()): FakeHubExtOptions {
     },
   ]
 
-  return { chats, messages, drafts }
+  // The fake auth methods let the rig exercise login and logout; a pairing links itself after 20 s.
+  return { chats, messages, drafts, auth: { state: "linked", autoLinkMs: 20000 } }
 }

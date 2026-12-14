@@ -40,6 +40,7 @@ export const ACTIONS = {
   mark_msg: { nchat: "mark_msg", keys: ["space"], description: "mark message (select mode)", scope: "normal" },
   copy_msgs: { nchat: "copy_msgs", keys: ["y"], description: "copy selected messages", scope: "normal" },
   copy_name: { nchat: "copy_name", keys: ["Y"], description: "copy chat name", scope: "normal" },
+  auth: { nchat: "auth", keys: ["L"], description: "link / unlink WhatsApp", scope: "normal" },
   delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
   auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
   discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },
