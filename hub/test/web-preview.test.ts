@@ -60,3 +60,30 @@ test("process shim carries output out and keys in", () => {
     Object.defineProperty(globalThis, "process", { value: saved, configurable: true, writable: true })
   }
 })
+
+test("vite plugin bridge refuses upgrades from foreign or missing origins", async () => {
+  const { createServer } = await import("node:http")
+  const { default: WebSocket } = await import("ws")
+  const { attachHubBridge } = await import("../web-preview/vite-plugin-hub.ts")
+  const server = createServer()
+  const wss = attachHubBridge(server, () => (server.address() as { port: number }).port)
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+  const port = (server.address() as { port: number }).port
+  const attempt = (origin?: string) =>
+    new Promise<string>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/hub`, origin ? { origin } : {})
+      ws.on("error", () => resolve("rejected"))
+      ws.on("open", () => {
+        ws.close()
+        resolve("open")
+      })
+    })
+  try {
+    assert.equal(await attempt("http://evil.example"), "rejected")
+    assert.equal(await attempt(undefined), "rejected")
+  } finally {
+    wss.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})
