@@ -17,7 +17,7 @@ interface Harness {
 
 async function harness(opts: FakeHubExtOptions = {}, columns = 120, rows = 24): Promise<Harness> {
   const hub = await startFakeHubExt(opts)
-  const controller = createTui({ socket: hub.path, token: TUI_TOKEN })
+  const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN })
   let app!: ReturnType<typeof createTestApp>
   app = createTestApp({
     columns,
@@ -599,7 +599,7 @@ test("keymap overrides from config.json replace the default keys", async () => {
   const path = join(dir, "config.json")
   writeFileSync(path, JSON.stringify({ keys: { next_chat: ["ctrl+k"], mark_read: ["ctrl+e"] } }))
   const hub = await startFakeHubExt()
-  const controller = createTui({ socket: hub.path, token: TUI_TOKEN, configPath: path })
+  const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN, configPath: path })
   try {
     const app = createTestApp({
       columns: 120,

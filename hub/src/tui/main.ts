@@ -15,6 +15,7 @@
 // in the terminal with runTui(opts).
 
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
+import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig } from "./keymap.ts"
 import {
@@ -49,6 +50,8 @@ export interface RunTuiOptions {
   socket?: string
   token?: string
   profile?: string
+  /** Chrome language (en, es). Falls back to WA_LANG, WA_LOCALE, the locale env, then en. */
+  locale?: string | undefined
   /** Path to config.json with `{"keys": {...}}`; defaults to $XDG_CONFIG_HOME/wa/config.json. */
   configPath?: string
   /** Reconnect backoff in ms (default 500, doubling to 10s). */
@@ -72,6 +75,8 @@ export interface SendState {
 }
 
 export interface TuiState {
+  /** The chrome translator; message content and hub errors are never passed through it. */
+  i18n: I18n
   mode: Mode
   pane: Pane
   chats: ChatView[]
@@ -203,7 +208,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   let started = false
   let stopped = false
 
+  const i18n = createI18n({ locale: opts.locale })
+  const t = i18n.t
   const state: TuiState = {
+    i18n,
     mode: "normal",
     pane: "list",
     chats: [],
@@ -495,7 +503,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
       const sendsIn = num(data.sendsIn !== undefined ? data.sendsIn : data.sends_in, 0)
       state.send = { status: "queued", text: state.composer, queuedAt: nowSeconds() + sendsIn, error: "" }
-      state.notice = `queued, sends in ${sendsIn}s`
+      state.notice = t("composer.queued", { seconds: sendsIn })
       return
     }
     if (type.startsWith("draft.")) {
@@ -531,7 +539,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (!text.trim() || !state.selectedChat) return
     const draft = currentDraft()
     if (draft && draft.stale) {
-      state.error = "new message since this draft; discard it first (x)"
+      state.error = t("composer.staleDraftDiscard")
       state.send = { status: "failed", text, queuedAt: 0, error: state.error }
       redraw()
       return
@@ -543,7 +551,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const chatId = state.selectedChat
     state.send = { status: "pending", text, queuedAt: state.now, error: "" }
     state.error = ""
-    state.notice = "sending..."
+    state.notice = t("notice.sending")
     redraw()
     try {
       const result = await conn.call("send", { chat: chatId, text })
@@ -553,7 +561,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         if (r.queued === true) {
           const sendsIn = num(r.sendsIn !== undefined ? r.sendsIn : r.sends_in, 0)
           state.send = { status: "queued", text, queuedAt: nowSeconds() + sendsIn, error: "" }
-          state.notice = `queued, sends in ${sendsIn}s`
+          state.notice = t("composer.queued", { seconds: sendsIn })
           redraw()
           return
         }
@@ -562,7 +570,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         state.composer = ""
       }
       state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
-      state.notice = "sent"
+      state.notice = t("notice.sent")
       const local: MessageView = {
         id: `local-${state.now}-${text.length}`,
         chat: chatId,
@@ -593,13 +601,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const draft = currentDraft()
     if (!draft || !state.selectedChat) return
     if (draft.stale) {
-      state.error = "new message since this draft"
+      state.error = t("composer.staleDraft")
       redraw()
       return
     }
     const text = state.composer
     state.send = { status: "pending", text, queuedAt: state.now, error: "" }
-    state.notice = "approving draft..."
+    state.notice = t("notice.approving")
     redraw()
     try {
       await conn.call("draft.approve", { id: draft.id, text })
@@ -610,7 +618,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         state.composer = ""
       }
       state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
-      state.notice = "draft approved and sent"
+      state.notice = t("notice.approved")
     } catch (err) {
       if (stopped) return
       const message = describeError(err)
@@ -632,7 +640,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       if (state.selectedChat === draft.chatId) {
         state.composer = ""
       }
-      state.notice = "draft discarded"
+      state.notice = t("notice.discarded")
       state.error = ""
     } catch (err) {
       if (!stopped) state.error = describeError(err)
@@ -667,7 +675,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return
       }
     }
-    state.notice = "no unread chats"
+    state.notice = t("notice.noUnread")
   }
 
   function openHighlighted(): void {
@@ -741,10 +749,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         void markRead()
         return true
       case "archive_chat":
-        state.notice = "archive is not supported by the hub yet"
+        state.notice = t("notice.archiveUnsupported")
         return true
       case "delete_msg":
-        state.notice = "delete is not supported by the hub yet"
+        state.notice = t("notice.deleteUnsupported")
         return true
       case "open":
         if (inList) openHighlighted()
@@ -755,7 +763,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "discard_draft":
         if (currentDraft()) state.mode = "confirm"
-        else state.notice = "no agent draft in this chat"
+        else state.notice = t("notice.noAgentDraft")
         return true
       case "find":
         setPane("list")
@@ -837,12 +845,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   /** The composer's status: sending, queued by SendGuard, failed, or a stale draft. */
   function composerStatus(draft: DraftView | null): { text: string; style: "muted" | "info" | "warning" | "destructive" } {
-    if (draft && draft.stale) return { text: "new message since this draft", style: "warning" }
-    if (state.send.status === "pending") return { text: "sending…", style: "info" }
+    if (draft && draft.stale) return { text: t("composer.staleDraft"), style: "warning" }
+    if (state.send.status === "pending") return { text: t("composer.sending"), style: "info" }
     if (state.send.status === "queued") {
-      return { text: `queued, sends in ${Math.max(0, state.send.queuedAt - state.now)}s`, style: "info" }
+      return { text: t("composer.queued", { seconds: Math.max(0, state.send.queuedAt - state.now) }), style: "info" }
     }
-    if (state.send.status === "failed") return { text: `failed: ${state.send.error}`, style: "destructive" }
+    if (state.send.status === "failed") return { text: t("composer.failed", { error: state.send.error }), style: "destructive" }
     if (state.error !== "") return { text: state.error, style: "destructive" }
     return { text: "", style: "muted" }
   }
@@ -860,9 +868,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         frame,
         {
           id: "filter",
-          label: "Filter chats",
+          label: t("list.filterLabel"),
           value: state.filter,
-          placeholder: "filter chats",
+          placeholder: t("list.filterPlaceholder"),
           tabIndex: -1,
           onValueChange: (value) => {
             state.filter = value
@@ -883,10 +891,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         (root) => Input.Field(root, { x: titleRect.x + 2, y: titleRect.y, columns: Math.max(1, titleRect.columns - 2), rows: 1 }),
       )
     } else {
-      drawTitle(frame, titleRect, "chats", chats.length > 0 ? String(chats.length) : "", state.pane === "list")
+      drawTitle(frame, titleRect, t("list.title"), chats.length > 0 ? String(chats.length) : "", state.pane === "list")
     }
     if (chats.length === 0) {
-      text(frame, body.x + 1, body.y, state.filter === "" ? "no chats" : "no match", frame.theme.muted, body)
+      text(frame, body.x + 1, body.y, state.filter === "" ? t("list.empty") : t("list.noMatch"), frame.theme.muted, body)
       return
     }
     const labelWidth = Math.max(8, body.columns - 5)
@@ -920,11 +928,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const [titleRect, rest] = split(rect, "rows", [1, -1])
     if (!titleRect || !rest) return
     const chat = state.chats.find((item) => item.id === state.selectedChat)
-    const title = chat ? chat.name : state.selectedChat ? state.selectedChat : "no chat open"
+    const title = chat ? chat.name : state.selectedChat ? state.selectedChat : t("main.noChat")
     const older = state.loadingOlder
-      ? "loading older…"
+      ? t("main.loadingOlder")
       : state.hasMore[state.selectedChat] !== false && state.transcript.offset === 0 && (state.messages[state.selectedChat]?.length ?? 0) > 0
-        ? "↑ older"
+        ? t("main.older")
         : ""
     drawTitle(frame, titleRect, title, older, state.pane === "thread")
     const draft = currentDraft()
@@ -935,7 +943,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         id: "composer",
         label: "Message",
         value: state.composer,
-        placeholder: state.canSend || !state.hubConnected ? "Write a message" : "Write a message (read-only profile)",
+        placeholder: state.canSend || !state.hubConnected ? t("composer.placeholder") : t("composer.placeholderReadOnly"),
         onValueChange: (value) => {
           state.composer = value
           if (state.send.status === "failed") state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
@@ -956,7 +964,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const [transcriptRect, ruleRect, inputRect] = split(rest, "rows", [-1, 1, wanted])
         if (!transcriptRect || !ruleRect || !inputRect) return
         const theme = frame.theme
-        const label = draft ? (draft.stale ? `draft from ${draft.agent} (stale)` : `draft from ${draft.agent}`) : "compose"
+        const label = draft ? t(draft.stale ? "composer.draftStale" : "composer.draft", { agent: draft.agent }) : t("composer.compose")
         const labelStyle = draft ? (draft.stale ? theme.warning : theme.info) : state.pane === "composer" ? theme.selection : theme.muted
         drawRule(frame, ruleRect, label, labelStyle, status.text, theme[status.style])
         drawTranscript(frame, transcriptRect)
@@ -968,7 +976,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
     const list = state.messages[state.selectedChat] ?? []
-    const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now)
+    const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now, i18n)
     ScrollArea.Root(
       frame,
       {
@@ -992,7 +1000,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           const offset = viewport.api.offset()
           state.transcript = { offset, total: lines.length, rows: viewport.rect.rows, atEnd: viewport.api.isAtEnd() }
           if (lines.length === 0) {
-            const message = state.loadingOlder ? "loading older messages…" : state.selectedChat ? "no messages" : "no chat open"
+            const message = state.loadingOlder ? t("transcript.loadingOlder") : state.selectedChat ? t("transcript.empty") : t("main.noChat")
             text(frame, viewport.rect.x + 1, viewport.rect.y, message, frame.theme.muted, viewport.rect)
             return
           }
@@ -1008,9 +1016,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       frame,
       {
         id: "help",
-        label: "Keys",
+        label: t("dialog.helpTitle"),
         open: helpOpen,
-        title: " wa keys ",
+        title: ` ${t("dialog.helpTitle")} `,
         onOpenChange: (open) => {
           if (!open && state.mode === "help") state.mode = "normal"
         },
@@ -1025,7 +1033,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
       (root) => {
         if (!helpOpen) return
-        const lines = helpLines(keymap)
+        const lines = helpLines(keymap, t)
         const width = Math.min(frame.rect.columns - 2, 56)
         const height = Math.min(frame.rect.rows - 2, lines.length + 2)
         Dialog.Content(root, center(frame.rect, width, height), (content) => {
@@ -1046,7 +1054,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         id: "confirm",
         label: "Confirm",
         open: confirmOpen,
-        title: " discard draft ",
+        title: ` ${t("dialog.discardTitle")} `,
         onOpenChange: (open) => {
           if (!open && state.mode === "confirm") state.mode = "normal"
         },
@@ -1069,9 +1077,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         Dialog.Content(root, center(frame.rect, Math.min(frame.rect.columns - 2, 50), 6), (content) => {
           const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
           const theme = frame.theme
-          text(frame, inner.x, inner.y, truncate(draft ? `Discard the draft from ${draft.agent}?` : "Nothing to discard", inner.columns), theme.heading, inner)
+          text(frame, inner.x, inner.y, truncate(draft ? t("dialog.discardQuestion", { agent: draft.agent }) : t("dialog.nothingToDiscard"), inner.columns), theme.heading, inner)
           text(frame, inner.x, inner.y + 1, truncate(draft ? draft.text : "", inner.columns), theme.muted, inner)
-          text(frame, inner.x, inner.y + 3, "y discard · n or esc keep", theme.selected, inner)
+          text(frame, inner.x, inner.y + 3, t("dialog.discardKeys"), theme.selected, inner)
         })
       },
     )

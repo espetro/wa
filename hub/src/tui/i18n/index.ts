@@ -1,0 +1,101 @@
+// The TUI's i18n layer. View code asks for `t("key", values)`; it never holds user-facing
+// chrome literals. Catalogs live in ./locales (en is the source, es is filled by intl-ai, see
+// hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by intl-messageformat, which runs
+// the same in Node and in the browser worker.
+//
+// Only chrome is translated. WhatsApp message text, chat names and hub error text are data and
+// are passed in as values, never looked up.
+
+import { IntlMessageFormat } from "intl-messageformat"
+import en from "./locales/en.json" with { type: "json" }
+import es from "./locales/es.json" with { type: "json" }
+import { SOURCE_LOCALE, resolveLocale, type LocaleSources } from "./locale.ts"
+
+export { SOURCE_LOCALE, localeCandidates, matchLocale, normalizeLocale, resolveLocale } from "./locale.ts"
+export type { LocaleSources } from "./locale.ts"
+
+type Nested = { [key: string]: string | Nested }
+export type Values = Record<string, string | number>
+export type Translate = (key: MessageKey, values?: Values) => string
+
+export type Catalog = Record<string, string>
+
+/** Flattens the nested JSON intl-ai writes into dotted keys: { a: { b: "x" } } becomes "a.b". */
+export function flatten(tree: Nested, prefix = "", out: Catalog = {}): Catalog {
+  for (const [key, value] of Object.entries(tree)) {
+    const path = prefix === "" ? key : `${prefix}.${key}`
+    if (typeof value === "string") out[path] = value
+    else flatten(value, path, out)
+  }
+  return out
+}
+
+const catalogs: Record<string, Catalog> = {
+  en: flatten(en as Nested),
+  es: flatten(es as Nested),
+}
+
+export type MessageKey = string
+export const SUPPORTED_LOCALES: readonly string[] = Object.keys(catalogs)
+
+/** The catalog for a locale, for tests and tooling. */
+export function catalogFor(locale: string): Catalog {
+  return catalogs[locale] ?? {}
+}
+
+const formatters = new Map<string, IntlMessageFormat>()
+
+function format(locale: string, source: string, values: Values | undefined): string {
+  if (!source.includes("{")) return source
+  const id = `${locale}\u0000${source}`
+  let message = formatters.get(id)
+  if (!message) {
+    message = new IntlMessageFormat(source, locale)
+    formatters.set(id, message)
+  }
+  const out = message.format(values ?? {})
+  return typeof out === "string" ? out : String(out)
+}
+
+export interface I18n {
+  locale: string
+  t: Translate
+}
+
+export interface I18nOptions {
+  /** An explicit locale, for example from a flag or a test. Wins over the environment. */
+  locale?: string | undefined
+  env?: Record<string, string | undefined>
+  navigatorLanguage?: string | undefined
+}
+
+/** The environment sources of this runtime: process.env in Node, plus navigator in a browser. */
+function runtimeSources(options: I18nOptions): LocaleSources {
+  const nav = (globalThis as { navigator?: { language?: string } }).navigator
+  return {
+    explicit: options.locale,
+    env: options.env ?? (typeof process !== "undefined" ? process.env : {}),
+    navigatorLanguage: options.navigatorLanguage ?? nav?.language,
+  }
+}
+
+/**
+ * Builds a translator. A missing key in the locale falls back to English, and a key missing
+ * everywhere (or a message that fails to format) returns the key itself, so the screen never
+ * crashes on a catalog problem.
+ */
+export function createI18n(options: I18nOptions = {}): I18n {
+  const locale = resolveLocale(runtimeSources(options), SUPPORTED_LOCALES)
+  const catalog = catalogs[locale] ?? {}
+  const source = catalogs[SOURCE_LOCALE] ?? {}
+  const t: Translate = (key, values) => {
+    const message = catalog[key] ?? source[key]
+    if (message === undefined) return key
+    try {
+      return format(catalog[key] === undefined ? SOURCE_LOCALE : locale, message, values)
+    } catch {
+      return key
+    }
+  }
+  return { locale, t }
+}

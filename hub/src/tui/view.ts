@@ -2,6 +2,7 @@
 // ANSI palette indexes and the terminal's default fg/bg: no RGB anywhere.
 
 import { type Frame, type Rect, type StyleInput, text, truncate, widthOf, wrap } from "tui"
+import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { type ActionId, type Keymap } from "./keymap.ts"
 import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
 import type { TuiState } from "./main.ts"
@@ -15,16 +16,17 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   const styles = frame.styles
   const theme = frame.theme
   const box = boxOf(rect)
+  const t = state.i18n.t
   const stateText =
     state.connection === "connected"
       ? state.hubConnected
-        ? "connected"
-        : "hub up, whatsapp down"
+        ? t("status.connected")
+        : t("status.hubDown")
       : state.connection === "connecting"
-        ? "connecting…"
+        ? t("status.connecting")
         : state.connection === "reconnecting"
-          ? "reconnecting…"
-          : "offline"
+          ? t("status.reconnecting")
+          : t("status.offline")
   const stateStyle =
     state.connection === "connected" && state.hubConnected
       ? theme.success
@@ -34,14 +36,14 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   const left = " wa "
   let x = text(frame, box.x, box.y, left, theme.heading, rect)
   x = text(frame, x, box.y, stateText, stateStyle, rect)
-  const count = `${state.chats.length} chats`
+  const count = t("status.chats", { count: state.chats.length })
   x = text(frame, x, box.y, `  ${count}`, theme.muted, rect)
   if (state.selectedChat) {
     const chat = state.chats.find((item) => item.id === state.selectedChat)
     const name = chat ? chat.name : state.selectedChat
     text(frame, x, box.y, `  ${name}`, theme.info, rect)
   }
-  const right = state.canSend ? "human" : "read-only"
+  const right = state.canSend ? t("status.profileHuman") : t("status.profileReadOnly")
   const rightWidth = widthOf(right)
   if (box.columns > rightWidth + 4) {
     text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
@@ -65,6 +67,8 @@ export function chatLabel(chat: ChatView, columns: number): string {
   return `${line}${" ".repeat(pad)}${tail}`
 }
 
+const defaultI18n: I18n = createI18n({ locale: "en" })
+
 /** One drawn row of the transcript. */
 export interface TranscriptRow {
   kind: "day" | "head" | "quote" | "body" | "gap"
@@ -79,7 +83,8 @@ export interface TranscriptRow {
  * messages from one sender, then its text wrapped across as many rows as it needs, so nothing is
  * cut off. Day separators and reply quotes get their own rows.
  */
-export function transcriptRows(list: MessageView[], columns: number, now: number): TranscriptRow[] {
+export function transcriptRows(list: MessageView[], columns: number, now: number, i18n: I18n = defaultI18n): TranscriptRow[] {
+  const t = i18n.t
   const out: TranscriptRow[] = []
   const indent = 2
   const width = Math.max(4, columns - indent)
@@ -90,7 +95,7 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
     const day = dayKey(msg.time)
     const newDay = day !== previousDay
     if (newDay) {
-      out.push({ kind: "day", text: fmtDay(msg.time, now), time: "", own: false })
+      out.push({ kind: "day", text: fmtDay(msg.time, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), locale: i18n.locale }), time: "", own: false })
       previousDay = day
       previousSender = ""
       previousFromMe = false
@@ -100,16 +105,16 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
       if (out.length > 0 && out[out.length - 1]?.kind !== "day") out.push({ kind: "gap", text: "", time: "", own: false })
       out.push({
         kind: "head",
-        text: msg.fromMe ? "you" : msg.senderName || msg.sender,
+        text: msg.fromMe ? t("transcript.you") : msg.senderName || msg.sender,
         time: fmtTime(msg.time),
         own: msg.fromMe,
       })
     }
     if (msg.replyTo) {
-      const quoted = truncate(`│ ${findQuoted(list, msg)}`, width)
+      const quoted = truncate(`│ ${findQuoted(list, msg, t)}`, width)
       out.push({ kind: "quote", text: quoted, time: "", own: msg.fromMe })
     }
-    const body = msg.text === "" && msg.hasMedia ? "[media]" : msg.text
+    const body = msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
     const lines = wrap(body, width)
     if (lines.length === 0) lines.push("")
     for (const line of lines) out.push({ kind: "body", text: line, time: "", own: msg.fromMe })
@@ -120,12 +125,12 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
 }
 
 /** The text of the message a message replies to, when it is in view. */
-function findQuoted(list: MessageView[], msg: MessageView): string {
+function findQuoted(list: MessageView[], msg: MessageView, t: Translate): string {
   if (!msg.replyTo) return ""
   for (const other of list) {
     if (other.id === msg.replyTo) return `${other.senderName || other.sender}: ${other.text.replace(/\s+/g, " ")}`
   }
-  return `reply to ${msg.replyTo}`
+  return t("transcript.replyTo", { id: msg.replyTo })
 }
 
 /** Draws the rows of a transcript that fall in `rect`, from row `offset`. */
@@ -244,44 +249,56 @@ export function fitHints(parts: readonly string[], columns: number, separator = 
 export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Keymap): void {
   const theme = frame.theme
   const box = boxOf(rect)
+  const t = state.i18n.t
+  const room = box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3)
+  const hint = (key: string, label: string): [string, string] => [key, t(label)]
   let line: string
-  if (state.mode === "help") line = "esc close"
-  else if (state.mode === "confirm") line = "y confirm · n/esc cancel"
-  else if (state.mode === "filter") line = "type to filter · enter pick · esc clear"
+  if (state.mode === "help") line = t("footer.helpClose")
+  else if (state.mode === "confirm") line = t("footer.confirm")
+  else if (state.mode === "filter") line = t("footer.filter")
   else if (state.pane === "composer") {
-    line = `enter send · shift+enter newline · ${hintsFor(keymap, [["tab", "pane"], ["toggle_help", "help"]])} · esc back`
+    line = fitHints(
+      [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), ...hintParts(keymap, [hint("toggle_help", "hint.help")])],
+      room,
+    )
   } else if (state.pane === "thread") {
-    line = fitHints(hintParts(keymap, [
-      ["down", "scroll"],
-      ["top", "top"],
-      ["bottom", "end"],
-      ["auto_compose", "compose"],
-      ["discard_draft", "discard draft"],
-      ["tab", "pane"],
-      ["cancel", "back"],
-      ["toggle_help", "help"],
-    ]), box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3))
+    line = fitHints(
+      hintParts(keymap, [
+        hint("down", "hint.scroll"),
+        hint("top", "hint.top"),
+        hint("bottom", "hint.end"),
+        hint("auto_compose", "hint.compose"),
+        hint("discard_draft", "hint.discardDraft"),
+        hint("tab", "hint.pane"),
+        hint("cancel", "hint.back"),
+        hint("toggle_help", "hint.help"),
+      ]),
+      room,
+    )
   } else {
-    line = fitHints(hintParts(keymap, [
-      ["open", "open"],
-      ["down", "move"],
-      ["find", "filter"],
-      ["auto_compose", "compose"],
-      ["mark_read", "read"],
-      ["next_unread", "unread"],
-      ["tab", "pane"],
-      ["quit", "quit"],
-      ["toggle_help", "help"],
-    ]), box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3))
+    line = fitHints(
+      hintParts(keymap, [
+        hint("open", "hint.open"),
+        hint("down", "hint.move"),
+        hint("find", "hint.filter"),
+        hint("auto_compose", "hint.compose"),
+        hint("mark_read", "hint.read"),
+        hint("next_unread", "hint.unread"),
+        hint("tab", "hint.pane"),
+        hint("quit", "hint.quit"),
+        hint("toggle_help", "hint.help"),
+      ]),
+      room,
+    )
   }
   if (state.notice !== "") line = `${state.notice} · ${line}`
   text(frame, box.x, box.y, truncate(line, box.columns), theme.muted, rect)
 }
 
 /** The lines of the help dialog: every binding and what it does. */
-export function helpLines(keymap: Keymap): string[] {
+export function helpLines(keymap: Keymap, t: Translate = defaultI18n.t): string[] {
   return keymap.help().map((entry) => {
     const keys = entry.keys.join(", ")
-    return `${keys.padEnd(18)} ${entry.description}`
+    return `${keys.padEnd(18)} ${t(`action.${entry.action}`)}`
   })
 }

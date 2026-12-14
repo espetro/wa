@@ -78,7 +78,7 @@ test("short screens are compact and tiny ones drop the status row", () => {
 
 test("the app draws without errors from 20x4 to 260x60 and keeps the focused pane visible", async () => {
   const hub = await startFakeHubExt({})
-  const controller = createTui({ socket: hub.path, token: TUI_TOKEN })
+  const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN })
   try {
     const app = createTestApp({
       columns: 120,
