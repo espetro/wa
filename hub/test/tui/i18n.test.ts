@@ -4,7 +4,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createTestApp, type Frame } from "tui"
-import { SUPPORTED_LOCALES, catalogFor, createI18n, normalizeLocale, resolveLocale } from "../../src/tui/i18n/index.ts"
+import {
+  SUPPORTED_LOCALES,
+  catalogFor,
+  createI18n,
+  fallbackChain,
+  matchLocale,
+  normalizeLocale,
+  resolveLocale,
+} from "../../src/tui/i18n/index.ts"
 import { createTui } from "../../src/tui/main.ts"
 import { TUI_TOKEN, startFakeHubExt } from "./fake-hub-ext.ts"
 
@@ -27,6 +35,88 @@ test("locale names are normalized", () => {
   assert.equal(normalizeLocale("POSIX"), null)
   assert.equal(normalizeLocale(""), null)
   assert.equal(normalizeLocale("!!"), null)
+  assert.equal(normalizeLocale("pt_br"), "pt-BR")
+  assert.equal(normalizeLocale("ZH-hans-cn"), "zh-Hans-CN")
+  assert.equal(normalizeLocale("zh_CN.GB2312"), "zh-CN")
+  assert.equal(normalizeLocale("hi-in@x"), "hi-IN")
+  assert.equal(normalizeLocale("es-419"), "es-419")
+  assert.equal(normalizeLocale("de-DE-u-co-phonebk"), "de-DE")
+  assert.equal(normalizeLocale("C.UTF-8"), null)
+})
+
+const ALL = ["en", "es", "de", "fr", "pt-BR", "hi", "zh-CN"]
+
+test("negotiation: exact match first, case-insensitive, underscores or hyphens", () => {
+  for (const [requested, want] of [
+    ["pt-BR", "pt-BR"],
+    ["pt-br", "pt-BR"],
+    ["PT_BR", "pt-BR"],
+    ["pt_BR.UTF-8", "pt-BR"],
+    ["zh-cn", "zh-CN"],
+    ["ZH_cn", "zh-CN"],
+    ["de", "de"],
+    ["FR", "fr"],
+  ] as const) {
+    assert.equal(matchLocale(requested, ALL), want, requested)
+  }
+})
+
+test("negotiation: regional tags fall back to their language", () => {
+  assert.equal(matchLocale("hi-IN", ALL), "hi")
+  assert.equal(matchLocale("de-AT", ALL), "de")
+  assert.equal(matchLocale("de-CH", ALL), "de")
+  assert.equal(matchLocale("fr-CA", ALL), "fr")
+  assert.equal(matchLocale("es-419", ALL), "es")
+  assert.equal(matchLocale("es-MX", ALL), "es")
+  assert.equal(matchLocale("en-GB", ALL), "en")
+})
+
+test("negotiation: pt and zh with only pt-BR and zh-CN catalogs", () => {
+  // A bare language, or a sibling region, takes the one catalog of that language.
+  assert.equal(matchLocale("pt", ALL), "pt-BR")
+  assert.equal(matchLocale("pt-PT", ALL), "pt-BR")
+  assert.equal(matchLocale("zh", ALL), "zh-CN")
+  assert.equal(matchLocale("zh-Hans", ALL), "zh-CN")
+  assert.equal(matchLocale("zh-Hans-CN", ALL), "zh-CN")
+  assert.equal(matchLocale("zh-SG", ALL), "zh-CN")
+  // Traditional Chinese has no catalog: Simplified is the last resort before English.
+  assert.equal(matchLocale("zh-TW", ALL), "zh-CN")
+  assert.equal(matchLocale("zh-Hant", ALL), "zh-CN")
+  assert.equal(matchLocale("zh-HK", ALL), "zh-CN")
+})
+
+test("negotiation: a pt catalog beats pt-BR for pt-PT, and the same script wins among siblings", () => {
+  assert.equal(matchLocale("pt-PT", ["en", "pt", "pt-BR"]), "pt")
+  assert.equal(matchLocale("pt-BR", ["en", "pt", "pt-BR"]), "pt-BR")
+  assert.equal(matchLocale("zh-TW", ["en", "zh-CN", "zh-TW"]), "zh-TW")
+  assert.equal(matchLocale("zh-HK", ["en", "zh-CN", "zh-TW"]), "zh-TW", "same script sibling")
+  assert.equal(matchLocale("zh", ["en", "zh-TW", "zh-CN"]), "zh-CN", "bare zh is Simplified")
+})
+
+test("negotiation: unsupported languages and junk match nothing", () => {
+  assert.equal(matchLocale("ja", ALL), null)
+  assert.equal(matchLocale("ja-JP", ALL), null)
+  assert.equal(matchLocale("C", ALL), null)
+  assert.equal(matchLocale("!!", ALL), null)
+})
+
+test("the lookup chain is most specific first and ends at the language", () => {
+  assert.deepEqual(fallbackChain("pt-BR"), ["pt-BR", "pt"])
+  assert.deepEqual(fallbackChain("hi_IN"), ["hi-IN", "hi"])
+  assert.deepEqual(fallbackChain("zh-TW"), ["zh-Hant-TW", "zh-TW", "zh-Hant", "zh"])
+  assert.deepEqual(fallbackChain("zh-CN"), ["zh-Hans-CN", "zh-CN", "zh-Hans", "zh"])
+  assert.deepEqual(fallbackChain("de"), ["de"])
+  assert.deepEqual(fallbackChain("nope!"), [])
+})
+
+test("resolveLocale walks the sources with the full chain, then falls back to en", () => {
+  assert.equal(resolveLocale({ env: { LANG: "pt_BR.UTF-8" } }, ALL), "pt-BR")
+  assert.equal(resolveLocale({ env: { LANG: "zh_CN.UTF-8" } }, ALL), "zh-CN")
+  assert.equal(resolveLocale({ env: { LANG: "zh_TW.UTF-8" } }, ALL), "zh-CN")
+  assert.equal(resolveLocale({ env: { LC_ALL: "hi_IN.UTF-8", LANG: "en_US" } }, ALL), "hi")
+  assert.equal(resolveLocale({ explicit: "ja", env: { WA_LANG: "de-AT", LANG: "fr_FR" } }, ALL), "de")
+  assert.equal(resolveLocale({ explicit: "ja", env: { LANG: "ko_KR.UTF-8" } }, ALL), "en")
+  assert.equal(resolveLocale({ env: {} }, ALL), "en")
 })
 
 test("ICU plurals and placeholders format, and missing keys fall back to English or the key", () => {
@@ -37,16 +127,68 @@ test("ICU plurals and placeholders format, and missing keys fall back to English
   assert.equal(es.t("composer.queued", { seconds: 4 }), "en cola, se envía en 4s")
   assert.equal(es.t("composer.failed", { error: "boom {x}" }), "falló: boom {x}", "data is inserted verbatim")
   assert.equal(es.t("not.a.key"), "not.a.key")
-  assert.equal(createI18n({ locale: "fr", env: {} }).locale, "en")
+  assert.equal(createI18n({ locale: "ja", env: {} }).locale, "en")
 })
 
-test("every Spanish key exists in English with the same placeholders and nothing is extra", () => {
-  assert.deepEqual([...SUPPORTED_LOCALES].sort(), ["en", "es"])
+test("every catalog has exactly the English keys with the same placeholders", () => {
+  assert.deepEqual([...SUPPORTED_LOCALES].sort(), [...ALL].sort())
   const en = catalogFor("en")
-  const es = catalogFor("es")
-  assert.deepEqual(Object.keys(es).sort(), Object.keys(en).sort())
   const names = (message: string) => [...message.matchAll(/\{(\w+)/g)].map((m) => m[1]).sort().join(",")
-  for (const key of Object.keys(en)) assert.equal(names(es[key] ?? ""), names(en[key] ?? ""), key)
+  for (const locale of ALL.filter((l) => l !== "en")) {
+    const catalog = catalogFor(locale)
+    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(en).sort(), locale)
+    for (const key of Object.keys(en)) assert.equal(names(catalog[key] ?? ""), names(en[key] ?? ""), `${locale} ${key}`)
+  }
+})
+
+test("every catalog message formats for sample values without throwing or leaking ICU syntax", () => {
+  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1" }
+  for (const locale of ALL) {
+    const { t } = createI18n({ locale, env: {} })
+    for (const key of Object.keys(catalogFor("en"))) {
+      const out = t(key, values)
+      assert.notEqual(out, key, `${locale} ${key} fell back to its key`)
+      assert.ok(!/[{}]|plural/.test(out), `${locale} ${key}: ${out}`)
+    }
+  }
+})
+
+test("plurals follow each language's CLDR rules", () => {
+  const count = (locale: string, key: string, n: number) => createI18n({ locale, env: {} }).t(key, { count: n })
+  const chats = "status.chats"
+  assert.equal(count("en", chats, 1), "1 chat")
+  assert.equal(count("de", chats, 1), "1 Chat")
+  assert.equal(count("de", chats, 2), "2 Chats")
+  assert.equal(count("es", chats, 1), "1 chat")
+  assert.equal(count("es", chats, 0), "0 chats")
+  // French and Portuguese: "one" covers 0 and 1.
+  assert.equal(count("fr", chats, 0), "0 discussion")
+  assert.equal(count("fr", chats, 1), "1 discussion")
+  assert.equal(count("fr", chats, 2), "2 discussions")
+  assert.equal(count("pt-BR", chats, 0), "0 conversa")
+  assert.equal(count("pt-BR", chats, 1), "1 conversa")
+  assert.equal(count("pt-BR", chats, 5), "5 conversas")
+  // Hindi: 0 and 1 are "one"; the noun does not inflect, the participle does.
+  assert.equal(count("hi", chats, 0), "0 चैट")
+  assert.equal(count("hi", chats, 1), "1 चैट")
+  assert.equal(count("hi", "notice.copied", 1), "1 मैसेज कॉपी किया गया")
+  assert.equal(count("hi", "notice.copied", 2), "2 मैसेज कॉपी किए गए")
+  // Chinese has only "other": a count never changes the sentence shape.
+  assert.equal(count("zh-CN", chats, 1), "1 个聊天")
+  assert.equal(count("zh-CN", chats, 7), "7 个聊天")
+  assert.equal(count("zh-CN", "notice.copied", 1), "已复制 1 条消息")
+  assert.equal(count("de", "notice.copied", 1), "1 Nachricht kopiert")
+  assert.equal(count("fr", "notice.copied", 3), "3 messages copiés")
+  assert.equal(count("pt-BR", "notice.copied", 1), "1 mensagem copiada")
+})
+
+test("plural audit: only status.chats and notice.copied pluralize; other numbers stay bare", () => {
+  const en = catalogFor("en")
+  const counted = Object.entries(en).filter(([, message]) => /\{(count|seconds)\b/.test(message))
+  assert.deepEqual(counted.map(([key]) => key).sort(), ["composer.queued", "hint.copySelected", "notice.copied", "status.chats"])
+  for (const [key, message] of counted) {
+    assert.equal(message.includes(", plural,"), key === "notice.copied" || key === "status.chats", key)
+  }
 })
 
 test("missing Spanish keys render the English message", () => {
