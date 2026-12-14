@@ -1,5 +1,5 @@
 // The TUI's i18n layer. View code asks for `t("key", values)`; it never holds user-facing
-// chrome literals. Catalogs live in ./locales (en is the source, es is filled by intl-ai, see
+// chrome literals. Catalogs live in ./locales (en is the source, every other language is filled by intl-ai, see
 // hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by intl-messageformat.
 //
 // Only chrome is translated. WhatsApp message text, chat names and hub error text are data and
@@ -7,11 +7,16 @@
 
 import { IntlMessageFormat } from "intl-messageformat"
 import en from "./locales/en.json" with { type: "json" }
+import de from "./locales/de.json" with { type: "json" }
 import es from "./locales/es.json" with { type: "json" }
+import fr from "./locales/fr.json" with { type: "json" }
+import hi from "./locales/hi.json" with { type: "json" }
+import ptBR from "./locales/pt-BR.json" with { type: "json" }
+import zhCN from "./locales/zh-CN.json" with { type: "json" }
 import { SOURCE_LOCALE, resolveLocale, type LocaleSources } from "./locale.ts"
 
-export { SOURCE_LOCALE, localeCandidates, matchLocale, normalizeLocale, resolveLocale } from "./locale.ts"
-export type { LocaleSources } from "./locale.ts"
+export { SOURCE_LOCALE, fallbackChain, localeCandidates, matchLocale, normalizeLocale, parseLocale, resolveLocale } from "./locale.ts"
+export type { LocaleParts, LocaleSources } from "./locale.ts"
 
 type Nested = { [key: string]: string | Nested }
 export type Values = Record<string, string | number>
@@ -32,6 +37,11 @@ export function flatten(tree: Nested, prefix = "", out: Catalog = {}): Catalog {
 const catalogs: Record<string, Catalog> = {
   en: flatten(en as Nested),
   es: flatten(es as Nested),
+  de: flatten(de as Nested),
+  fr: flatten(fr as Nested),
+  "pt-BR": flatten(ptBR as Nested),
+  hi: flatten(hi as Nested),
+  "zh-CN": flatten(zhCN as Nested),
 }
 
 export type MessageKey = string
