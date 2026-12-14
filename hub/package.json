@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test test/",
     "start": "node src/cli/main.ts",
+    "preview": "node scripts/tui-web.ts",
     "i18n:validate": "intl-ai config validate",
     "i18n:check": "intl-ai config validate && intl-ai check",
     "i18n:fill": "intl-ai fill"

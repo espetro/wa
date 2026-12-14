@@ -1,0 +1,252 @@
+// Dev tool: preview the real wa TUI in a browser, against SYNTHETIC fixture data only.
+//
+//   node scripts/tui-web.ts [--port 5273] [--cols 120] [--rows 36] [--lang es]
+//   env: WA_PREVIEW_PORT, WA_PREVIEW_COLS, WA_PREVIEW_ROWS, WA_LANG
+//
+// The TUI runs inside createTestApp (as test/tui/tui.test.ts does) against the tests' fake hub on a
+// throwaway unix socket in a temp dir, seeded by test/tui/fixture.ts. The styled cell grid is
+// streamed to a plain HTML page over SSE; keys, clicks and the wheel come back as terminal bytes.
+//
+// It never touches the live hub: it does not import src/cli/paths.ts or hubclient.ts, it passes the
+// fake socket and token to the TUI explicitly, and it removes every WA_ socket/token/state variable
+// from the environment before the TUI is created. Nothing ships in the binary.
+
+import * as http from "node:http"
+import { createTestApp } from "tui"
+import { createTui } from "../src/tui/main.ts"
+import { TUI_TOKEN, startFakeHubExt } from "../test/tui/fake-hub-ext.ts"
+import { fixtureOptions } from "../test/tui/fixture.ts"
+
+// Structural guard: nothing live can be reached through the environment, even if it is set.
+for (const key of Object.keys(process.env)) {
+  if (key === "WA_SOCKET" || key === "WA_TOKEN" || key.startsWith("WA_HUB") || key === "XDG_RUNTIME_DIR" || key === "XDG_STATE_HOME") {
+    delete process.env[key]
+  }
+}
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+function int(value: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback
+}
+
+const PORT = int(arg("port") ?? process.env["WA_PREVIEW_PORT"], 5273, 1, 65535)
+let COLS = int(arg("cols") ?? process.env["WA_PREVIEW_COLS"], 120, 20, 400)
+let ROWS = int(arg("rows") ?? process.env["WA_PREVIEW_ROWS"], 36, 4, 200)
+const LANG = arg("lang")
+
+const hub = await startFakeHubExt(fixtureOptions())
+const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN })
+const app = createTestApp({
+  columns: COLS,
+  rows: ROWS,
+  mouse: { motion: false },
+  surfaces: false,
+  view: (frame) => controller.view(frame),
+  keys: (key) => controller.keys(key, () => {}),
+})
+await controller.start()
+await new Promise((resolve) => setTimeout(resolve, 200))
+app.settle()
+
+// --- cell grid -> styled runs ------------------------------------------------
+
+const XTERM = (() => {
+  const base = [0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff]
+  const t = base.map((n) => "#" + n.toString(16).padStart(6, "0"))
+  const levels = [0, 95, 135, 175, 215, 255]
+  for (const r of levels) for (const g of levels) for (const b of levels) t.push("#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""))
+  for (let i = 0; i < 24; i++) {
+    const g = (8 + i * 10).toString(16).padStart(2, "0")
+    t.push("#" + g + g + g)
+  }
+  return t
+})()
+
+function cssColor(c: unknown): string | null {
+  if (typeof c === "number" && c >= 0 && c < 256) return XTERM[c]!
+  if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) return c
+  return null
+}
+
+function serialize() {
+  const rows: { text: string; style: string }[][] = []
+  for (let y = 0; y < ROWS; y++) {
+    const runs: { text: string; style: string }[] = []
+    let cur = ""
+    let curStyle = ""
+    const flush = () => {
+      if (cur !== "") runs.push({ text: cur, style: curStyle })
+      cur = ""
+    }
+    for (let x = 0; x < COLS; x++) {
+      const c = app.cell(x, y)
+      if (c.text === "") continue // right half of a wide glyph
+      let fg = cssColor(c.fg)
+      let bg = cssColor(c.bg)
+      if (c.inverse) [fg, bg] = [bg, fg]
+      const style =
+        (fg ? "color:" + fg + ";" : "") +
+        (bg ? "background:" + bg + ";" : "") +
+        (c.bold ? "font-weight:700;" : "") +
+        (c.dim ? "opacity:.55;" : "") +
+        (c.italic ? "font-style:italic;" : "") +
+        (c.underline ? "text-decoration:underline;" : "") +
+        (c.strikethrough ? "text-decoration:line-through;" : "")
+      if (style !== curStyle) {
+        flush()
+        curStyle = style
+      }
+      cur += c.text
+    }
+    flush()
+    rows.push(runs)
+  }
+  return { cols: COLS, rows: ROWS, locale: controller.state.i18n.locale, grid: rows }
+}
+
+// --- http + sse ----------------------------------------------------------------
+
+const PAGE = `<!doctype html><meta charset="utf-8"><title>wa tui preview (fixture data)</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0e14;color:#c9d1d9;overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  #screen{font:14px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;user-select:none;cursor:text;outline:none}
+  .row{height:1.25em;overflow:hidden}
+  .row span{white-space:pre}
+  #hint{position:fixed;left:8px;bottom:6px;font:11px ui-monospace,monospace;opacity:.5}
+</style>
+<div id="wrap"><div id="screen"></div></div>
+<div id="hint">wa tui preview, synthetic fixture data. Click to focus; keys go to the app.</div>
+<script>
+const screen = document.getElementById("screen");
+const esc = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function render(g) {
+  let html = "";
+  for (const line of g.grid) {
+    html += '<div class="row">';
+    for (const r of line) html += '<span style="' + r.style + '">' + esc(r.text) + "</span>";
+    html += "</div>";
+  }
+  screen.innerHTML = html;
+  screen.dataset.cols = g.cols; screen.dataset.rows = g.rows; screen.dataset.locale = g.locale;
+}
+function post(url, body) { return fetch(url, { method: "POST", body: JSON.stringify(body) }); }
+const es = new EventSource("/events");
+es.onmessage = (e) => render(JSON.parse(e.data));
+const SPECIAL = {
+  Enter: "\\r", Backspace: "\\x7f", Tab: "\\t", Escape: "\\x1b",
+  ArrowUp: "\\x1b[A", ArrowDown: "\\x1b[B", ArrowRight: "\\x1b[C", ArrowLeft: "\\x1b[D",
+  Home: "\\x1b[H", End: "\\x1b[F", PageUp: "\\x1b[5~", PageDown: "\\x1b[6~",
+  Delete: "\\x1b[3~", Insert: "\\x1b[2~",
+};
+function bytesFor(ev) {
+  const k = ev.key;
+  if (k === "Tab" && ev.shiftKey) return "\\x1b[Z";
+  if (SPECIAL[k]) return SPECIAL[k];
+  if (k.length === 1) {
+    if (ev.ctrlKey && /[a-z]/i.test(k)) return String.fromCharCode(k.toLowerCase().charCodeAt(0) - 96);
+    return (ev.altKey ? "\\x1b" : "") + k;
+  }
+  return null;
+}
+document.addEventListener("keydown", (ev) => {
+  if (ev.metaKey) return;
+  const b = bytesFor(ev);
+  if (b !== null) { ev.preventDefault(); post("/input", { data: b }); }
+});
+document.addEventListener("paste", (ev) => { ev.preventDefault(); post("/input", { data: ev.clipboardData.getData("text") }); });
+function cell(ev) {
+  const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".row");
+  const y = row ? [...screen.children].indexOf(row) : 0;
+  const r = (row ?? screen).getBoundingClientRect();
+  const charW = r.height / 1.25 * 0.6;
+  return { x: Math.floor((ev.clientX - r.left) / charW), y };
+}
+screen.addEventListener("click", (ev) => post("/click", cell(ev)));
+screen.addEventListener("wheel", (ev) => { ev.preventDefault(); post("/wheel", { ...cell(ev), dir: ev.deltaY > 0 ? "down" : "up" }); }, { passive: false });
+screen.tabIndex = 0;
+screen.focus();
+</script>`
+
+const clients = new Set<http.ServerResponse>()
+function push(): void {
+  const body = "data: " + JSON.stringify(serialize()) + "\n\n"
+  for (const res of clients) res.write(body)
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://x")
+  if (req.method === "GET" && url.pathname === "/") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+    res.end(PAGE)
+    return
+  }
+  if (req.method === "GET" && url.pathname === "/events") {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" })
+    res.write(": ok\n\n")
+    clients.add(res)
+    push()
+    req.on("close", () => clients.delete(res))
+    return
+  }
+  if (req.method === "GET" && url.pathname === "/snapshot") {
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(JSON.stringify({ ...serialize(), text: app.screen() }))
+    return
+  }
+  if (req.method === "POST") {
+    let body = ""
+    req.on("data", (c) => (body += c))
+    req.on("end", () => {
+      let msg: Record<string, unknown> = {}
+      try {
+        msg = JSON.parse(body || "{}")
+      } catch {
+        /* empty */
+      }
+      try {
+        if (url.pathname === "/input") app.input(String(msg["data"] ?? ""))
+        else if (url.pathname === "/press") app.press(String(msg["shortcut"] ?? ""))
+        else if (url.pathname === "/click") app.click(Number(msg["x"]), Number(msg["y"]))
+        else if (url.pathname === "/wheel") app.wheel(Number(msg["x"]), Number(msg["y"]), msg["dir"] === "up" ? "up" : "down")
+        else if (url.pathname === "/resize") {
+          COLS = int(String(msg["cols"]), COLS, 20, 400)
+          ROWS = int(String(msg["rows"]), ROWS, 4, 200)
+          app.resize(COLS, ROWS)
+        }
+      } catch (e) {
+        process.stderr.write("input error: " + String(e) + "\n")
+      }
+      app.settle()
+      push()
+      res.writeHead(204).end()
+    })
+    return
+  }
+  res.writeHead(404).end()
+})
+
+// The periodic repaint runTui does for the terminal, so ages and state stay fresh.
+const tick = setInterval(() => {
+  app.frame.redraw()
+  app.settle()
+  push()
+}, 1000)
+
+async function shutdown(): Promise<void> {
+  clearInterval(tick)
+  controller.stop()
+  await hub.close()
+  server.close()
+  process.exit(0)
+}
+process.on("SIGINT", () => void shutdown())
+process.on("SIGTERM", () => void shutdown())
+
+server.listen(PORT, "127.0.0.1", () => {
+  process.stdout.write(`wa tui preview (fixture data only): http://127.0.0.1:${PORT}  ${COLS}x${ROWS}  locale ${controller.state.i18n.locale}\n`)
+})
