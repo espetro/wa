@@ -7,9 +7,20 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "start": "node src/cli/main.ts"
+    "start": "node src/cli/main.ts",
+    "preview": "node web-preview/server.ts",
+    "preview:build": "vite build --config web-preview/vite.config.ts"
   },
   "dependencies": {
     "tui": "0.4.1"
+  },
+  "devDependencies": {
+    "@wterm/dom": "0.6.1",
+    "@wterm/ghostty": "0.6.1",
+    "@wterm/react": "0.6.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.3",
+    "ws": "8.23.2"
   }
 }

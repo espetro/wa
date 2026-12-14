@@ -6,3 +6,4 @@ spike/app/wa-tui
 spike/app/*.ll
 spike/probes/probe-*
 !spike/probes/*.ts
+web-preview/dist/
