@@ -98,12 +98,24 @@ export interface AuthState {
   busy: boolean
 }
 
-/** The transcript's selection mode: a cursor over messages and the ones marked for copying. */
+/**
+ * The transcript's cursor and selection. The cursor is always on a message (the newest, until it is
+ * moved); Shift+Up/Down extends a range from `anchor`, `v` does the same with plain j/k (for
+ * terminals that cannot tell Shift+arrow apart), and space marks single messages.
+ */
 export interface SelectState {
-  active: boolean
   /** The message id the cursor is on. */
   cursor: string
+  /** The cursor follows the newest message while it is still on it. */
+  follow: boolean
+  /** One end of the range selection; "" when there is no range. */
+  anchor: string
+  /** Visual mode (`v`): plain moves extend the range instead of clearing it. */
+  visual: boolean
+  /** Messages marked one by one with space. */
   marked: string[]
+  /** How many messages are selected; set each frame for the footer. */
+  count: number
 }
 
 export interface TuiState {
@@ -235,6 +247,10 @@ export function layoutFor(columns: number, rowsCount: number, pane: Pane): Layou
   return { ...base, panes: ["list", "thread", "composer"], list, separator, main }
 }
 
+function emptySelect(): SelectState {
+  return { cursor: "", follow: true, anchor: "", visual: false, marked: [], count: 0 }
+}
+
 function clamp(value: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, value))
 }
@@ -262,7 +278,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     highlighted: "",
     filter: "",
     showArchived: false,
-    select: { active: false, cursor: "", marked: [] },
+    select: emptySelect(),
     auth: { info: null, confirmLogout: false, busy: false },
     emoji: { index: 0, dismissed: "" },
     emojiOpen: false,
@@ -379,7 +395,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   function selectChat(chatId: string): void {
     if (!chatId) return
-    if (state.select.active) state.select = { active: false, cursor: "", marked: [] }
+    state.select = emptySelect()
     state.selectedChat = chatId
     const list = visibleChats()
     const index = list.findIndex((chat) => chat.id === chatId)
@@ -843,43 +859,68 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     return state.messages[state.selectedChat] ?? []
   }
 
-  function enterSelect(): void {
+  /** Keeps the cursor on a message of the open chat: the newest one until the user moves it. */
+  function ensureCursor(): void {
     const list = openMessages()
-    if (list.length === 0) {
-      state.notice = t("notice.noMessages")
+    const last = list[list.length - 1]
+    if (!last) {
+      if (state.select.cursor !== "") state.select = emptySelect()
       return
     }
-    // Start on the last message that is in view.
-    const bottom = Math.min(transcriptLines.length - 1, state.transcript.offset + state.transcript.rows - 1)
-    let cursor = list[list.length - 1]?.id ?? ""
-    for (let i = bottom; i >= 0; i--) {
-      const id = transcriptLines[i]?.msgId
-      if (id !== undefined) {
-        cursor = id
-        break
-      }
+    if (state.select.follow || !list.some((msg) => msg.id === state.select.cursor)) {
+      state.select.cursor = last.id
+      state.select.follow = true
     }
-    state.select = { active: true, cursor, marked: [] }
-    state.notice = t("notice.selecting")
   }
 
-  function exitSelect(): void {
-    state.select = { active: false, cursor: "", marked: [] }
-    state.notice = ""
+  /** The ids of every selected message: the range from the anchor to the cursor, and the marked ones. */
+  function selectedIds(): Set<string> {
+    const list = openMessages()
+    const ids = new Set(state.select.marked)
+    if (state.select.anchor !== "") {
+      const a = list.findIndex((msg) => msg.id === state.select.anchor)
+      const c = list.findIndex((msg) => msg.id === state.select.cursor)
+      if (a >= 0 && c >= 0) for (let i = Math.min(a, c); i <= Math.max(a, c); i++) ids.add(list[i]!.id)
+    }
+    return ids
   }
 
-  function moveCursor(delta: number): void {
+  function clearSelection(): void {
+    state.select.anchor = ""
+    state.select.visual = false
+    state.select.marked = []
+  }
+
+  /** Esc, copying and chat switches all end here. */
+  function hasSelection(): boolean {
+    return state.select.anchor !== "" || state.select.marked.length > 0 || state.select.visual
+  }
+
+  /** Moves the cursor `delta` messages; `extend` grows the range from where the cursor was. */
+  function moveCursor(delta: number, extend: boolean): void {
+    ensureCursor()
     const list = openMessages()
     const at = list.findIndex((msg) => msg.id === state.select.cursor)
-    const next = list[clamp(at + delta, 0, list.length - 1)]
+    if (at < 0) return
+    const to = clamp(at + delta, 0, list.length - 1)
+    if (to === at && delta < 0) void loadOlder()
+    const next = list[to]
     if (!next) return
+    if (extend || state.select.visual) {
+      if (state.select.anchor === "") state.select.anchor = state.select.cursor
+    } else state.select.anchor = ""
     state.select.cursor = next.id
+    state.select.follow = to === list.length - 1
+    scrollCursorIntoView()
+  }
+
+  function scrollCursorIntoView(): void {
     const api = transcriptApi
     if (!api) return
-    const first = transcriptLines.findIndex((row) => row.msgId === next.id)
+    const first = transcriptLines.findIndex((row) => row.msgId === state.select.cursor)
     let last = first
     transcriptLines.forEach((row, index) => {
-      if (row.msgId === next.id) last = index
+      if (row.msgId === state.select.cursor) last = index
     })
     if (first < 0) return
     const view = Math.max(1, state.transcript.rows)
@@ -889,20 +930,39 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function markCursor(): void {
+    ensureCursor()
     const marked = new Set(state.select.marked)
     if (marked.has(state.select.cursor)) marked.delete(state.select.cursor)
     else marked.add(state.select.cursor)
     state.select.marked = [...marked]
   }
 
-  /** The marked messages (or the one under the cursor when none is marked), oldest first, as text. */
+  /** `v`: starts or ends visual mode, where j/k extend the range from the current message. */
+  function toggleVisual(): void {
+    ensureCursor()
+    if (state.select.cursor === "") {
+      state.notice = t("notice.noMessages")
+      return
+    }
+    if (state.select.visual) clearSelection()
+    else {
+      state.select.visual = true
+      state.select.anchor = state.select.cursor
+    }
+  }
+
+  /** The selected messages, or the one under the cursor when none is selected, oldest first, as text. */
   function copySelection(): void {
-    const marked = new Set(state.select.marked)
-    if (marked.size === 0) marked.add(state.select.cursor)
-    const chosen = openMessages().filter((msg) => marked.has(msg.id))
-    if (chosen.length === 0) return
+    ensureCursor()
+    const ids = selectedIds()
+    if (ids.size === 0 && state.select.cursor !== "") ids.add(state.select.cursor)
+    const chosen = openMessages().filter((msg) => ids.has(msg.id))
+    if (chosen.length === 0) {
+      state.notice = t("notice.noMessages")
+      return
+    }
     copyText(chosen.map((msg) => copyLine(msg, t)).join("\n"))
-    exitSelect()
+    clearSelection()
     state.notice = t("notice.copied", { count: chosen.length })
   }
 
@@ -933,15 +993,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     setPane("thread")
   }
 
-  /** Scrolls the transcript by `delta` rows; at the top, asks the hub for older messages. */
-  function scrollThread(delta: number): void {
-    const api = transcriptApi
-    if (!api) return
-    if (delta < 0 && api.isAtStart()) {
-      void loadOlder()
-      return
+  /** Pages the cursor: about as many messages as the transcript shows. */
+  function pageCursor(direction: 1 | -1, extend: boolean): void {
+    const visible = new Set<string>()
+    for (let i = state.transcript.offset; i < state.transcript.offset + state.transcript.rows; i++) {
+      const id = transcriptLines[i]?.msgId
+      if (id !== undefined) visible.add(id)
     }
-    api.scrollTo(Math.max(0, api.offset() + delta))
+    moveCursor(direction * Math.max(1, visible.size - 1), extend)
   }
 
   function runAction(action: ActionId, quit: () => void): boolean {
@@ -952,17 +1011,28 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "down":
         if (inList) moveHighlight(1, false)
-        else scrollThread(1)
+        else moveCursor(1, false)
         return true
       case "up":
         if (inList) moveHighlight(-1, false)
-        else scrollThread(-1)
+        else moveCursor(-1, false)
+        return true
+      case "extend_down":
+      case "extend_up":
+        if (inList) moveHighlight(action === "extend_down" ? 1 : -1, false)
+        else moveCursor(action === "extend_down" ? 1 : -1, true)
         return true
       case "top":
         if (inList) {
           const first = visibleChats()[0]
           if (first) state.highlighted = first.id
         } else {
+          const first = openMessages()[0]
+          if (first) {
+            state.select.cursor = first.id
+            state.select.follow = false
+            if (!state.select.visual) state.select.anchor = ""
+          }
           transcriptApi?.scrollToStart()
           void loadOlder()
         }
@@ -972,7 +1042,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           const list = visibleChats()
           const last = list[list.length - 1]
           if (last) state.highlighted = last.id
-        } else transcriptApi?.scrollToEnd()
+        } else {
+          state.select.follow = true
+          if (!state.select.visual) state.select.anchor = ""
+          ensureCursor()
+          transcriptApi?.scrollToEnd()
+        }
         return true
       case "next_pane":
       case "prev_pane": {
@@ -1000,15 +1075,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "select_mode":
         if (inList) state.notice = t("notice.selectFirst")
-        else if (state.select.active) exitSelect()
-        else enterSelect()
+        else toggleVisual()
         return true
       case "mark_msg":
-        if (state.select.active) markCursor()
+        if (!inList) markCursor()
         return true
       case "copy_msgs":
-        if (state.select.active) copySelection()
-        else state.notice = t("notice.selectFirst")
+        if (inList) state.notice = t("notice.selectFirst")
+        else copySelection()
         return true
       case "copy_name":
         copyChatName()
@@ -1043,11 +1117,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "next_page":
         if (inList) moveHighlight(PAGE_STEP, false)
-        else scrollThread(Math.max(1, state.transcript.rows - 1))
+        else pageCursor(1, false)
         return true
       case "prev_page":
         if (inList) moveHighlight(-PAGE_STEP, false)
-        else scrollThread(-Math.max(1, state.transcript.rows - 1))
+        else pageCursor(-1, false)
         return true
       case "cancel":
         return back()
@@ -1071,7 +1145,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       return true
     }
     if (state.pane === "composer") setPane("thread")
-    else if (state.pane === "thread") setPane("list")
+    else if (state.pane === "thread") {
+      if (hasSelection()) clearSelection()
+      else setPane("list")
+    }
     else if (state.filter !== "") {
       state.filter = ""
       ensureHighlight()
@@ -1120,21 +1197,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       }
       return false
-    }
-    if (state.select.active && state.pane === "thread") {
-      const action = keymap.action(key, "normal")
-      if (action === "down" || action === "up") {
-        moveCursor(action === "down" ? 1 : -1)
-        return true
-      }
-      if (action === "cancel" || action === "select_mode") {
-        exitSelect()
-        return true
-      }
-      if (action === "mark_msg" || action === "copy_msgs" || action === "toggle_help" || action === "quit" || action === "next_pane" || action === "prev_pane") {
-        return runAction(action, quit)
-      }
-      return true
     }
     if (state.pane === "composer") {
       // Typing `?` in the composer is text. Help is still one chord away: ctrl+g or f1.
@@ -1332,6 +1394,23 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     })
   }
 
+  /**
+   * The focused ScrollArea scrolls on any arrow, with or without Shift or Ctrl, and so would take
+   * them before the app's keys do. The transcript's arrows move the message cursor instead, so the
+   * viewport's key handler offers every navigation key to the app first and scrolls only for the
+   * keys the app leaves.
+   */
+  function interceptTranscriptKeys(api: { scroll: (key: Key) => boolean }): void {
+    const marker = api as { scroll: (key: Key) => boolean; wrapped?: boolean }
+    if (marker.wrapped) return
+    const original = api.scroll.bind(api)
+    api.scroll = (key: Key) => {
+      if (state.pane === "thread" && state.mode === "normal" && keys(key, () => appHandle?.stop())) return true
+      return original(key)
+    }
+    marker.wrapped = true
+  }
+
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
     const list = state.messages[state.selectedChat] ?? []
     const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now, i18n)
@@ -1351,6 +1430,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
       (area) => {
         transcriptApi = area.api
+        interceptTranscriptKeys(area.api)
         if (scrollToEnd) {
           area.api.scrollToEnd()
           scrollToEnd = false
@@ -1363,7 +1443,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             text(frame, viewport.rect.x + 1, viewport.rect.y, message, frame.theme.muted, viewport.rect)
             return
           }
-          drawTranscriptRows(frame, viewport.rect, lines, offset, state.select.active ? { marked: new Set(state.select.marked), cursor: state.select.cursor } : undefined)
+          ensureCursor()
+          const selected = selectedIds()
+          state.select.count = selected.size
+          drawTranscriptRows(frame, viewport.rect, lines, offset, { selected, cursor: state.select.cursor, focused: state.pane === "thread" })
           drawEmojiPicker(frame, viewport.rect)
         })
       },

@@ -36,9 +36,13 @@ export const ACTIONS = {
   mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
   toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
-  select_mode: { nchat: "select_mode", keys: ["v"], description: "select messages", scope: "normal" },
-  mark_msg: { nchat: "mark_msg", keys: ["space"], description: "mark message (select mode)", scope: "normal" },
-  copy_msgs: { nchat: "copy_msgs", keys: ["y"], description: "copy selected messages", scope: "normal" },
+  // Transcript selection: shift+up/down extend a range from the cursor; v does the same with plain
+  // j/k for terminals that cannot send shift+arrow; space marks one message; c copies.
+  extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
+  extend_up: { nchat: "extend_up", keys: ["shift+up"], description: "extend selection up", scope: "normal" },
+  select_mode: { nchat: "select_mode", keys: ["v"], description: "visual mode: j/k extend the selection", scope: "normal" },
+  mark_msg: { nchat: "mark_msg", keys: ["space"], description: "mark message", scope: "normal" },
+  copy_msgs: { nchat: "copy_msgs", keys: ["c", "y"], description: "copy selection or current message", scope: "normal" },
   copy_name: { nchat: "copy_name", keys: ["Y"], description: "copy chat name", scope: "normal" },
   auth: { nchat: "auth", keys: ["L"], description: "link / unlink WhatsApp", scope: "normal" },
   delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
@@ -196,6 +200,8 @@ export function typesText(key: Key): boolean {
   return key.name === "char" && !key.ctrl && !key.alt
 }
 
+const NAV_KEYS = new Set(["up", "down", "left", "right", "home", "end", "pageup", "pagedown"])
+
 /**
  * Whether a key is a shortcut.
  *
@@ -224,14 +230,8 @@ export function matchesShortcut(key: Key, shortcut: string): boolean {
   if (base === "tab") return key.name === "tab"
   if (base === "backspace") return key.name === "backspace"
   if (base === "delete") return key.name === "delete"
-  if (base === "up") return key.name === "up"
-  if (base === "down") return key.name === "down"
-  if (base === "left") return key.name === "left"
-  if (base === "right") return key.name === "right"
-  if (base === "home") return key.name === "home"
-  if (base === "end") return key.name === "end"
-  if (base === "pageup") return key.name === "pageup"
-  if (base === "pagedown") return key.name === "pagedown"
+  // A plain arrow or page key is not its shifted twin: Shift+Up is "extend", not "up".
+  if (NAV_KEYS.has(base)) return key.name === base && key.shift === wantShift
   if (/^f([1-9]|1[0-2])$/.test(base)) return key.name === base
   if (base.length === 1) {
     if (key.name !== "char") return false

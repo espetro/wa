@@ -149,14 +149,20 @@ function findQuoted(list: MessageView[], msg: MessageView, t: Translate): string
   return t("transcript.replyTo", { id: msg.replyTo })
 }
 
-/** Draws the rows of a transcript that fall in `rect`, from row `offset`. */
+/** What the transcript marks on top of the messages. */
 export interface RowMarks {
-  /** Messages marked for copying. */
-  marked: ReadonlySet<string>
-  /** The message the selection cursor is on, or "". */
+  /** Selected messages (the range and the marked ones). */
+  selected: ReadonlySet<string>
+  /** The message the cursor is on, or "". */
   cursor: string
+  /** The transcript has the focus: the cursor is drawn in the accent color, else dimmed. */
+  focused: boolean
 }
 
+/** The marker at the end of the cursor message's first row, plain enough for any ANSI terminal. */
+export const CURSOR_MARK = "◀"
+
+/** Draws the rows of a transcript that fall in `rect`, from row `offset`. */
 export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow[], offset: number, marks?: RowMarks): void {
   const theme = frame.theme
   const box = boxOf(rect)
@@ -187,15 +193,21 @@ export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow
         text(frame, box.x + 2, y, row.text, theme.muted, line)
         break
       case "body": {
-        const marked = marks !== undefined && row.msgId !== undefined && marks.marked.has(row.msgId)
+        const marked = marks !== undefined && row.msgId !== undefined && marks.selected.has(row.msgId)
         text(frame, box.x + 2, y, row.text, marked ? { ...(theme.selected as StyleInput), inverse: true } : theme.selected, line)
         break
       }
     }
-    if (marks && row.msgId !== undefined && row.kind !== "head" && row.kind !== "day" && row.kind !== "gap") {
-      const marked = marks.marked.has(row.msgId)
+    if (marks && row.msgId !== undefined && row.kind !== "day" && row.kind !== "gap") {
+      const picked = marks.selected.has(row.msgId)
       const here = marks.cursor === row.msgId
-      if (marked || here) text(frame, box.x, y, `${here ? "▌" : " "}${marked ? "✓" : " "}`.slice(0, 2), here ? theme.primary : theme.success, line)
+      const style = here && marks.focused ? theme.primary : theme.muted
+      if (row.kind === "head") {
+        // The first row starts with the sender, so its marks sit at the right edge: `✓ ◀`.
+        if (picked || here) text(frame, box.x + box.columns - 4, y, `${picked ? "✓" : " "} ${here ? CURSOR_MARK : " "}`, style, line)
+      } else if (picked || here) {
+        text(frame, box.x, y, `${here ? "▌" : " "}${picked ? "✓" : " "}`, style, line)
+      }
     }
   }
 }
@@ -307,7 +319,6 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.mode === "confirm") line = t("footer.confirm")
   else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : t("footer.auth")
   else if (state.mode === "filter") line = t("footer.filter")
-  else if (state.select.active) line = t("footer.select")
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
   else if (state.pane === "composer") {
     line = fitHints(
@@ -315,19 +326,22 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       room,
     )
   } else if (state.pane === "thread") {
+    const picked = state.select.count
+    const copyKey = keymap.bindings.copy_msgs[0] ?? "c"
     line = fitHints(
-      hintParts(keymap, [
-        hint("down", "hint.scroll"),
-        hint("top", "hint.top"),
-        hint("bottom", "hint.end"),
-        hint("auto_compose", "hint.compose"),
-        hint("select_mode", "hint.select"),
-        hint("copy_name", "hint.copyName"),
-        hint("discard_draft", "hint.discardDraft"),
-        hint("tab", "hint.pane"),
-        hint("cancel", "hint.back"),
-        hint("toggle_help", "hint.help"),
-      ]),
+      [
+        ...hintParts(keymap, [hint("down", "hint.move")]),
+        `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
+        `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
+        ...hintParts(keymap, [
+          hint("auto_compose", "hint.compose"),
+          hint("copy_name", "hint.copyName"),
+          hint("auth", "hint.auth"),
+          hint("tab", "hint.pane"),
+          hint("cancel", picked > 0 ? "hint.clear" : "hint.back"),
+          hint("toggle_help", "hint.help"),
+        ]),
+      ],
       room,
     )
   } else {
