@@ -36,7 +36,7 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   const left = " wa "
   let x = text(frame, box.x, box.y, left, theme.heading, rect)
   x = text(frame, x, box.y, stateText, stateStyle, rect)
-  const count = t("status.chats", { count: state.chats.length })
+  const count = t("status.chats", { count: state.chats.filter((chat) => chat.archived === state.showArchived).length })
   x = text(frame, x, box.y, `  ${count}`, theme.muted, rect)
   if (state.selectedChat) {
     const chat = state.chats.find((item) => item.id === state.selectedChat)
@@ -302,6 +302,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("down", "hint.move"),
         hint("find", "hint.filter"),
         hint("auto_compose", "hint.compose"),
+        hint("toggle_archived", "hint.archived"),
         hint("mark_read", "hint.read"),
         hint("next_unread", "hint.unread"),
         hint("tab", "hint.pane"),
