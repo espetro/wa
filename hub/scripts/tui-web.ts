@@ -37,6 +37,10 @@ const PORT = int(arg("port") ?? process.env["WA_PREVIEW_PORT"], 5273, 1, 65535)
 let COLS = int(arg("cols") ?? process.env["WA_PREVIEW_COLS"], 120, 20, 400)
 let ROWS = int(arg("rows") ?? process.env["WA_PREVIEW_ROWS"], 36, 4, 200)
 const LANG = arg("lang")
+// Grid cells that are not plain ASCII are sent as CELL + width digit + text + CELL_END, so the page can pin the
+// whole cell (a base plus its combining marks) to its column width.
+const CELL = "\uE000"
+const CELL_END = "\uE002"
 
 const hub = await startFakeHubExt(fixtureOptions())
 const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN })
@@ -83,6 +87,7 @@ function serialize() {
       if (cur !== "") runs.push({ text: cur, style: curStyle })
       cur = ""
     }
+    let unit: { start: number; text: string; width: number } | null = null
     for (let x = 0; x < COLS; x++) {
       const c = app.cell(x, y)
       if (c.text === "") continue // right half of a wide glyph
@@ -100,9 +105,24 @@ function serialize() {
       if (style !== curStyle) {
         flush()
         curStyle = style
+        unit = null
       }
-      const wide = x + 1 < COLS && app.cell(x + 1, y).text === ""
-      cur += wide ? "\uE000" + c.text : /^[\x20-\x7e]*$/.test(c.text) ? c.text : "\uE001" + c.text
+      if (/^[\x20-\x7e]*$/.test(c.text)) {
+        cur += c.text
+        unit = null
+        continue
+      }
+      const width = x + 1 < COLS && app.cell(x + 1, y).text === "" ? 2 : 1
+      if (unit && /^\p{M}/u.test(c.text)) {
+        // A spacing vowel sign (Devanagari ि, ा) takes its own cell in the grid; the page draws it with its
+        // base so the browser can place it, in a box as wide as both cells together.
+        cur = cur.slice(0, unit.start)
+        unit.text += c.text
+        unit.width += width
+      } else {
+        unit = { start: cur.length, text: c.text, width }
+      }
+      cur += CELL + unit.width + unit.text + CELL_END
     }
     flush()
     rows.push(runs)
@@ -120,8 +140,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>wa tui preview (fixtur
   .row{height:1.25em;overflow:hidden}
   .row span{white-space:pre}
   #wrap{bottom:20px}
-  i.w1,i.w2{display:inline-block;overflow:hidden;vertical-align:top;font-style:normal;white-space:pre}
-  i.w1{width:1ch} i.w2{width:2ch}
+  i{display:inline-block;overflow:hidden;vertical-align:top;font-style:normal;white-space:pre}
   #hint{position:fixed;left:8px;bottom:3px;font:11px ui-monospace,monospace;opacity:.5}
 </style>
 <div id="wrap"><div id="screen"></div></div>
@@ -129,15 +148,17 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>wa tui preview (fixtur
 <script>
 const screen = document.getElementById("screen");
 const e1 = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-// \uE000 marks a double-width glyph and \uE001 a single-width non-ASCII one: each is pinned to
-// its cell width so a font that measures it differently cannot shift the columns.
+// \uE000 starts a non-ASCII grid cell: a width digit, then the cell's text up to \uE002. The cell is pinned to its
+// column width so a font that measures it differently cannot shift the columns, and a base character and its
+// combining marks stay in one box so the browser can shape them together.
 function esc(s) {
-  let out = "", mode = "";
-  for (const ch of s) {
-    if (ch === "\uE000") mode = "w2";
-    else if (ch === "\uE001") mode = "w1";
-    else if (mode) { out += '<i class="' + mode + '">' + e1(ch) + "</i>"; mode = ""; }
-    else out += e1(ch);
+  let out = "", i = 0;
+  while (i < s.length) {
+    if (s[i] === "\uE000") {
+      const end = s.indexOf("\uE002", i);
+      out += '<i style="width:' + s[i + 1] + 'ch">' + e1(s.slice(i + 2, end)) + "</i>";
+      i = end + 1;
+    } else { out += e1(s[i]); i++; }
   }
   return out;
 }
