@@ -317,12 +317,12 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   let line: string
   if (state.mode === "help") line = t("footer.helpClose")
   else if (state.mode === "confirm") line = t("footer.confirm")
-  else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : t("footer.auth")
+  else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")
   else if (state.mode === "filter") line = t("footer.filter")
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
   else if (state.pane === "composer") {
     line = fitHints(
-      [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
+      [t("footer.send"), t("footer.newline"), t("footer.emojiHint"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
       room,
     )
   } else if (state.pane === "thread") {
@@ -334,9 +334,9 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
         `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
         ...hintParts(keymap, [
+          hint("auth", "hint.auth"),
           hint("auto_compose", "hint.compose"),
           hint("copy_name", "hint.copyName"),
-          hint("auth", "hint.auth"),
           hint("tab", "hint.pane"),
           hint("cancel", picked > 0 ? "hint.clear" : "hint.back"),
           hint("toggle_help", "hint.help"),
@@ -350,10 +350,10 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("open", "hint.open"),
         hint("down", "hint.move"),
         hint("find", "hint.filter"),
+        hint("auth", "hint.auth"),
         hint("auto_compose", "hint.compose"),
         hint("toggle_archived", "hint.archived"),
         hint("copy_name", "hint.copyName"),
-        hint("auth", "hint.auth"),
         hint("mark_read", "hint.read"),
         hint("next_unread", "hint.unread"),
         hint("tab", "hint.pane"),
@@ -369,8 +369,9 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
 
 /** The lines of the help dialog: every binding and what it does. */
 export function helpLines(keymap: Keymap, t: Translate = defaultI18n.t): string[] {
-  return keymap.help().map((entry) => {
+  const keys = keymap.help().map((entry) => {
     const keys = entry.keys.join(", ")
     return `${keys.padEnd(18)} ${t(`action.${entry.action}`)}`
   })
+  return [...keys, "", t("help.emoji"), t("help.nativeEmoji")]
 }
