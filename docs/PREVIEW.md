@@ -36,3 +36,12 @@ playwright-cli screenshot
 ```
 
 The page forwards `keydown` to the app, so `press` and `type` act as terminal input. `curl http://127.0.0.1:5273/snapshot` returns the screen as text for assertions.
+
+## UX batch keys (all demonstrable in the rig)
+
+- Focus: the focused pane's title is an accent bar with a mark; unfocused titles are dim.
+- `?` opens help in the list and transcript; in the composer and filter it types a `?`, and `ctrl+g` or `f1` open help from anywhere.
+- `a` toggles the list between active and archived chats (the archived flag is already in the hub's `chats` rows; there is no archive or unarchive method yet).
+- `v` selects messages in the transcript: `j`/`k` move, `space` marks, `y` copies, `esc` cancels. `Y` copies the chat name from the list or transcript. The copy goes to the terminal clipboard (OSC 52) and pbcopy on a local Mac. The rig has no clipboard: the last copy is shown in the strip under the page, in `/snapshot` as `clipboard`, and in `state.lastCopied`.
+- `:smi` in the composer opens an emoji picker: up/down pick, `enter` inserts, `esc` dismisses; a typed `:tada:` converts itself.
+- `L` opens the WhatsApp link dialog: `r` QR (half blocks), `c` pairing code, `o` then `y` log out. The rig's fake hub starts linked and a pairing links itself after 20 s. A real hub has no `auth.*` methods yet, so `L` only shows a notice there.

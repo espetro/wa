@@ -171,7 +171,7 @@ function render(g) {
   }
   screen.innerHTML = html;
   document.getElementById("hint").textContent = g.copies
-    ? "clipboard (" + g.copies + " copies, last): " + g.clipboard.replace(/\n/g, " ⏎ ")
+    ? "clipboard (" + g.copies + " copies, last): " + g.clipboard.split(String.fromCharCode(10)).join(" ⏎ ")
     : "wa tui preview, synthetic fixture data. Click to focus; keys go to the app.";
   screen.dataset.clipboard = g.clipboard;
   screen.dataset.cols = g.cols; screen.dataset.rows = g.rows; screen.dataset.locale = g.locale;

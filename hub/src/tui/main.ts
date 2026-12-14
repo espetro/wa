@@ -1307,7 +1307,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const composerFocused = state.pane === "composer"
         drawRule(frame, ruleRect, `${composerFocused ? `${FOCUS_MARK} ` : ""}${label}`, labelStyle, status.text, theme[status.style], composerFocused ? theme.primary : undefined)
         drawTranscript(frame, transcriptRect)
-        drawEmojiPicker(frame, transcriptRect, inputRect.x + 2)
         text(frame, inputRect.x, inputRect.y, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
         Textarea.Field(root, { x: inputRect.x + 2, y: inputRect.y, columns: inner, rows: wanted })
       },
@@ -1315,20 +1314,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   /** The shortcode picker: a small box over the bottom rows of the transcript, above the composer. */
-  function drawEmojiPicker(frame: Frame, area: { x: number; y: number; columns: number; rows: number }, x: number): void {
+  function drawEmojiPicker(frame: Frame, area: { x: number; y: number; columns: number; rows: number }): void {
     const choices = emojiChoices()
     if (choices.length === 0 || area.rows < 1) return
     const shown = choices.slice(0, area.rows)
     const at = clamp(state.emoji.index, 0, shown.length - 1)
-    const width = Math.min(area.columns - (x - area.x), Math.max(...shown.map((choice) => widthOf(choice.name) + 7)))
+    const x = area.x + 1
+    const width = Math.min(area.columns - 1, Math.max(...shown.map((choice) => widthOf(choice.name) + 8)))
     const theme = frame.theme
     shown.forEach((choice, index) => {
       const y = area.y + area.rows - shown.length + index
       const box = { x, y, columns: width, rows: 1 }
-      const style = index === at ? theme.highlight : theme.selected
-      text(frame, x, y, " ".repeat(width), style, box)
-      text(frame, x + 1, y, choice.glyph, style, box)
-      text(frame, x + 4, y, truncate(`:${choice.name}:`, Math.max(1, width - 5)), style, box)
+      // Palette black on white (like the QR): a solid box, so blank cells overwrite what is under it.
+      const style = index === at ? focusStyle(theme) : { fg: 0, bg: 7 }
+      const label = ` ${choice.glyph}  :${choice.name}:`
+      text(frame, x, y, `${label}${" ".repeat(Math.max(0, width - widthOf(label)))}`, style, box)
     })
   }
 
@@ -1364,6 +1364,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             return
           }
           drawTranscriptRows(frame, viewport.rect, lines, offset, state.select.active ? { marked: new Set(state.select.marked), cursor: state.select.cursor } : undefined)
+          drawEmojiPicker(frame, viewport.rect)
         })
       },
     )
