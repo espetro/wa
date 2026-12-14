@@ -16,14 +16,5 @@
   "dependencies": {
     "intl-messageformat": "12.2.1",
     "tui": "0.4.1"
-  },
-  "devDependencies": {
-    "@wterm/dom": "0.6.1",
-    "@wterm/ghostty": "0.6.1",
-    "@wterm/react": "0.6.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "vite": "8.4.3",
-    "ws": "8.23.2"
   }
 }

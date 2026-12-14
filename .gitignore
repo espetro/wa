@@ -6,7 +6,6 @@ spike/app/wa-tui
 spike/app/*.ll
 spike/probes/probe-*
 !spike/probes/*.ts
-web-preview/dist/
 
 # intl-ai incremental caches (the lock shards under hub/.intl-ai/locks are committed)
 hub/.intl-ai/cache.json

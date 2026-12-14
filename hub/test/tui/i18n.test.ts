@@ -8,16 +8,14 @@ import { SUPPORTED_LOCALES, catalogFor, createI18n, normalizeLocale, resolveLoca
 import { createTui } from "../../src/tui/main.ts"
 import { TUI_TOKEN, startFakeHubExt } from "./fake-hub-ext.ts"
 
-test("locale resolution: explicit, WA_LANG, WA_LOCALE, locale env, navigator, then en", () => {
+test("locale resolution: explicit, WA_LANG, WA_LOCALE, locale env, then en", () => {
   const sup = ["en", "es"]
   assert.equal(resolveLocale({ explicit: "es", env: { WA_LANG: "en" } }, sup), "es")
   assert.equal(resolveLocale({ env: { WA_LANG: "es", WA_LOCALE: "en", LANG: "en_US.UTF-8" } }, sup), "es")
   assert.equal(resolveLocale({ env: { WA_LOCALE: "es_MX.UTF-8", LANG: "en_US.UTF-8" } }, sup), "es")
   assert.equal(resolveLocale({ env: { LC_ALL: "es_ES.UTF-8", LANG: "en_US" } }, sup), "es")
-  assert.equal(resolveLocale({ env: { LANG: "es_ES.UTF-8" }, navigatorLanguage: "en-US" }, sup), "es")
-  assert.equal(resolveLocale({ env: {}, navigatorLanguage: "es-AR" }, sup), "es")
   assert.equal(resolveLocale({ env: {} }, sup), "en")
-  assert.equal(resolveLocale({ env: { LANG: "C" }, navigatorLanguage: undefined }, sup), "en")
+  assert.equal(resolveLocale({ env: { LANG: "C" } }, sup), "en")
   // An unsupported language does not stop the search: the next source can still match.
   assert.equal(resolveLocale({ explicit: "fr", env: { LANG: "es_ES" } }, sup), "es")
   assert.equal(resolveLocale({ explicit: "fr", env: { LANG: "de_DE" } }, sup), "en")

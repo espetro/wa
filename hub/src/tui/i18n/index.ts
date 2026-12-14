@@ -1,7 +1,6 @@
 // The TUI's i18n layer. View code asks for `t("key", values)`; it never holds user-facing
 // chrome literals. Catalogs live in ./locales (en is the source, es is filled by intl-ai, see
-// hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by intl-messageformat, which runs
-// the same in Node and in the browser worker.
+// hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by intl-messageformat.
 //
 // Only chrome is translated. WhatsApp message text, chat names and hub error text are data and
 // are passed in as values, never looked up.
@@ -66,16 +65,13 @@ export interface I18nOptions {
   /** An explicit locale, for example from a flag or a test. Wins over the environment. */
   locale?: string | undefined
   env?: Record<string, string | undefined>
-  navigatorLanguage?: string | undefined
 }
 
-/** The environment sources of this runtime: process.env in Node, plus navigator in a browser. */
+/** The environment sources of this runtime: process.env. */
 function runtimeSources(options: I18nOptions): LocaleSources {
-  const nav = (globalThis as { navigator?: { language?: string } }).navigator
   return {
     explicit: options.locale,
     env: options.env ?? (typeof process !== "undefined" ? process.env : {}),
-    navigatorLanguage: options.navigatorLanguage ?? nav?.language,
   }
 }
 
