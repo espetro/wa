@@ -176,7 +176,11 @@ test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async ()
 
 test("doctor reports hub reachability without PII", async () => {
   await withHub({}, async (hub) => {
-    const res = await runCli(["doctor"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    // Isolate the state dir so a real token file on the host cannot leak in.
+    const state = mkdtempSync(join(tmpdir(), "wa-doctor-state-"))
+    const res = await runCli(["doctor"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN, XDG_STATE_HOME: state }).finally(() =>
+      rmSync(state, { recursive: true, force: true }),
+    )
     assert.equal(res.code, 0)
     const info = JSON.parse(res.stdout)
     assert.equal(info.hub_reachable, true)
