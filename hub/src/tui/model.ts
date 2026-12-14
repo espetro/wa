@@ -207,8 +207,20 @@ export function dayKey(seconds: number): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+/** The English date form, "3 Mar 2026". Other languages format dates in the i18n layer and pass `date`. */
+function englishDate(date: Date): string {
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`
+}
+
+export interface DayLabels {
+  today: string
+  yesterday: string
+  /** Formats an older day. The i18n layer supplies it; model code holds no locale logic. */
+  date?: (date: Date) => string
+}
+
 /** The day of a unix-seconds stamp, as a heading: Today, Yesterday, or the date. */
-export function fmtDay(seconds: number, now: number, labels: { today: string; yesterday: string; locale?: string } = { today: "Today", yesterday: "Yesterday" }): string {
+export function fmtDay(seconds: number, now: number, labels: DayLabels = { today: "Today", yesterday: "Yesterday" }): string {
   const date = new Date(seconds * 1000)
   const today = new Date(now * 1000)
   const yesterday = new Date(now * 1000 - 86400000)
@@ -216,12 +228,5 @@ export function fmtDay(seconds: number, now: number, labels: { today: string; ye
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
   if (same(date, today)) return labels.today
   if (same(date, yesterday)) return labels.yesterday
-  if (labels.locale && labels.locale !== "en") {
-    try {
-      return new Intl.DateTimeFormat(labels.locale, { day: "numeric", month: "short", year: "numeric" }).format(date)
-    } catch {
-      // fall through to the English form
-    }
-  }
-  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`
+  return (labels.date ?? englishDate)(date)
 }

@@ -97,7 +97,7 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
     const day = dayKey(msg.time)
     const newDay = day !== previousDay
     if (newDay) {
-      out.push({ kind: "day", text: fmtDay(msg.time, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), locale: i18n.locale }), time: "", own: false })
+      out.push({ kind: "day", text: fmtDay(msg.time, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), date: i18n.date }), time: "", own: false })
       previousDay = day
       previousSender = ""
       previousFromMe = false

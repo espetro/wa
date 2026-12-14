@@ -2,6 +2,7 @@
 // and Spanish chrome in the real TUI with message content left untouched.
 
 import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { createTestApp, type Frame } from "tui"
 import {
@@ -13,7 +14,9 @@ import {
   normalizeLocale,
   resolveLocale,
 } from "../../src/tui/i18n/index.ts"
+import { ACTIONS } from "../../src/tui/keymap.ts"
 import { createTui } from "../../src/tui/main.ts"
+import { fmtDay } from "../../src/tui/model.ts"
 import { TUI_TOKEN, startFakeHubExt } from "./fake-hub-ext.ts"
 
 test("locale resolution: explicit, WA_LANG, WA_LOCALE, locale env, then en", () => {
@@ -230,4 +233,37 @@ test("the TUI speaks Spanish in its chrome and never translates chat data", asyn
     controller.stop()
     await hub.close()
   }
+})
+
+test("layer boundary: presentational code only references keys, locale logic stays in i18n/", () => {
+  const dir = new URL("../../src/tui/", import.meta.url)
+  const files = readdirSync(dir).filter((name) => name.endsWith(".ts"))
+  assert.ok(files.includes("view.ts") && files.includes("main.ts"))
+  for (const name of files) {
+    const text = readFileSync(new URL(name, dir), "utf8")
+    assert.ok(!/locales\/.*\.json/.test(text), `${name} imports a catalog directly`)
+    assert.ok(!/\blocale\s*[!=]==?\s*"/.test(text), `${name} branches on a locale`)
+    assert.ok(!/Intl\.(DateTimeFormat|NumberFormat|PluralRules)/.test(text), `${name} formats with Intl outside i18n/`)
+    assert.ok(!/\.startsWith\("(en|es|de|fr|pt|hi|zh)/.test(text), `${name} inspects a language prefix`)
+  }
+})
+
+test("every keymap action has a catalog key whose English text is the action description", () => {
+  const en = catalogFor("en")
+  for (const [id, spec] of Object.entries(ACTIONS)) assert.equal(en[`action.${id}`], spec.description, id)
+  for (const locale of ALL) for (const id of Object.keys(ACTIONS)) assert.ok(catalogFor(locale)[`action.${id}`], `${locale} ${id}`)
+})
+
+test("older days are formatted by the i18n layer per locale; English keeps its fixed form", () => {
+  const stamp = Date.UTC(2026, 2, 3, 12) / 1000
+  const now = Date.UTC(2026, 11, 14, 12) / 1000
+  const day = (locale: string) => {
+    const i18n = createI18n({ locale, env: {} })
+    return fmtDay(stamp, now, { today: i18n.t("transcript.today"), yesterday: i18n.t("transcript.yesterday"), date: i18n.date })
+  }
+  assert.equal(day("en"), "3 Mar 2026")
+  assert.ok(day("zh-CN").includes("2026年3月3日"), day("zh-CN"))
+  assert.ok(/3.*2026/.test(day("de")) && day("de").includes("Mär"), day("de"))
+  assert.ok(day("hi").includes("2026"), day("hi"))
+  assert.equal(fmtDay(now, now, { today: "Hoje", yesterday: "Ontem" }), "Hoje")
 })
