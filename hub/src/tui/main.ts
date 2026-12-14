@@ -1,14 +1,17 @@
-// `wa tui`: a three-pane chat client over the hub socket.
+// `wa tui`: a messaging-app TUI over the hub socket, built on tui components.
 //
 // Layout:
-//   >= 100 cols: chat list | thread | composer
-//   60..99 cols: chat list | thread (composer below the thread)
-//   < 60 cols:   one pane (list, thread, or composer)
+//   >= 64 cols: chat list | transcript over composer (one rule between transcript and composer)
+//   <  64 cols: one pane at a time: the chat list, or the transcript with its composer
 //
-// The controller is created with createTui(opts) and drawn with createTestApp
-// in tests, or run in the terminal with runTui(opts).
+// Components: Listbox (chats), Input (filter), ScrollArea (transcript), Textarea (composer),
+// Dialog (help, confirmations). Tab and Shift+Tab move the focus between the drawn panes (tui
+// does it), Enter opens a chat, `i` enters the composer, Esc backs out one level.
+//
+// The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
+// in the terminal with runTui(opts).
 
-import { runApp, type AppOptions, type Frame, type Key } from "tui"
+import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, center, runApp, split, text, truncate, widthOf } from "tui"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig } from "./keymap.ts"
 import {
@@ -16,9 +19,7 @@ import {
   type DraftView,
   type MessageView,
   bool,
-  dayKey,
   filterChats,
-  fmtDay,
   fmtTime,
   normalizeChat,
   normalizeDraft,
@@ -30,14 +31,15 @@ import {
 } from "./model.ts"
 import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme.ts"
 import {
-  drawComposer,
-  drawHelpOverlay,
-  drawListPane,
+  chatLabel,
+  drawFooter,
+  drawRule,
+  drawSeparator,
   drawStatusBar,
-  drawThreadPane,
-  drawWhichKey,
-  inside,
-  threadRows,
+  drawTitle,
+  drawTranscriptRows,
+  helpLines,
+  transcriptRows,
 } from "./view.ts"
 
 export interface RunTuiOptions {
@@ -54,8 +56,10 @@ export interface RunTuiOptions {
   run?: (options: AppOptions) => void
 }
 
+/** The focus: the chat list, the transcript, or the composer. */
 export type Pane = "list" | "thread" | "composer"
-export type Mode = "normal" | "insert" | "filter" | "help"
+/** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
+export type Mode = "normal" | "filter" | "help" | "confirm"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
@@ -69,16 +73,17 @@ export interface TuiState {
   pane: Pane
   chats: ChatView[]
   drafts: DraftView[]
+  /** The open chat. */
   selectedChat: string
-  listCursor: number
-  listScroll: number
+  /** The chat the list's cursor is on; Enter opens it. */
+  highlighted: string
   filter: string
   messages: Record<string, MessageView[]>
-  threadScroll: number
+  /** What the transcript showed last frame, for tests and the footer. */
+  transcript: { offset: number; total: number; rows: number; atEnd: boolean }
   loadingOlder: boolean
   hasMore: Record<string, boolean>
   composer: string
-  composerCursor: number
   send: SendState
   connection: ConnectionState
   connectionDetail: string
@@ -109,63 +114,60 @@ export interface TuiController {
 export interface Layout {
   columns: number
   rows: number
+  /** The panes drawn now, in Tab order. */
   panes: Pane[]
   list: { x: number; y: number; columns: number; rows: number } | null
-  thread: { x: number; y: number; columns: number; rows: number } | null
-  composer: { x: number; y: number; columns: number; rows: number } | null
+  separator: { x: number; y: number; columns: number; rows: number } | null
+  /** The transcript and composer, drawn together. */
+  main: { x: number; y: number; columns: number; rows: number } | null
   status: { x: number; y: number; columns: number; rows: number }
   hints: { x: number; y: number; columns: number; rows: number }
 }
 
-const LIST_MIN = 24
-const LIST_MAX = 36
-const COMPOSER_MIN_ROWS = 3
+export const LIST_MIN = 22
+export const LIST_MAX = 34
+export const WIDE_MIN = 64
 const COMPOSER_MAX_ROWS = 6
 const PAGE_STEP = 10
 
+/** Two panes side by side from WIDE_MIN columns; below it, one pane at a time. */
 export function layoutFor(columns: number, rowsCount: number, pane: Pane): Layout {
   const status = { x: 0, y: 0, columns, rows: 1 }
   const hints = { x: 0, y: Math.max(0, rowsCount - 1), columns, rows: 1 }
   const bodyRows = Math.max(0, rowsCount - 2)
   const bodyY = 1
-  const listWidth = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.floor(columns * 0.3)))
-
-  if (columns >= 100) {
-    const composerWidth = Math.max(28, Math.min(44, Math.floor(columns * 0.28)))
-    const threadWidth = Math.max(0, columns - listWidth - composerWidth - 2)
+  if (columns >= WIDE_MIN) {
+    const listWidth = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.floor(columns * 0.3)))
     return {
       columns,
       rows: rowsCount,
       panes: ["list", "thread", "composer"],
       list: { x: 0, y: bodyY, columns: listWidth, rows: bodyRows },
-      thread: { x: listWidth + 1, y: bodyY, columns: threadWidth, rows: bodyRows },
-      composer: { x: listWidth + threadWidth + 2, y: bodyY, columns: composerWidth, rows: bodyRows },
+      separator: { x: listWidth, y: bodyY, columns: 1, rows: bodyRows },
+      main: { x: listWidth + 2, y: bodyY, columns: columns - listWidth - 2, rows: bodyRows },
       status,
       hints,
     }
   }
-  if (columns >= 60) {
-    const composerRows = Math.max(COMPOSER_MIN_ROWS, Math.min(COMPOSER_MAX_ROWS, Math.floor(bodyRows * 0.28)))
-    const threadRows = Math.max(0, bodyRows - composerRows - 1)
+  if (pane === "list") {
     return {
       columns,
       rows: rowsCount,
-      panes: ["list", "thread"],
-      list: { x: 0, y: bodyY, columns: listWidth, rows: bodyRows },
-      thread: { x: listWidth + 1, y: bodyY, columns: Math.max(0, columns - listWidth - 1), rows: threadRows },
-      composer: { x: listWidth + 1, y: bodyY + threadRows + 1, columns: Math.max(0, columns - listWidth - 1), rows: composerRows },
+      panes: ["list"],
+      list: { x: 0, y: bodyY, columns, rows: bodyRows },
+      separator: null,
+      main: null,
       status,
       hints,
     }
   }
-  const single: Pane = pane === "composer" ? "composer" : pane === "thread" ? "thread" : "list"
   return {
     columns,
     rows: rowsCount,
-    panes: [single],
-    list: single === "list" ? { x: 0, y: bodyY, columns, rows: bodyRows } : null,
-    thread: single === "thread" ? { x: 0, y: bodyY, columns, rows: bodyRows } : null,
-    composer: single === "composer" ? { x: 0, y: bodyY, columns, rows: bodyRows } : null,
+    panes: ["thread", "composer"],
+    list: null,
+    separator: null,
+    main: { x: 0, y: bodyY, columns, rows: bodyRows },
     status,
     hints,
   }
@@ -178,7 +180,6 @@ function clamp(value: number, lo: number, hi: number): number {
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000)
 }
-
 export function createTui(opts: RunTuiOptions = {}): TuiController {
   const keymap = buildKeymap(loadKeyConfig(opts.configPath))
   const noColor = noColorRequested()
@@ -193,15 +194,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     chats: [],
     drafts: [],
     selectedChat: "",
-    listCursor: 0,
-    listScroll: 0,
+    highlighted: "",
     filter: "",
     messages: {},
-    threadScroll: -1,
+    transcript: { offset: 0, total: 0, rows: 0, atEnd: true },
     loadingOlder: false,
     hasMore: {},
     composer: "",
-    composerCursor: 0,
     send: { status: "idle", text: "", queuedAt: 0, error: "" },
     connection: "connecting",
     connectionDetail: "",
@@ -261,13 +260,41 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function syncComposerToChat(): void {
     const draft = currentDraft()
     state.composer = draft ? draft.text : ""
-    state.composerCursor = state.composer.length
     state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
   }
 
-  function clampListCursor(): void {
+  /** Keeps the list's cursor on a chat that is visible: the open chat, else the first. */
+  function ensureHighlight(): void {
     const list = visibleChats()
-    state.listCursor = clamp(state.listCursor, 0, Math.max(0, list.length - 1))
+    if (list.some((chat) => chat.id === state.highlighted)) return
+    const open = list.find((chat) => chat.id === state.selectedChat)
+    state.highlighted = open ? open.id : (list[0]?.id ?? "")
+  }
+
+  /** Where the focus should go on the next frame; set by anything that changes the pane. */
+  let focusDirty = true
+  let scrollToEnd = true
+  let transcriptApi: { scrollTo: (offset: number) => boolean; scrollToEnd: () => boolean; scrollToStart: () => boolean; isAtStart: () => boolean; offset: () => number } | null = null
+  let lastColumns = 80
+  let lastRows = 24
+
+  /**
+   * The onFocus of a pane's component: Tab, Shift+Tab and clicks move tui's focus, and the state
+   * follows. The first frame's automatic focus is ignored: it lands before the chat list exists.
+   */
+  function focused(pane: Pane): (details: { reason: string }) => void {
+    return (details) => {
+      if (details.reason === "auto") return
+      state.pane = pane
+      focusDirty = false
+      if (state.mode === "filter") state.mode = "normal"
+    }
+  }
+
+  function setPane(pane: Pane): void {
+    state.pane = pane
+    if (state.mode === "filter") state.mode = "normal"
+    focusDirty = true
   }
 
   function selectChat(chatId: string): void {
@@ -275,8 +302,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.selectedChat = chatId
     const list = visibleChats()
     const index = list.findIndex((chat) => chat.id === chatId)
-    if (index >= 0) state.listCursor = index
-    state.threadScroll = -1
+    if (index >= 0) state.highlighted = chatId
+    scrollToEnd = true
     state.notice = ""
     state.error = ""
     syncComposerToChat()
@@ -284,12 +311,15 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     redraw()
   }
 
-  function moveList(delta: number): void {
+  /** Moves the list's cursor by `delta` chats; with `open`, opens the chat it lands on. */
+  function moveHighlight(delta: number, open: boolean): void {
     const list = visibleChats()
     if (list.length === 0) return
-    state.listCursor = clamp(state.listCursor + delta, 0, list.length - 1)
-    const chat = list[state.listCursor]
-    if (chat) selectChat(chat.id)
+    const at = Math.max(0, list.findIndex((chat) => chat.id === state.highlighted))
+    const chat = list[clamp(at + delta, 0, list.length - 1)]
+    if (!chat) return
+    state.highlighted = chat.id
+    if (open) selectChat(chat.id)
   }
 
   async function refresh(): Promise<void> {
@@ -316,13 +346,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       }
       state.drafts = drafts
       syncDraftMarkers()
-      clampListCursor()
+      ensureHighlight()
       const list = visibleChats()
       if (!state.selectedChat || !list.some((chat) => chat.id === state.selectedChat)) {
         const first = list[0]
         if (first) {
           state.selectedChat = first.id
-          state.listCursor = 0
+          state.highlighted = first.id
           syncComposerToChat()
           await loadMessages(first.id)
         }
@@ -353,13 +383,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const older = incoming.filter((msg) => !seen.has(msg.id))
         state.messages[chatId] = [...older, ...existing]
         state.hasMore[chatId] = incoming.length >= 50
-        state.threadScroll = Math.max(0, state.threadScroll + older.length)
       } else {
         const seen = new Set(incoming.map((msg) => msg.id))
         const extra = existing.filter((msg) => !seen.has(msg.id) && msg.id.startsWith("local-"))
         state.messages[chatId] = [...incoming, ...extra]
         state.hasMore[chatId] = incoming.length >= 50
-        state.threadScroll = -1
       }
     } catch (err) {
       if (!stopped) state.error = describeError(err)
@@ -369,7 +397,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   async function openChat(chatId: string): Promise<void> {
     selectChat(chatId)
-    if (isSinglePane()) state.pane = "thread"
     await loadMessages(chatId)
   }
 
@@ -432,7 +459,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         state.messages[msg.chat] = [...list, msg]
       }
       if (msg.chat === state.selectedChat) {
-        if (state.threadScroll < 0) state.threadScroll = -1
         if (!msg.fromMe) {
           const chat = state.chats.find((item) => item.id === msg.chat)
           if (chat) chat.unread = 0
@@ -459,9 +485,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const index = state.drafts.findIndex((item) => item.id === draft.id)
         if (index >= 0) state.drafts[index] = draft
         else state.drafts = [...state.drafts, draft]
-        if (draft.chatId === state.selectedChat && state.mode !== "insert") {
+        if (draft.chatId === state.selectedChat && state.pane !== "composer") {
           state.composer = draft.text
-          state.composerCursor = state.composer.length
         }
       } else if (type === "draft.stale") {
         draft.stale = true
@@ -472,8 +497,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         state.drafts = state.drafts.filter((item) => item.id !== draft.id)
         if (draft.chatId === state.selectedChat && currentDraft() === null) {
           state.composer = ""
-          state.composerCursor = 0
-        }
+          }
       }
       syncDraftMarkers()
       return
@@ -514,7 +538,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       }
       if (state.composer === text) {
         state.composer = ""
-        state.composerCursor = 0
       }
       state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
       state.notice = "sent"
@@ -532,7 +555,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       }
       const list = state.messages[chatId] ?? []
       state.messages[chatId] = [...list, local]
-      state.threadScroll = -1
+      scrollToEnd = true
       upsertChatFromMessage(local)
     } catch (err) {
       if (stopped) return
@@ -563,7 +586,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       syncDraftMarkers()
       if (state.composer === text) {
         state.composer = ""
-        state.composerCursor = 0
       }
       state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
       state.notice = "draft approved and sent"
@@ -587,7 +609,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       syncDraftMarkers()
       if (state.selectedChat === draft.chatId) {
         state.composer = ""
-        state.composerCursor = 0
       }
       state.notice = "draft discarded"
       state.error = ""
@@ -617,10 +638,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const list = visibleChats()
     if (list.length === 0) return
     for (let step = 1; step <= list.length; step++) {
-      const index = (state.listCursor + step) % list.length
-      const chat = list[index]
+      const at = Math.max(0, list.findIndex((chat) => chat.id === state.highlighted))
+      const chat = list[(at + step) % list.length]
       if (chat && chat.unread > 0) {
-        state.listCursor = index
         selectChat(chat.id)
         return
       }
@@ -628,43 +648,69 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = "no unread chats"
   }
 
+  function openHighlighted(): void {
+    ensureHighlight()
+    const chat = visibleChats().find((item) => item.id === state.highlighted)
+    if (!chat) return
+    selectChat(chat.id)
+    setPane("thread")
+  }
+
+  /** Scrolls the transcript by `delta` rows; at the top, asks the hub for older messages. */
+  function scrollThread(delta: number): void {
+    const api = transcriptApi
+    if (!api) return
+    if (delta < 0 && api.isAtStart()) {
+      void loadOlder()
+      return
+    }
+    api.scrollTo(Math.max(0, api.offset() + delta))
+  }
+
   function runAction(action: ActionId, quit: () => void): boolean {
+    const inList = state.pane === "list"
     switch (action) {
       case "quit":
         quit()
         return true
       case "down":
-        if (state.pane === "thread") scrollThread(1)
-        else moveList(1)
+        if (inList) moveHighlight(1, false)
+        else scrollThread(1)
         return true
       case "up":
-        if (state.pane === "thread") scrollThread(-1)
-        else moveList(-1)
+        if (inList) moveHighlight(-1, false)
+        else scrollThread(-1)
         return true
       case "top":
-        if (state.pane === "thread") {
-          state.threadScroll = 0
-          void loadOlder()
-        } else {
-          state.listCursor = 0
+        if (inList) {
           const first = visibleChats()[0]
-          if (first) selectChat(first.id)
+          if (first) state.highlighted = first.id
+        } else {
+          transcriptApi?.scrollToStart()
+          void loadOlder()
         }
         return true
       case "bottom":
-        if (state.pane === "thread") state.threadScroll = -1
-        else {
+        if (inList) {
           const list = visibleChats()
-          state.listCursor = Math.max(0, list.length - 1)
-          const last = list[state.listCursor]
-          if (last) selectChat(last.id)
-        }
+          const last = list[list.length - 1]
+          if (last) state.highlighted = last.id
+        } else transcriptApi?.scrollToEnd()
         return true
+      case "next_pane":
+      case "prev_pane": {
+        const order = layoutFor(lastColumns, lastRows, state.pane).panes
+        const at = Math.max(0, order.indexOf(state.pane))
+        const step = action === "next_pane" ? 1 : order.length - 1
+        const next = order[(at + step) % order.length]
+        if (next) setPane(next)
+        return true
+      }
       case "next_chat":
-        moveList(1)
+        moveHighlight(1, true)
         return true
       case "prev_chat":
-        moveList(-1)
+        moveHighlight(-1, true)
         return true
       case "next_unread":
         nextUnread()
@@ -678,263 +724,338 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "delete_msg":
         state.notice = "delete is not supported by the hub yet"
         return true
+      case "open":
+        if (inList) openHighlighted()
+        return true
       case "auto_compose":
-        if (isSinglePane() && state.pane === "list") {
-          state.pane = "thread"
-        } else {
-          state.pane = "composer"
-          state.mode = "insert"
-        }
+        if (!state.selectedChat) openHighlighted()
+        if (state.selectedChat) setPane("composer")
         return true
       case "discard_draft":
-        void discardDraft()
+        if (currentDraft()) state.mode = "confirm"
+        else state.notice = "no agent draft in this chat"
         return true
       case "find":
+        setPane("list")
         state.mode = "filter"
-        state.pane = "list"
+        focusDirty = true
         return true
       case "toggle_help":
         state.mode = state.mode === "help" ? "normal" : "help"
         return true
       case "next_page":
-        if (state.pane === "thread") scrollThread(PAGE_STEP)
-        else moveList(PAGE_STEP)
+        if (inList) moveHighlight(PAGE_STEP, false)
+        else scrollThread(Math.max(1, state.transcript.rows - 1))
         return true
       case "prev_page":
-        if (state.pane === "thread") scrollThread(-PAGE_STEP)
-        else moveList(-PAGE_STEP)
+        if (inList) moveHighlight(-PAGE_STEP, false)
+        else scrollThread(-Math.max(1, state.transcript.rows - 1))
         return true
       case "cancel":
-        if (state.mode === "filter") {
-          state.mode = "normal"
-          state.filter = ""
-        } else if (state.mode === "help") {
-          state.mode = "normal"
-        } else if (state.mode === "insert") {
-          state.mode = "normal"
-          state.pane = "thread"
-        } else if (state.pane === "composer" || state.pane === "thread") {
-          state.pane = "list"
-        } else if (state.pane === "list") {
-          state.pane = "thread"
-        }
-        return true
+        return back()
       case "send_msg":
         void sendCurrent()
         return true
-      case "linebreak":
-        insertText("\n")
-        return true
       case "leave_insert":
-        state.mode = "normal"
-        state.pane = "thread"
+        setPane("thread")
         return true
       default:
         return false
     }
   }
 
-  function scrollThread(delta: number): void {
-    const list = state.messages[state.selectedChat] ?? []
-    const total = threadRows(list, state.now).length
-    if (state.threadScroll < 0) state.threadScroll = Math.max(0, total - 1)
-    const next = clamp(state.threadScroll + delta, 0, Math.max(0, total - 1))
-    state.threadScroll = next
-    if (next === 0 && delta < 0) void loadOlder()
-  }
-
-  function insertText(text: string): void {
-    const at = clamp(state.composerCursor, 0, state.composer.length)
-    state.composer = state.composer.slice(0, at) + text + state.composer.slice(at)
-    state.composerCursor = at + text.length
-    if (state.send.status === "failed") state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
-  }
-
-  function handleFilterKey(key: Key): boolean {
-    if (key.name === "escape") {
-      state.mode = "normal"
+  /** Esc: back out one level. Composer to transcript, transcript to list, then the filter. */
+  function back(): boolean {
+    if (state.mode === "filter") {
       state.filter = ""
-      clampListCursor()
+      setPane("list")
+      ensureHighlight()
       return true
     }
-    if (key.name === "enter") {
-      state.mode = "normal"
-      const list = visibleChats()
-      const chat = list[state.listCursor]
-      if (chat) selectChat(chat.id)
-      return true
+    if (state.pane === "composer") setPane("thread")
+    else if (state.pane === "thread") setPane("list")
+    else if (state.filter !== "") {
+      state.filter = ""
+      ensureHighlight()
     }
-    if (key.name === "backspace") {
-      state.filter = state.filter.slice(0, -1)
-      state.listCursor = 0
-      return true
-    }
-    if (key.name === "up" || key.name === "down") {
-      moveList(key.name === "up" ? -1 : 1)
-      return true
-    }
-    if (key.name === "char" && !key.ctrl && !key.alt && key.text) {
-      state.filter += key.text
-      state.listCursor = 0
-      return true
-    }
-    return false
-  }
-
-  function handleInsertKey(key: Key): boolean {
-    if (key.name === "escape") {
-      state.mode = "normal"
-      state.pane = "thread"
-      return true
-    }
-    if (key.name === "enter" && !key.alt && !key.shift && !key.ctrl) {
-      void sendCurrent()
-      return true
-    }
-    if (key.name === "newline" || (key.name === "enter" && (key.alt || key.shift || key.ctrl))) {
-      insertText("\n")
-      return true
-    }
-    if (key.name === "paste") {
-      insertText(key.text.replace(/\r\n|\r/g, "\n"))
-      return true
-    }
-    if (key.name === "backspace") {
-      const at = clamp(state.composerCursor, 0, state.composer.length)
-      if (at > 0) {
-        state.composer = state.composer.slice(0, at - 1) + state.composer.slice(at)
-        state.composerCursor = at - 1
-      }
-      return true
-    }
-    if (key.name === "delete") {
-      const at = clamp(state.composerCursor, 0, state.composer.length)
-      if (at < state.composer.length) state.composer = state.composer.slice(0, at) + state.composer.slice(at + 1)
-      return true
-    }
-    if (key.name === "left") {
-      state.composerCursor = Math.max(0, state.composerCursor - 1)
-      return true
-    }
-    if (key.name === "right") {
-      state.composerCursor = Math.min(state.composer.length, state.composerCursor + 1)
-      return true
-    }
-    if (key.name === "home") {
-      state.composerCursor = 0
-      return true
-    }
-    if (key.name === "end") {
-      state.composerCursor = state.composer.length
-      return true
-    }
-    if (key.name === "char" && !key.ctrl && !key.alt) {
-      if (key.text) insertText(key.text)
-      return true
-    }
-    return false
+    return true
   }
 
   function keys(key: Key, quit: () => void): boolean {
     if (key.name === "reply") {
       const answer = key.text
-      if (answer.startsWith("11;")) {
-        shadeOverride = answer
-        return true
-      }
-      if (answer.includes(";")) {
+      if (answer.startsWith("11;") || answer.includes(";")) {
         shadeOverride = answer
         return true
       }
       return false
     }
-    if (key.mouse) {
-      return handleMouse(key)
-    }
+    // The mouse belongs to the components: they focus, pick and scroll on their own.
+    if (key.mouse) return false
     if (key.event === "release") return false
-
-    if (state.mode === "help") {
-      if (key.name === "escape" || key.name === "enter" || key.name === "char") {
-        state.mode = "normal"
+    // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
+    if (state.mode === "help" || state.mode === "confirm") return true
+    if (state.mode === "filter") {
+      if (key.name === "escape") return back()
+      if (key.name === "up" || key.name === "down") {
+        moveHighlight(key.name === "up" ? -1 : 1, false)
         return true
       }
-      return true
+      return false
     }
-    if (state.mode === "filter") return handleFilterKey(key)
-    if (state.mode === "insert") {
+    if (state.pane === "composer") {
       const action = keymap.action(key, "insert")
       if (action) return runAction(action, quit)
-      return handleInsertKey(key)
-    }
-
-    const action = keymap.action(key, "normal")
-    if (action) return runAction(action, quit)
-    if (key.name === "enter" && state.pane === "list") {
-      const list = visibleChats()
-      const chat = list[state.listCursor]
-      if (chat) {
-        selectChat(chat.id)
-        if (isSinglePane()) state.pane = "thread"
-      }
-      return true
-    }
-    return false
-  }
-
-  function handleMouse(key: Key): boolean {
-    const mouse = key.mouse
-    if (!mouse) return false
-    const columns = appColumns()
-    const rowsCount = appRows()
-    const layout = layoutFor(columns, rowsCount, state.pane)
-    if (mouse.action === "scroll-up" || mouse.action === "scroll-down") {
-      const delta = mouse.action === "scroll-up" ? -3 : 3
-      if (layout.thread && inside(layout.thread, mouse.x, mouse.y)) {
-        scrollThread(delta)
-        return true
-      }
-      if (layout.list && inside(layout.list, mouse.x, mouse.y)) {
-        state.listScroll = clamp(state.listScroll + delta, 0, Math.max(0, visibleChats().length - 1))
-        return true
-      }
       return false
     }
-    if (mouse.action === "press" && mouse.button === "left") {
-      if (layout.list && inside(layout.list, mouse.x, mouse.y)) {
-        const row = mouse.y - layout.list.y - 1
-        const chat = visibleChats()[state.listScroll + row]
-        if (chat) {
-          state.listCursor = state.listScroll + row
-          selectChat(chat.id)
-          if (layout.panes.length === 1) state.pane = "thread"
-        }
-        return true
-      }
-      if (layout.thread && inside(layout.thread, mouse.x, mouse.y)) {
-        state.pane = "thread"
-        return true
-      }
-      if (layout.composer && inside(layout.composer, mouse.x, mouse.y)) {
-        state.pane = "composer"
-        state.mode = "insert"
-        return true
-      }
-    }
+    const action = keymap.action(key, "normal")
+    if (action) return runAction(action, quit)
     return false
   }
 
-  let lastColumns = 80
-  let lastRows = 24
-  function appColumns(): number {
-    return lastColumns
-  }
-  function appRows(): number {
-    return lastRows
+  /** The composer's status: sending, queued by SendGuard, failed, or a stale draft. */
+  function composerStatus(draft: DraftView | null): { text: string; style: "muted" | "info" | "warning" | "destructive" } {
+    if (draft && draft.stale) return { text: "new message since this draft", style: "warning" }
+    if (state.send.status === "pending") return { text: "sending…", style: "info" }
+    if (state.send.status === "queued") {
+      return { text: `queued, sends in ${Math.max(0, state.send.queuedAt - state.now)}s`, style: "info" }
+    }
+    if (state.send.status === "failed") return { text: `failed: ${state.send.error}`, style: "destructive" }
+    if (state.error !== "") return { text: state.error, style: "destructive" }
+    return { text: "", style: "muted" }
   }
 
-  /** Whether the terminal is too narrow for more than one pane. */
-  function isSinglePane(): boolean {
-    return layoutFor(lastColumns, lastRows, state.pane).panes.length === 1
+  function drawListPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
+    const [titleRect, body] = split(rect, "rows", [1, -1])
+    if (!titleRect || !body) return
+    const chats = visibleChats()
+    ensureHighlight()
+    if (state.mode === "filter" || state.filter !== "") {
+      text(frame, titleRect.x, titleRect.y, "/", frame.theme.heading, titleRect)
+      Input.Root(
+        frame,
+        {
+          id: "filter",
+          label: "Filter chats",
+          value: state.filter,
+          placeholder: "filter chats",
+          tabIndex: -1,
+          onValueChange: (value) => {
+            state.filter = value
+            ensureHighlight()
+            const first = visibleChats()[0]
+            if (first) state.highlighted = first.id
+          },
+          onSubmit: () => {
+            openHighlighted()
+          },
+          onFocus: (details) => {
+            if (details.reason === "auto") return
+            state.pane = "list"
+            state.mode = "filter"
+            focusDirty = false
+          },
+        },
+        (root) => Input.Field(root, { x: titleRect.x + 2, y: titleRect.y, columns: Math.max(1, titleRect.columns - 2), rows: 1 }),
+      )
+    } else {
+      drawTitle(frame, titleRect, "chats", chats.length > 0 ? String(chats.length) : "", state.pane === "list")
+    }
+    if (chats.length === 0) {
+      text(frame, body.x + 1, body.y, state.filter === "" ? "no chats" : "no match", frame.theme.muted, body)
+      return
+    }
+    const labelWidth = Math.max(8, body.columns - 5)
+    const items = chats.map((chat) => ({ value: chat.id, label: chatLabel(chat, labelWidth) }))
+    Listbox.Root(
+      frame,
+      {
+        id: "chats",
+        label: "Chats",
+        items,
+        value: state.selectedChat,
+        highlighted: state.highlighted,
+        activation: "manual",
+        loop: false,
+        typeahead: false,
+        spaceSelects: false,
+        onHighlight: (value) => {
+          state.highlighted = value
+        },
+        onValueChange: (value) => {
+          selectChat(value)
+          setPane("thread")
+        },
+        onFocus: focused("list"),
+      },
+      (root) => Listbox.Content(root, body),
+    )
+  }
+
+  function drawMainPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
+    const [titleRect, rest] = split(rect, "rows", [1, -1])
+    if (!titleRect || !rest) return
+    const chat = state.chats.find((item) => item.id === state.selectedChat)
+    const title = chat ? chat.name : state.selectedChat ? state.selectedChat : "no chat open"
+    const older = state.loadingOlder
+      ? "loading older…"
+      : state.hasMore[state.selectedChat] !== false && state.transcript.offset === 0 && (state.messages[state.selectedChat]?.length ?? 0) > 0
+        ? "↑ older"
+        : ""
+    drawTitle(frame, titleRect, title, older, state.pane === "thread")
+    const draft = currentDraft()
+    const status = composerStatus(draft)
+    Textarea.Root(
+      frame,
+      {
+        id: "composer",
+        label: "Message",
+        value: state.composer,
+        placeholder: state.canSend || !state.hubConnected ? "Write a message" : "Write a message (read-only profile)",
+        onValueChange: (value) => {
+          state.composer = value
+          if (state.send.status === "failed") state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
+        },
+        onSubmit: () => {
+          void sendCurrent()
+        },
+        onFocus: focused("composer"),
+      },
+      (root) => {
+        const inner = Math.max(1, rest.columns - 2)
+        const maxRows = Math.max(1, Math.min(COMPOSER_MAX_ROWS, rest.rows - 4))
+        const wanted = clamp(root.api.rows(inner), 1, maxRows)
+        const [transcriptRect, ruleRect, inputRect] = split(rest, "rows", [-1, 1, wanted])
+        if (!transcriptRect || !ruleRect || !inputRect) return
+        const theme = frame.theme
+        const label = draft ? (draft.stale ? `draft from ${draft.agent} (stale)` : `draft from ${draft.agent}`) : "compose"
+        const labelStyle = draft ? (draft.stale ? theme.warning : theme.info) : state.pane === "composer" ? theme.selection : theme.muted
+        drawRule(frame, ruleRect, label, labelStyle, status.text, theme[status.style])
+        drawTranscript(frame, transcriptRect)
+        text(frame, inputRect.x, inputRect.y, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
+        Textarea.Field(root, { x: inputRect.x + 2, y: inputRect.y, columns: inner, rows: wanted })
+      },
+    )
+  }
+
+  function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
+    const list = state.messages[state.selectedChat] ?? []
+    const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now)
+    ScrollArea.Root(
+      frame,
+      {
+        id: "transcript",
+        label: "Transcript",
+        total: lines.length,
+        stickToEnd: true,
+        anchor: "end",
+        onOffsetChange: (offset) => {
+          if (offset === 0) void loadOlder()
+        },
+        onFocus: focused("thread"),
+      },
+      (area) => {
+        transcriptApi = area.api
+        if (scrollToEnd) {
+          area.api.scrollToEnd()
+          scrollToEnd = false
+        }
+        ScrollArea.Viewport(area, rect, (viewport) => {
+          const offset = viewport.api.offset()
+          state.transcript = { offset, total: lines.length, rows: viewport.rect.rows, atEnd: viewport.api.isAtEnd() }
+          if (lines.length === 0) {
+            const message = state.loadingOlder ? "loading older messages…" : state.selectedChat ? "no messages" : "no chat open"
+            text(frame, viewport.rect.x + 1, viewport.rect.y, message, frame.theme.muted, viewport.rect)
+            return
+          }
+          drawTranscriptRows(frame, viewport.rect, lines, offset)
+        })
+      },
+    )
+  }
+
+  function drawDialogs(frame: Frame): void {
+    const helpOpen = state.mode === "help"
+    Dialog.Root(
+      frame,
+      {
+        id: "help",
+        label: "Keys",
+        open: helpOpen,
+        title: " wa keys ",
+        onOpenChange: (open) => {
+          if (!open && state.mode === "help") state.mode = "normal"
+        },
+        keys: (key) => {
+          if (key.event === "release") return false
+          if (key.name === "enter" || (key.name === "char" && (key.text === "?" || key.text === "q"))) {
+            state.mode = "normal"
+            return true
+          }
+          return false
+        },
+      },
+      (root) => {
+        if (!helpOpen) return
+        const lines = helpLines(keymap)
+        const width = Math.min(frame.rect.columns - 2, 56)
+        const height = Math.min(frame.rect.rows - 2, lines.length + 2)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          for (let row = 0; row < inner.rows; row++) {
+            const line = lines[row]
+            if (line === undefined) break
+            text(frame, inner.x, inner.y + row, truncate(line, inner.columns), frame.theme.selected, inner)
+          }
+        })
+      },
+    )
+    const confirmOpen = state.mode === "confirm"
+    const draft = currentDraft()
+    Dialog.Root(
+      frame,
+      {
+        id: "confirm",
+        label: "Confirm",
+        open: confirmOpen,
+        title: " discard draft ",
+        onOpenChange: (open) => {
+          if (!open && state.mode === "confirm") state.mode = "normal"
+        },
+        keys: (key) => {
+          if (key.event === "release") return false
+          if (key.name === "char" && key.text === "y") {
+            state.mode = "normal"
+            void discardDraft()
+            return true
+          }
+          if (key.name === "char" && key.text === "n") {
+            state.mode = "normal"
+            return true
+          }
+          return false
+        },
+      },
+      (root) => {
+        if (!confirmOpen) return
+        Dialog.Content(root, center(frame.rect, Math.min(frame.rect.columns - 2, 50), 6), (content) => {
+          const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          text(frame, inner.x, inner.y, truncate(draft ? `Discard the draft from ${draft.agent}?` : "Nothing to discard", inner.columns), theme.heading, inner)
+          text(frame, inner.x, inner.y + 1, truncate(draft ? draft.text : "", inner.columns), theme.muted, inner)
+          text(frame, inner.x, inner.y + 3, "y discard · n or esc keep", theme.selected, inner)
+        })
+      },
+    )
+  }
+
+  /** Moves tui's focus to the pane the state names, once, after the frame's parts are drawn. */
+  function applyFocus(frame: Frame): void {
+    if (!focusDirty) return
+    if (state.mode === "help" || state.mode === "confirm") return
+    const id = state.mode === "filter" ? "filter" : state.pane === "list" ? "chats" : state.pane === "thread" ? "transcript" : "composer"
+    // Stays dirty until the part is drawn: the list does not exist before the first chats arrive.
+    if (frame.focus(id)) focusDirty = false
   }
 
   function view(frame: Frame): void {
@@ -947,11 +1068,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     frame.theme = buildTheme(shade, noColor)
     const layout = layoutFor(frame.rect.columns, frame.rect.rows, state.pane)
     drawStatusBar(frame, layout.status, state)
-    if (layout.list) drawListPane(frame, layout.list, state, visibleChats(), state.pane === "list")
-    if (layout.thread) drawThreadPane(frame, layout.thread, state, state.pane === "thread")
-    if (layout.composer) drawComposer(frame, layout.composer, state, currentDraft(), state.pane === "composer")
-    drawWhichKey(frame, layout.hints, state, keymap)
-    if (state.mode === "help") drawHelpOverlay(frame, keymap)
+    if (layout.list) drawListPane(frame, layout.list)
+    if (layout.separator) drawSeparator(frame, layout.separator)
+    if (layout.main) drawMainPane(frame, layout.main)
+    drawFooter(frame, layout.hints, state, keymap)
+    drawDialogs(frame)
+    applyFocus(frame)
   }
 
   return {

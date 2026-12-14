@@ -1,23 +1,12 @@
 // The TUI's drawing. Every color here comes from the theme's roles, which are
 // ANSI palette indexes and the terminal's default fg/bg: no RGB anywhere.
 
-import { type Frame, type Rect, paint, text, truncate, widthOf } from "tui"
-import { ACTIONS, type Keymap } from "./keymap.ts"
-import { type ChatView, type DraftView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
+import { type Frame, type Rect, type StyleInput, text, truncate, widthOf, wrap } from "tui"
+import { type ActionId, type Keymap } from "./keymap.ts"
+import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
 import type { TuiState } from "./main.ts"
 
-export interface Box {
-  x: number
-  y: number
-  columns: number
-  rows: number
-}
-
-export function inside(box: Box, x: number, y: number): boolean {
-  return x >= box.x && x < box.x + box.columns && y >= box.y && y < box.y + box.rows
-}
-
-function boxOf(rect: Rect): Box {
+function boxOf(rect: Rect): { x: number; y: number; columns: number; rows: number } {
   return { x: rect.x, y: rect.y, columns: rect.columns, rows: rect.rows }
 }
 
@@ -59,261 +48,221 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   }
 }
 
-/** The chat list: pinned first, badges, mentions, drafts, previews. */
-export function drawListPane(
-  frame: Frame,
-  rect: Rect,
-  state: TuiState,
-  chats: ChatView[],
-  focused: boolean,
-): void {
-  const theme = frame.theme
-  const box = boxOf(rect)
-  const header = state.filter === "" ? "chats" : `filter: ${state.filter}`
-  text(frame, box.x, box.y, truncate(header, box.columns), theme.heading, rect)
-  if (chats.length === 0) {
-    text(frame, box.x, box.y + 1, state.filter === "" ? "no chats" : "no match", theme.muted, rect)
-    return
-  }
-  const rows = Math.max(0, box.rows - 1)
-  const maxScroll = Math.max(0, chats.length - rows)
-  const scroll = Math.min(state.listScroll, maxScroll)
-  const end = Math.min(chats.length, scroll + rows)
-  for (let row = scroll; row < end; row++) {
-    const chat = chats[row]
-    if (!chat) continue
-    const y = box.y + 1 + (row - scroll)
-    const line = { x: box.x, y, columns: box.columns, rows: 1 }
-    if (row === state.listCursor && focused) {
-      paint(frame, line, frame.styles.style(theme.selection))
-    }
-    let x = box.x
-    if (chat.pinned) x = text(frame, x, y, "*", theme.primary, line)
-    if (chat.mentioned) x = text(frame, x, y, "@", theme.warning, line)
-    if (chat.hasDraft) x = text(frame, x, y, "~", theme.info, line)
-    if (chat.pinned || chat.mentioned || chat.hasDraft) x = text(frame, x, y, " ", theme.muted, line)
-    if (chat.unread > 0) {
-      const badge = `[${chat.unread > 99 ? "99+" : chat.unread}]`
-      x = text(frame, x, y, badge, theme.warning, line)
-      x = text(frame, x, y, " ", theme.muted, line)
-    }
-    const right = chat.unread > 0 ? "" : fmtTime(chat.lastTime)
-    const rightWidth = right === "" ? 0 : widthOf(right) + 1
-    const nameBudget = Math.max(0, box.x + box.columns - x - rightWidth)
-    const name = truncate(chat.name, Math.max(1, Math.floor(nameBudget * 0.55)))
-    const nameWidth = widthOf(name)
-    const nameStyle = chat.unread > 0 ? { bold: true } : theme.selected
-    x = text(frame, x, y, name, nameStyle, line)
-    if (right !== "") {
-      text(frame, box.x + box.columns - widthOf(right), y, right, theme.muted, line)
-    }
-    const previewBudget = Math.max(0, box.x + box.columns - x - 1)
-    const preview = chat.preview === "" ? "" : truncate(chat.preview, previewBudget)
-    if (preview !== "") {
-      text(frame, x, y, ` ${preview}`, theme.muted, line)
-    }
-  }
+/**
+ * The one-line label of a chat in the list: markers, name, a preview when there is room, and
+ * the unread badge or last time at the right edge. Listbox draws labels as plain text, so every
+ * cue has to be a character here.
+ */
+export function chatLabel(chat: ChatView, columns: number): string {
+  const markers = `${chat.pinned ? "*" : ""}${chat.mentioned ? "@" : ""}${chat.hasDraft ? "~" : ""}`
+  const tail = chat.unread > 0 ? `[${chat.unread > 99 ? "99+" : chat.unread}]` : fmtTime(chat.lastTime)
+  const left = `${markers}${markers === "" ? "" : " "}${chat.name}`
+  const budget = Math.max(1, columns - widthOf(tail) - 1)
+  let line = left
+  if (chat.preview !== "" && widthOf(left) + 4 < budget) line = `${left}  ${chat.preview.replace(/\s+/g, " ")}`
+  line = truncate(line, budget)
+  const pad = Math.max(1, columns - widthOf(line) - widthOf(tail))
+  return `${line}${" ".repeat(pad)}${tail}`
 }
 
-/** One row of the thread: a day separator, a quote, or a message. */
-export interface ThreadRow {
-  kind: "day" | "quote" | "message"
+/** One drawn row of the transcript. */
+export interface TranscriptRow {
+  kind: "day" | "head" | "quote" | "body" | "gap"
   text: string
-  msg?: MessageView
+  /** The time shown after a sender's name on a head row. */
+  time: string
+  own: boolean
 }
 
-/** Builds the thread's rows, grouping consecutive messages from one sender. */
-export function threadRows(list: MessageView[], now: number): ThreadRow[] {
-  const out: ThreadRow[] = []
+/**
+ * The transcript as rows `columns` wide. A message is a head row (sender, time) once per run of
+ * messages from one sender, then its text wrapped across as many rows as it needs, so nothing is
+ * cut off. Day separators and reply quotes get their own rows.
+ */
+export function transcriptRows(list: MessageView[], columns: number, now: number): TranscriptRow[] {
+  const out: TranscriptRow[] = []
+  const indent = 2
+  const width = Math.max(4, columns - indent)
   let previousDay = ""
   let previousSender = ""
   let previousFromMe = false
   for (const msg of list) {
     const day = dayKey(msg.time)
-    if (day !== previousDay) {
-      out.push({ kind: "day", text: fmtDay(msg.time, now) })
+    const newDay = day !== previousDay
+    if (newDay) {
+      out.push({ kind: "day", text: fmtDay(msg.time, now), time: "", own: false })
       previousDay = day
       previousSender = ""
       previousFromMe = false
     }
-    if (msg.replyTo) {
-      out.push({ kind: "quote", text: `│ ${findQuoted(list, msg)}`, msg })
+    const sameGroup = !newDay && msg.sender === previousSender && msg.fromMe === previousFromMe && !msg.replyTo
+    if (!sameGroup) {
+      if (out.length > 0 && out[out.length - 1]?.kind !== "day") out.push({ kind: "gap", text: "", time: "", own: false })
+      out.push({
+        kind: "head",
+        text: msg.fromMe ? "you" : msg.senderName || msg.sender,
+        time: fmtTime(msg.time),
+        own: msg.fromMe,
+      })
     }
-    const sameGroup = msg.sender === previousSender && msg.fromMe === previousFromMe
-    const label = msg.fromMe ? "you" : msg.senderName || msg.sender
-    const prefix = sameGroup ? "  " : `${label}: `
-    out.push({ kind: "message", text: `${prefix}${msg.text}`, msg })
+    if (msg.replyTo) {
+      const quoted = truncate(`│ ${findQuoted(list, msg)}`, width)
+      out.push({ kind: "quote", text: quoted, time: "", own: msg.fromMe })
+    }
+    const body = msg.text === "" && msg.hasMedia ? "[media]" : msg.text
+    const lines = wrap(body, width)
+    if (lines.length === 0) lines.push("")
+    for (const line of lines) out.push({ kind: "body", text: line, time: "", own: msg.fromMe })
     previousSender = msg.sender
     previousFromMe = msg.fromMe
   }
   return out
 }
 
-/** The message thread: day separators, sender names, times, reply quotes. */
-export function drawThreadPane(frame: Frame, rect: Rect, state: TuiState, focused: boolean): void {
-  const theme = frame.theme
-  const box = boxOf(rect)
-  const list = state.messages[state.selectedChat] ?? []
-  const chat = state.chats.find((item) => item.id === state.selectedChat)
-  const title = chat ? chat.name : state.selectedChat ? state.selectedChat : "no chat open"
-  text(frame, box.x, box.y, truncate(title, box.columns), theme.heading, rect)
-  const rows = Math.max(0, box.rows - 1)
-  if (list.length === 0) {
-    if (state.loadingOlder) text(frame, box.x, box.y + 1, "loading older messages…", theme.muted, rect)
-    else text(frame, box.x, box.y + 1, "no messages", theme.muted, rect)
-    return
-  }
-  const lines = threadRows(list, state.now)
-  const total = lines.length
-  const offset = state.threadScroll < 0 ? Math.max(0, total - rows) : Math.min(state.threadScroll, Math.max(0, total - rows))
-  const end = Math.min(total, offset + rows)
-  for (let index = offset; index < end; index++) {
-    const row = lines[index]
-    if (!row) continue
-    const y = box.y + 1 + (index - offset)
-    const line = { x: box.x, y, columns: box.columns, rows: 1 }
-    if (row.kind === "day") {
-      text(frame, box.x, y, truncate(row.text, box.columns), theme.heading, line)
-      continue
-    }
-    if (row.kind === "quote") {
-      text(frame, box.x, y, truncate(row.text, box.columns), theme.muted, line)
-      continue
-    }
-    const msg = row.msg
-    if (!msg) continue
-    const time = fmtTime(msg.time)
-    const body = truncate(row.text, Math.max(1, box.columns - widthOf(time) - 1))
-    const isOwn = msg.fromMe
-    text(frame, box.x, y, body, isOwn ? theme.primary : theme.selected, line)
-    const timeX = box.x + box.columns - widthOf(time)
-    if (timeX > box.x + widthOf(body)) text(frame, timeX, y, time, theme.muted, line)
-  }
-  if (offset === 0 && state.hasMore[state.selectedChat] !== false) {
-    text(frame, box.x, box.y, " ↑ older", theme.muted, rect)
-  }
-}
-
 /** The text of the message a message replies to, when it is in view. */
 function findQuoted(list: MessageView[], msg: MessageView): string {
   if (!msg.replyTo) return ""
   for (const other of list) {
-    if (other.id === msg.replyTo) return `${other.senderName || other.sender}: ${other.text}`
+    if (other.id === msg.replyTo) return `${other.senderName || other.sender}: ${other.text.replace(/\s+/g, " ")}`
   }
   return `reply to ${msg.replyTo}`
 }
 
-/** The composer: the text, its state, and a pending agent draft's label. */
-export function drawComposer(
+/** Draws the rows of a transcript that fall in `rect`, from row `offset`. */
+export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow[], offset: number): void {
+  const theme = frame.theme
+  const box = boxOf(rect)
+  for (let i = 0; i < box.rows; i++) {
+    const row = rows[offset + i]
+    if (!row) break
+    const y = box.y + i
+    const line = { x: box.x, y, columns: box.columns, rows: 1 }
+    switch (row.kind) {
+      case "gap":
+        break
+      case "day": {
+        const label = ` ${row.text} `
+        const ruleWidth = Math.max(0, Math.floor((box.columns - widthOf(label)) / 2))
+        const left = "─".repeat(ruleWidth)
+        const right = "─".repeat(Math.max(0, box.columns - ruleWidth - widthOf(label)))
+        const x = text(frame, box.x, y, left, theme.muted, line)
+        const x2 = text(frame, x, y, label, theme.heading, line)
+        text(frame, x2, y, right, theme.muted, line)
+        break
+      }
+      case "head": {
+        const x = text(frame, box.x, y, row.text, row.own ? theme.primary : theme.info, line)
+        text(frame, x, y, `  ${row.time}`, theme.muted, line)
+        break
+      }
+      case "quote":
+        text(frame, box.x + 2, y, row.text, theme.muted, line)
+        break
+      case "body":
+        text(frame, box.x + 2, y, row.text, theme.selected, line)
+        break
+    }
+  }
+}
+
+/** A horizontal rule with a label at the left and a status at the right. */
+export function drawRule(
   frame: Frame,
   rect: Rect,
-  state: TuiState,
-  draft: DraftView | null,
-  focused: boolean,
+  label: string,
+  labelStyle: StyleInput,
+  status: string,
+  statusStyle: StyleInput,
 ): void {
   const theme = frame.theme
   const box = boxOf(rect)
-  let header = focused ? "compose" : "composer"
-  let headerStyle = theme.heading
-  if (draft) {
-    header = draft.stale ? `draft from ${draft.agent} (stale)` : `draft from ${draft.agent}`
-    headerStyle = draft.stale ? theme.warning : theme.info
-  }
-  text(frame, box.x, box.y, truncate(header, box.columns), headerStyle, rect)
-
-  let statusLine = ""
-  let statusStyle = theme.muted
-  if (draft && draft.stale) {
-    statusLine = "new message since this draft"
-    statusStyle = theme.warning
-  } else if (state.send.status === "pending") {
-    statusLine = "sending…"
-    statusStyle = theme.info
-  } else if (state.send.status === "queued") {
-    statusLine = `queued, sends in ${Math.max(0, state.send.queuedAt - state.now)}s`
-    statusStyle = theme.info
-  } else if (state.send.status === "failed") {
-    statusLine = `failed: ${state.send.error}`
-    statusStyle = theme.destructive
-  } else if (state.error !== "") {
-    statusLine = state.error
-    statusStyle = theme.destructive
-  }
-  if (statusLine.length > box.columns && box.columns > 12) {
-    statusLine = statusLine.slice(0, box.columns - 1) + "…"
-  }
-
-  const bodyRows = Math.max(1, box.rows - 1 - (statusLine === "" ? 0 : 1))
-  const lines = state.composer.split("\n")
-  const start = Math.max(0, lines.length - bodyRows)
-  for (let row = 0; row < bodyRows; row++) {
-    const index = start + row
-    if (index >= lines.length) break
-    const y = box.y + 1 + row
-    const line = { x: box.x, y, columns: box.columns, rows: 1 }
-    const value = lines[index] ?? ""
-    const style = state.send.status === "failed" ? theme.destructive : theme.selected
-    text(frame, box.x, y, truncate(value, box.columns), style, line)
-    if (focused && index === lines.length - 1) {
-      const cursorX = box.x + Math.min(box.columns - 1, widthOf(value))
-      frame.cursor = { x: cursorX, y }
-    }
-  }
-  if (statusLine !== "") {
-    text(frame, box.x, box.y + box.rows - 1, truncate(statusLine, box.columns), statusStyle, {
-      x: box.x,
-      y: box.y + box.rows - 1,
-      columns: box.columns,
-      rows: 1,
-    })
+  text(frame, box.x, box.y, "─".repeat(box.columns), theme.muted, rect)
+  const left = ` ${truncate(label, Math.max(1, box.columns - 6))} `
+  text(frame, box.x + 1, box.y, left, labelStyle, rect)
+  if (status !== "") {
+    const right = ` ${truncate(status, Math.max(1, box.columns - widthOf(left) - 4))} `
+    const x = box.x + box.columns - widthOf(right) - 1
+    if (x > box.x + widthOf(left) + 1) text(frame, x, box.y, right, statusStyle, rect)
   }
 }
 
-/** The which-key hint bar on the bottom line. */
-export function drawWhichKey(frame: Frame, rect: Rect, state: TuiState, keymap: Keymap): void {
+/** A pane's title row; the focused pane's is drawn in the selection style. */
+export function drawTitle(frame: Frame, rect: Rect, title: string, right: string, focused: boolean): void {
   const theme = frame.theme
   const box = boxOf(rect)
-  const hints: string[] = []
-  if (state.mode === "insert") {
-    hints.push("enter send", "alt+enter newline", "esc normal")
-  } else if (state.mode === "filter") {
-    hints.push("type to filter", "enter open", "esc clear")
-  } else if (state.mode === "help") {
-    hints.push("esc close")
-  } else {
-    hints.push("j/k move", "i compose", "e read", "J unread", "/ filter", "? help", "q quit")
+  const style = focused ? theme.selection : theme.heading
+  text(frame, box.x, box.y, " ".repeat(box.columns), style, rect)
+  text(frame, box.x, box.y, ` ${truncate(title, Math.max(1, box.columns - 2))}`, style, rect)
+  if (right !== "") {
+    const rightWidth = widthOf(right)
+    if (box.columns > widthOf(title) + rightWidth + 4) {
+      text(frame, box.x + box.columns - rightWidth - 1, box.y, right, style, rect)
+    }
   }
-  if (state.notice !== "") hints.push(state.notice)
-  text(frame, box.x, box.y, truncate(hints.join(" · "), box.columns), theme.muted, rect)
 }
 
-/** The help overlay: every binding and what it does. */
-export function drawHelpOverlay(frame: Frame, keymap: Keymap): void {
+/** The vertical separator between the list and the main pane. */
+export function drawSeparator(frame: Frame, rect: Rect): void {
+  for (let y = rect.y; y < rect.y + rect.rows; y++) {
+    text(frame, rect.x, y, "│", frame.theme.muted, rect)
+  }
+}
+
+export type Hint = [action: ActionId | "", label: string]
+
+/** Footer hints for a focus context; a key shown is the first one bound, so remaps show. */
+export function hintsFor(keymap: Keymap, hints: readonly (readonly [string, string])[]): string {
+  const parts: string[] = []
+  for (const [key, label] of hints) {
+    const bound = keymap.bindings[key as ActionId]
+    const shown = bound && bound[0] ? bound[0] : key
+    parts.push(`${shown} ${label}`)
+  }
+  return parts.join(" · ")
+}
+
+/** The which-key footer: what the keys do in the focused pane. */
+export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Keymap): void {
   const theme = frame.theme
-  const entries = keymap.help()
-  const rect = frame.rect
-  const width = Math.min(rect.columns - 4, 64)
-  const height = Math.min(rect.rows - 2, entries.length + 4)
-  const box: Rect = {
-    x: Math.max(0, Math.floor((rect.columns - width) / 2)),
-    y: Math.max(0, Math.floor((rect.rows - height) / 2)),
-    columns: Math.max(10, width),
-    rows: Math.max(3, height),
+  const box = boxOf(rect)
+  let line: string
+  if (state.mode === "help") line = "esc close"
+  else if (state.mode === "confirm") line = "y confirm · n/esc cancel"
+  else if (state.mode === "filter") line = "type to filter · enter pick · esc clear"
+  else if (state.pane === "composer") {
+    line = `enter send · shift+enter newline · ${hintsFor(keymap, [["tab", "pane"], ["toggle_help", "help"]])} · esc back`
+  } else if (state.pane === "thread") {
+    line = hintsFor(keymap, [
+      ["down", "scroll"],
+      ["top", "top"],
+      ["bottom", "end"],
+      ["auto_compose", "compose"],
+      ["discard_draft", "discard draft"],
+      ["tab", "pane"],
+      ["cancel", "back"],
+      ["toggle_help", "help"],
+    ])
+  } else {
+    line = hintsFor(keymap, [
+      ["open", "open"],
+      ["down", "move"],
+      ["find", "filter"],
+      ["auto_compose", "compose"],
+      ["mark_read", "read"],
+      ["next_unread", "unread"],
+      ["tab", "pane"],
+      ["toggle_help", "help"],
+      ["quit", "quit"],
+    ])
   }
-  paint(frame, box, frame.styles.style(theme.selection))
-  text(frame, box.x + 1, box.y, truncate("wa tui — keys", box.columns - 2), theme.heading, box)
-  let y = box.y + 1
-  for (const entry of entries) {
-    if (y >= box.y + box.rows - 1) break
-    const keys = entry.keys.join(", ")
-    const label = `${entry.description} (${entry.scope})`
-    const line = `${keys.padEnd(16)} ${label}`
-    text(frame, box.x + 1, y, truncate(line, box.columns - 2), theme.selected, box)
-    y++
-  }
-  if (y < box.y + box.rows - 1) {
-    text(frame, box.x + 1, y, truncate("esc to close", box.columns - 2), theme.muted, box)
-  }
+  if (state.notice !== "") line = `${state.notice} · ${line}`
+  text(frame, box.x, box.y, truncate(line, box.columns), theme.muted, rect)
 }
 
-export { ACTIONS }
+/** The lines of the help dialog: every binding and what it does. */
+export function helpLines(keymap: Keymap): string[] {
+  return keymap.help().map((entry) => {
+    const keys = entry.keys.join(", ")
+    return `${keys.padEnd(18)} ${entry.description}`
+  })
+}
