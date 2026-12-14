@@ -212,13 +212,32 @@ export type Hint = [action: ActionId | "", label: string]
 
 /** Footer hints for a focus context; a key shown is the first one bound, so remaps show. */
 export function hintsFor(keymap: Keymap, hints: readonly (readonly [string, string])[]): string {
+  return hintParts(keymap, hints).join(" · ")
+}
+
+export function hintParts(keymap: Keymap, hints: readonly (readonly [string, string])[]): string[] {
   const parts: string[] = []
   for (const [key, label] of hints) {
     const bound = keymap.bindings[key as ActionId]
     const shown = bound && bound[0] ? bound[0] : key
     parts.push(`${shown} ${label}`)
   }
-  return parts.join(" · ")
+  return parts
+}
+
+/**
+ * Fits hints to a width: when the line is too long, drops hints from the end but keeps the last
+ * one (help), so the way to the full key list is always on screen.
+ */
+export function fitHints(parts: readonly string[], columns: number, separator = " · "): string {
+  const list = [...parts]
+  const help = list.length > 1 ? list.pop() : undefined
+  while (list.length > 0) {
+    const line = [...list, ...(help ? [help] : [])].join(separator)
+    if (widthOf(line) <= columns) return line
+    list.pop()
+  }
+  return help ?? ""
 }
 
 /** The which-key footer: what the keys do in the focused pane. */
@@ -232,7 +251,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.pane === "composer") {
     line = `enter send · shift+enter newline · ${hintsFor(keymap, [["tab", "pane"], ["toggle_help", "help"]])} · esc back`
   } else if (state.pane === "thread") {
-    line = hintsFor(keymap, [
+    line = fitHints(hintParts(keymap, [
       ["down", "scroll"],
       ["top", "top"],
       ["bottom", "end"],
@@ -241,9 +260,9 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       ["tab", "pane"],
       ["cancel", "back"],
       ["toggle_help", "help"],
-    ])
+    ]), box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3))
   } else {
-    line = hintsFor(keymap, [
+    line = fitHints(hintParts(keymap, [
       ["open", "open"],
       ["down", "move"],
       ["find", "filter"],
@@ -251,9 +270,9 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       ["mark_read", "read"],
       ["next_unread", "unread"],
       ["tab", "pane"],
-      ["toggle_help", "help"],
       ["quit", "quit"],
-    ])
+      ["toggle_help", "help"],
+    ]), box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3))
   }
   if (state.notice !== "") line = `${state.notice} · ${line}`
   text(frame, box.x, box.y, truncate(line, box.columns), theme.muted, rect)

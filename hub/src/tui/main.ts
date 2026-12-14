@@ -2,7 +2,10 @@
 //
 // Layout:
 //   >= 64 cols: chat list | transcript over composer (one rule between transcript and composer)
+//   >= 100 cols: the same with wider margins and gaps; a page wider than 176 is centered
 //   <  64 cols: one pane at a time: the chat list, or the transcript with its composer
+//   < 16 rows: compact (composer capped at 2 rows); < 10 rows: no status row; >= 30 rows: spacer rows
+// See layoutFor for the breakpoints.
 //
 // Components: Listbox (chats), Input (filter), ScrollArea (transcript), Textarea (composer),
 // Dialog (help, confirmations). Tab and Shift+Tab move the focus between the drawn panes (tui
@@ -11,7 +14,7 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
-import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, center, runApp, split, text, truncate, widthOf } from "tui"
+import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig } from "./keymap.ts"
 import {
@@ -111,66 +114,78 @@ export interface TuiController {
   selectChat: (chatId: string) => void
 }
 
+type Box = { x: number; y: number; columns: number; rows: number }
+
+/** Width tiers: one pane (narrow), two panes (normal), two panes with page margins (wide). */
+export type WidthTier = "narrow" | "normal" | "wide"
+/** Height tiers: tiny drops the status row, short is compact, tall adds breathing room. */
+export type HeightTier = "tiny" | "short" | "regular" | "tall"
+
 export interface Layout {
   columns: number
   rows: number
+  width: WidthTier
+  height: HeightTier
   /** The panes drawn now, in Tab order. */
   panes: Pane[]
-  list: { x: number; y: number; columns: number; rows: number } | null
-  separator: { x: number; y: number; columns: number; rows: number } | null
+  list: Box | null
+  separator: Box | null
   /** The transcript and composer, drawn together. */
-  main: { x: number; y: number; columns: number; rows: number } | null
-  status: { x: number; y: number; columns: number; rows: number }
-  hints: { x: number; y: number; columns: number; rows: number }
+  main: Box | null
+  /** Zero rows in the tiny tier, where the pane titles carry the chat name. */
+  status: Box
+  hints: Box
+  /** Most rows the composer may grow to; compact in short terminals. */
+  composerMax: number
 }
 
-export const LIST_MIN = 22
-export const LIST_MAX = 34
+/** Breakpoints, in terminal cells. */
 export const WIDE_MIN = 64
+export const WIDE_PAGE_MIN = 100
+export const PAGE_MAX = 176
+export const TINY_ROWS = 10
+export const SHORT_ROWS = 16
+export const TALL_ROWS = 30
 const COMPOSER_MAX_ROWS = 6
 const PAGE_STEP = 10
 
-/** Two panes side by side from WIDE_MIN columns; below it, one pane at a time. */
+export function widthTier(columns: number): WidthTier {
+  return columns < WIDE_MIN ? "narrow" : columns < WIDE_PAGE_MIN ? "normal" : "wide"
+}
+
+export function heightTier(rowsCount: number): HeightTier {
+  return rowsCount < TINY_ROWS ? "tiny" : rowsCount < SHORT_ROWS ? "short" : rowsCount < TALL_ROWS ? "regular" : "tall"
+}
+
+/**
+ * Splits the screen with `split` sizes instead of fixed arithmetic. The transcript side always
+ * gets the grow share, so it dominates; the chat list is a percent-sized secondary pane with a
+ * min and max. Below WIDE_MIN there is one pane at a time.
+ */
 export function layoutFor(columns: number, rowsCount: number, pane: Pane): Layout {
-  const status = { x: 0, y: 0, columns, rows: 1 }
-  const hints = { x: 0, y: Math.max(0, rowsCount - 1), columns, rows: 1 }
-  const bodyRows = Math.max(0, rowsCount - 2)
-  const bodyY = 1
-  if (columns >= WIDE_MIN) {
-    const listWidth = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.floor(columns * 0.3)))
-    return {
-      columns,
-      rows: rowsCount,
-      panes: ["list", "thread", "composer"],
-      list: { x: 0, y: bodyY, columns: listWidth, rows: bodyRows },
-      separator: { x: listWidth, y: bodyY, columns: 1, rows: bodyRows },
-      main: { x: listWidth + 2, y: bodyY, columns: columns - listWidth - 2, rows: bodyRows },
-      status,
-      hints,
+  const width = widthTier(columns)
+  const height = heightTier(rowsCount)
+  const screen: Box = { x: 0, y: 0, columns, rows: rowsCount }
+  const statusRows = height === "tiny" ? 0 : 1
+  const spacer = height === "tall" ? 1 : 0
+  const [status, , body, , hints] = split(screen, "rows", [statusRows, spacer, { grow: 1 }, spacer, 1]) as [Box, Box, Box, Box, Box]
+  const composerMax = height === "tiny" || height === "short" ? 2 : COMPOSER_MAX_ROWS
+  const base = { columns, rows: rowsCount, width, height, status, hints, composerMax }
+  if (width === "narrow") {
+    if (pane === "list") {
+      return { ...base, panes: ["list"], list: body, separator: null, main: null }
     }
+    return { ...base, panes: ["thread", "composer"], list: null, separator: null, main: body }
   }
-  if (pane === "list") {
-    return {
-      columns,
-      rows: rowsCount,
-      panes: ["list"],
-      list: { x: 0, y: bodyY, columns, rows: bodyRows },
-      separator: null,
-      main: null,
-      status,
-      hints,
-    }
-  }
-  return {
-    columns,
-    rows: rowsCount,
-    panes: ["thread", "composer"],
-    list: null,
-    separator: null,
-    main: { x: 0, y: bodyY, columns, rows: bodyRows },
-    status,
-    hints,
-  }
+  // Page margins: one cell on normal screens, two on wide ones; a very wide page is centered.
+  const margin = width === "wide" ? 2 : 1
+  const page = align(inset(body, [0, margin]), { width: Math.min(PAGE_MAX, columns - margin * 2), horizontal: "center" })
+  const sizes =
+    width === "wide"
+      ? [{ percent: 32, min: 30, max: 44 }, 1, { grow: 1 }]
+      : [{ percent: 30, min: 22, max: 32 }, 1, { grow: 1 }]
+  const [list, separator, main] = split(page, "columns", sizes, width === "wide" ? 2 : 1) as [Box, Box, Box]
+  return { ...base, panes: ["list", "thread", "composer"], list, separator, main }
 }
 
 function clamp(value: number, lo: number, hi: number): number {
@@ -832,6 +847,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     return { text: "", style: "muted" }
   }
 
+  let currentLayout: Layout = layoutFor(80, 24, "list")
+
   function drawListPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
     const [titleRect, body] = split(rect, "rows", [1, -1])
     if (!titleRect || !body) return
@@ -930,7 +947,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
       (root) => {
         const inner = Math.max(1, rest.columns - 2)
-        const maxRows = Math.max(1, Math.min(COMPOSER_MAX_ROWS, rest.rows - 4))
+        const maxRows = Math.max(1, Math.min(currentLayout.composerMax, rest.rows - 4))
         if (composerReplaced) {
           composerReplaced = false
           root.api.setValue(state.composer)
@@ -1078,7 +1095,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const shade = background ? shadeOf(background) : shadeOfColorFgBg(shadeOverride)
     frame.theme = buildTheme(shade, noColor)
     const layout = layoutFor(frame.rect.columns, frame.rect.rows, state.pane)
-    drawStatusBar(frame, layout.status, state)
+    currentLayout = layout
+    if (layout.status.rows > 0) drawStatusBar(frame, layout.status, state)
     if (layout.list) drawListPane(frame, layout.list)
     if (layout.separator) drawSeparator(frame, layout.separator)
     if (layout.main) drawMainPane(frame, layout.main)
