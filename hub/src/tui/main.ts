@@ -260,6 +260,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function syncComposerToChat(): void {
     const draft = currentDraft()
     state.composer = draft ? draft.text : ""
+    composerReplaced = true
     state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
   }
 
@@ -274,6 +275,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   /** Where the focus should go on the next frame; set by anything that changes the pane. */
   let focusDirty = true
   let scrollToEnd = true
+  /** Set when the composer's text was replaced from outside, so the cursor goes to its end. */
+  let composerReplaced = false
   let transcriptApi: { scrollTo: (offset: number) => boolean; scrollToEnd: () => boolean; scrollToStart: () => boolean; isAtStart: () => boolean; offset: () => number } | null = null
   let lastColumns = 80
   let lastRows = 24
@@ -385,7 +388,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         state.hasMore[chatId] = incoming.length >= 50
       } else {
         const seen = new Set(incoming.map((msg) => msg.id))
-        const extra = existing.filter((msg) => !seen.has(msg.id) && msg.id.startsWith("local-"))
+        // Keep what arrived while the read was in flight: local echoes and live events newer
+        // than everything the read returned.
+        const newest = incoming.reduce((max, msg) => Math.max(max, msg.time), 0)
+        const extra = existing.filter((msg) => !seen.has(msg.id) && (msg.id.startsWith("local-") || msg.time > newest))
         state.messages[chatId] = [...incoming, ...extra]
         state.hasMore[chatId] = incoming.length >= 50
       }
@@ -487,6 +493,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         else state.drafts = [...state.drafts, draft]
         if (draft.chatId === state.selectedChat && state.pane !== "composer") {
           state.composer = draft.text
+          composerReplaced = true
         }
       } else if (type === "draft.stale") {
         draft.stale = true
@@ -924,6 +931,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       (root) => {
         const inner = Math.max(1, rest.columns - 2)
         const maxRows = Math.max(1, Math.min(COMPOSER_MAX_ROWS, rest.rows - 4))
+        if (composerReplaced) {
+          composerReplaced = false
+          root.api.setValue(state.composer)
+        }
         const wanted = clamp(root.api.rows(inner), 1, maxRows)
         const [transcriptRect, ruleRect, inputRect] = split(rest, "rows", [-1, 1, wanted])
         if (!transcriptRect || !ruleRect || !inputRect) return

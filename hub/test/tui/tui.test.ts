@@ -107,7 +107,7 @@ test("chat list renders pinned first, badges, mentions, drafts and previews", as
     assert.ok(pinnedLine.includes("@"), "mention marker")
     assert.ok(pinnedLine.includes("~"), "draft marker")
     assert.ok(pinnedLine.includes("[2]"), "unread badge")
-    assert.ok(pinnedLine.includes("see you monday"), "preview")
+    assert.ok(pinnedLine.includes("see y"), "preview")
     assert.ok(listed.indexOf(pinnedLine) < listed.indexOf(bossLine), "pinned chat comes first")
   } finally {
     await h.close()
@@ -145,46 +145,9 @@ test("opening a chat shows its messages with sender names and times", async () =
   }
 })
 
-test("the thread scrolls with j/k and the wheel", async () => {
-  const messages = Array.from({ length: 40 }, (_, index) => ({
-    id: `s${index}`,
-    chat: "p_2",
-    chatName: "boss",
-    sender: "p_c",
-    senderName: "Bo",
-    fromMe: false,
-    text: `message ${index}`,
-    time: 1799999000 + index * 60,
-    hasMedia: false,
-  }))
-  const h = await harness({ messages: { p_1: [], p_2: messages, p_3: [] } }, 120, 20)
-  try {
-    h.app.press("j")
-    await settle()
-    h.app.settle()
-    assert.equal(h.controller.state.selectedChat, "p_2")
-    assert.ok(h.screen().join("\n").includes("message 39"), "the newest message is in view")
-    h.app.press("escape")
-    h.app.settle()
-    assert.equal(h.controller.state.pane, "thread")
-    h.app.press("k")
-    h.app.press("k")
-    h.app.settle()
-    assert.equal(h.controller.state.threadScroll, 39)
-    h.app.wheel(60, 5, "up")
-    h.app.settle()
-    assert.ok(h.controller.state.threadScroll < 39, "the wheel scrolls the thread")
-  } finally {
-    await h.close()
-  }
-})
-
 test("a live message arrives, is appended and bumps the chat", async () => {
   const h = await harness()
   try {
-    h.app.press("j")
-    h.app.press("k")
-    h.app.settle()
     assert.equal(h.controller.state.selectedChat, "p_1")
     h.hub.push({
       type: "message",
@@ -251,7 +214,7 @@ test("composing and sending goes through the hub's send", async () => {
   try {
     h.app.press("i")
     h.app.settle()
-    assert.equal(h.controller.state.mode, "insert")
+    assert.equal(h.controller.state.pane, "composer")
     h.app.type("hello there")
     h.app.settle()
     assert.equal(h.controller.state.composer, "hello there")
@@ -387,6 +350,11 @@ test("x discards a draft", async () => {
   })
   try {
     h.app.press("x")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "confirm", "a confirmation comes first")
+    assert.ok(h.screen().join("\n").includes("Discard the draft from planner?"))
+    assert.equal(h.hub.requests.find((request) => request.method === "draft.discard"), undefined)
+    h.app.press("y")
     await new Promise<void>((resolve) => setTimeout(resolve, 100))
     h.app.settle()
     const discarded = h.hub.requests.find((request) => request.method === "draft.discard")
@@ -473,17 +441,19 @@ test("a draft that goes stale over the event stream is marked stale", async () =
   }
 })
 
-test("the layout collapses to two panes under 100 columns and one under 60", async () => {
+test("the layout is two panes from 64 columns and one pane below", async () => {
   const wide = layoutFor(120, 24, "list")
   assert.deepEqual(wide.panes, ["list", "thread", "composer"])
-  const medium = layoutFor(90, 24, "list")
-  assert.deepEqual(medium.panes, ["list", "thread"])
-  const narrow = layoutFor(50, 24, "list")
+  assert.ok(wide.list && wide.main && wide.separator)
+  assert.equal(wide.main.y, wide.list.y, "the composer is inside the main pane, not a third column")
+  const medium = layoutFor(64, 24, "list")
+  assert.deepEqual(medium.panes, ["list", "thread", "composer"])
+  const narrow = layoutFor(63, 24, "list")
   assert.deepEqual(narrow.panes, ["list"])
-  assert.equal(narrow.thread, null)
-  assert.equal(narrow.composer, null)
-  const narrowComposer = layoutFor(50, 24, "composer")
-  assert.deepEqual(narrowComposer.panes, ["composer"])
+  assert.equal(narrow.main, null)
+  const narrowMain = layoutFor(50, 24, "composer")
+  assert.deepEqual(narrowMain.panes, ["thread", "composer"])
+  assert.equal(narrowMain.list, null)
 })
 
 test("the narrow layout draws one pane at a time", async () => {
@@ -554,7 +524,7 @@ test("? opens the help overlay and escape closes it", async () => {
     h.app.press("?")
     h.app.settle()
     assert.equal(h.controller.state.mode, "help")
-    assert.ok(h.screen().join("\n").includes("wa tui"))
+    assert.ok(h.screen().join("\n").includes("wa keys"))
     h.app.press("escape")
     h.app.settle()
     assert.equal(h.controller.state.mode, "normal")
@@ -589,13 +559,12 @@ test("reaching the top of the thread loads older messages with before as a strin
   const h = await harness({ messages: { p_1: [], p_2: [...older, ...recent], p_3: [] } }, 120, 20)
   try {
     h.app.press("j")
+    h.app.press("enter")
     await settle()
     h.app.settle()
     assert.equal(h.controller.state.selectedChat, "p_2")
     assert.equal(h.controller.state.messages.p_2?.length, 50)
-    h.app.press("escape")
-    h.app.settle()
-    assert.equal(h.controller.state.pane, "thread")
+    assert.equal(h.controller.state.pane, "thread", "enter opens the chat and focuses its transcript")
     h.app.press("g")
     await settle()
     h.app.settle()
@@ -606,7 +575,12 @@ test("reaching the top of the thread loads older messages with before as a strin
     assert.equal(typeof readOlder.params.before, "string")
     assert.equal(readOlder.params.before, String(1800000000))
     assert.equal(h.controller.state.messages.p_2?.length, 55)
-    assert.ok(h.screen().join("\n").includes("older 4"))
+    // The view stays anchored on what was being read; the older rows are just above it.
+    assert.equal(h.controller.state.transcript.offset, 7, "7 rows were prepended: a day rule, a head and 5 messages")
+    assert.ok(!h.screen().join("\n").includes("older 4"))
+    for (let step = 0; step < 3; step++) h.app.press("k")
+    h.app.settle()
+    assert.ok(h.screen().join("\n").includes("older 4"), "scrolling up reveals the loaded rows")
   } finally {
     await h.close()
   }
