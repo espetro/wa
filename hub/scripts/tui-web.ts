@@ -71,6 +71,9 @@ const XTERM = (() => {
   return t
 })()
 
+const PAGE_BG = "#0b0e14"
+const PAGE_FG = "#c9d1d9"
+
 function cssColor(c: unknown): string | null {
   if (typeof c === "number" && c >= 0 && c < 256) return XTERM[c]!
   if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) return c
@@ -93,7 +96,9 @@ function serialize() {
       if (c.text === "") continue // right half of a wide glyph
       let fg = cssColor(c.fg)
       let bg = cssColor(c.bg)
-      if (c.inverse) [fg, bg] = [bg, fg]
+      // Inverse swaps the colors; a side left on the terminal default swaps to the page's own colors,
+      // otherwise the Listbox highlight (inverse on defaults) would be invisible in the preview.
+      if (c.inverse) [fg, bg] = [bg ?? PAGE_BG, fg ?? PAGE_FG]
       const style =
         (fg ? "color:" + fg + ";" : "") +
         (bg ? "background:" + bg + ";" : "") +
@@ -144,6 +149,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>wa tui preview (fixtur
   #hint{position:fixed;left:8px;bottom:3px;font:11px ui-monospace,monospace;opacity:.5}
 </style>
 <div id="wrap"><div id="screen"></div></div>
+<textarea id="ime" aria-label="text input" autocomplete="off" autocapitalize="off" spellcheck="false" style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none"></textarea>
 <div id="hint">wa tui preview, synthetic fixture data. Click to focus; keys go to the app.</div>
 <script>
 const screen = document.getElementById("screen");
@@ -183,13 +189,19 @@ const es = new EventSource("/events");
 es.onmessage = (e) => render(JSON.parse(e.data));
 const SPECIAL = {
   Enter: "\\r", Backspace: "\\x7f", Tab: "\\t", Escape: "\\x1b",
-  ArrowUp: "\\x1b[A", ArrowDown: "\\x1b[B", ArrowRight: "\\x1b[C", ArrowLeft: "\\x1b[D",
-  Home: "\\x1b[H", End: "\\x1b[F", PageUp: "\\x1b[5~", PageDown: "\\x1b[6~",
   Delete: "\\x1b[3~", Insert: "\\x1b[2~",
 };
+// CSI arrows, Home and End carry the xterm modifier parameter: 1 + shift + 2 alt + 4 ctrl, as
+// "ESC [ 1 ; m A". PageUp and PageDown put it after the number: "ESC [ 5 ; m ~".
+const CSI_LETTER = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" };
+const CSI_TILDE = { PageUp: 5, PageDown: 6 };
+function modParam(ev) { return 1 + (ev.shiftKey ? 1 : 0) + (ev.altKey ? 2 : 0) + (ev.ctrlKey ? 4 : 0); }
 function bytesFor(ev) {
   const k = ev.key;
   if (k === "Tab" && ev.shiftKey) return "\\x1b[Z";
+  const m = modParam(ev);
+  if (CSI_LETTER[k]) return m > 1 ? "\\x1b[1;" + m + CSI_LETTER[k] : "\\x1b[" + CSI_LETTER[k];
+  if (CSI_TILDE[k]) return m > 1 ? "\\x1b[" + CSI_TILDE[k] + ";" + m + "~" : "\\x1b[" + CSI_TILDE[k] + "~";
   if (SPECIAL[k]) return SPECIAL[k];
   if (k.length === 1) {
     if (ev.ctrlKey && /[a-z]/i.test(k)) return String.fromCharCode(k.toLowerCase().charCodeAt(0) - 96);
@@ -198,10 +210,19 @@ function bytesFor(ev) {
   return null;
 }
 document.addEventListener("keydown", (ev) => {
-  if (ev.metaKey) return;
+  if (ev.metaKey || ev.isComposing || ev.key === "Process" || ev.key === "Dead") return;
   const b = bytesFor(ev);
   if (b !== null) { ev.preventDefault(); post("/input", { data: b }); }
 });
+// Text that never comes through keydown (the macOS emoji picker, IMEs, dictation, mobile
+// keyboards) lands in this off-screen input, and is forwarded as plain text. Keys the keydown
+// handler takes are prevented, so they never reach it twice.
+const ime = document.getElementById("ime");
+let composing = false;
+function flushIme() { if (ime.value !== "") { post("/input", { data: ime.value }); ime.value = ""; } }
+ime.addEventListener("compositionstart", () => { composing = true; });
+ime.addEventListener("compositionend", () => { composing = false; flushIme(); });
+ime.addEventListener("input", () => { if (!composing) flushIme(); });
 document.addEventListener("paste", (ev) => { ev.preventDefault(); post("/input", { data: ev.clipboardData.getData("text") }); });
 function cell(ev) {
   const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".row");
@@ -213,7 +234,9 @@ function cell(ev) {
 screen.addEventListener("click", (ev) => post("/click", cell(ev)));
 screen.addEventListener("wheel", (ev) => { ev.preventDefault(); post("/wheel", { ...cell(ev), dir: ev.deltaY > 0 ? "down" : "up" }); }, { passive: false });
 screen.tabIndex = 0;
-screen.focus();
+const focusIme = () => ime.focus({ preventScroll: true });
+focusIme();
+document.addEventListener("click", focusIme);
 </script>`
 
 const clients = new Set<http.ServerResponse>()
