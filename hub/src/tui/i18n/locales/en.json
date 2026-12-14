@@ -21,6 +21,7 @@
     "prev_pane": "previous pane",
     "quit": "quit",
     "send_msg": "send",
+    "toggle_archived": "active / archived chats",
     "toggle_help": "help",
     "top": "top",
     "up": "up"
@@ -53,6 +54,7 @@
     "send": "enter send"
   },
   "hint": {
+    "archived": "archived",
     "back": "back",
     "compose": "compose",
     "discardDraft": "discard draft",
@@ -70,10 +72,12 @@
   },
   "list": {
     "empty": "no chats",
+    "emptyArchived": "no archived chats",
     "filterLabel": "Filter chats",
     "filterPlaceholder": "filter chats",
     "noMatch": "no match",
-    "title": "chats"
+    "title": "chats",
+    "titleArchived": "archived"
   },
   "main": {
     "loadingOlder": "loading older…",
@@ -89,7 +93,9 @@
     "noAgentDraft": "no agent draft in this chat",
     "noUnread": "no unread chats",
     "sending": "sending...",
-    "sent": "sent"
+    "sent": "sent",
+    "showingActive": "showing active chats",
+    "showingArchived": "showing archived chats"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",

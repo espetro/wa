@@ -35,6 +35,7 @@ export const ACTIONS = {
   next_unread: { nchat: "unread_chat", keys: ["J"], description: "next unread", scope: "normal" },
   mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
+  toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
   delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
   auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
   discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },

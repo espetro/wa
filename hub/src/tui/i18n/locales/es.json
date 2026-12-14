@@ -21,6 +21,7 @@
     "prev_pane": "panel anterior",
     "quit": "salir",
     "send_msg": "enviar",
+    "toggle_archived": "chats activos / archivados",
     "toggle_help": "ayuda",
     "top": "inicio",
     "up": "arriba"
@@ -53,6 +54,7 @@
     "send": "enter enviar"
   },
   "hint": {
+    "archived": "archivados",
     "back": "volver",
     "compose": "redactar",
     "discardDraft": "descartar borrador",
@@ -70,10 +72,12 @@
   },
   "list": {
     "empty": "sin chats",
+    "emptyArchived": "sin chats archivados",
     "filterLabel": "Filtrar chats",
     "filterPlaceholder": "filtrar chats",
     "noMatch": "sin coincidencias",
-    "title": "chats"
+    "title": "chats",
+    "titleArchived": "archivados"
   },
   "main": {
     "loadingOlder": "cargando anteriores…",
@@ -89,7 +93,9 @@
     "noAgentDraft": "no hay borrador de agente en este chat",
     "noUnread": "no hay chats sin leer",
     "sending": "enviando...",
-    "sent": "enviado"
+    "sent": "enviado",
+    "showingActive": "mostrando chats activos",
+    "showingArchived": "mostrando chats archivados"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",

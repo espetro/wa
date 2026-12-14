@@ -88,6 +88,8 @@ export interface TuiState {
   /** The chat the list's cursor is on; Enter opens it. */
   highlighted: string
   filter: string
+  /** The list shows archived chats instead of active ones. */
+  showArchived: boolean
   messages: Record<string, MessageView[]>
   /** What the transcript showed last frame, for tests and the footer. */
   transcript: { offset: number; total: number; rows: number; atEnd: boolean }
@@ -221,6 +223,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     selectedChat: "",
     highlighted: "",
     filter: "",
+    showArchived: false,
     messages: {},
     transcript: { offset: 0, total: 0, rows: 0, atEnd: true },
     loadingOlder: false,
@@ -263,7 +266,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function visibleChats(): ChatView[] {
-    return filterChats(state.chats, state.filter)
+    return filterChats(
+      state.chats.filter((chat) => chat.archived === state.showArchived),
+      state.filter,
+    )
   }
 
   function currentDraft(): DraftView | null {
@@ -378,7 +384,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       syncDraftMarkers()
       ensureHighlight()
       const list = visibleChats()
-      if (!state.selectedChat || !list.some((chat) => chat.id === state.selectedChat)) {
+      if (!state.selectedChat || !state.chats.some((chat) => chat.id === state.selectedChat)) {
         const first = list[0]
         if (first) {
           state.selectedChat = first.id
@@ -682,6 +688,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = t("notice.noUnread")
   }
 
+  /** Switches the list between active and archived chats; the open chat stays open. */
+  function toggleArchived(): void {
+    state.showArchived = !state.showArchived
+    state.filter = ""
+    state.highlighted = ""
+    ensureHighlight()
+    state.notice = t(state.showArchived ? "notice.showingArchived" : "notice.showingActive")
+    setPane("list")
+  }
+
   function openHighlighted(): void {
     ensureHighlight()
     const chat = visibleChats().find((item) => item.id === state.highlighted)
@@ -754,6 +770,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "archive_chat":
         state.notice = t("notice.archiveUnsupported")
+        return true
+      case "toggle_archived":
+        toggleArchived()
         return true
       case "delete_msg":
         state.notice = t("notice.deleteUnsupported")
@@ -918,10 +937,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         (root) => Input.Field(root, { x: titleRect.x + 2, y: titleRect.y, columns: Math.max(1, titleRect.columns - 2), rows: 1 }),
       )
     } else {
-      drawTitle(frame, titleRect, t("list.title"), chats.length > 0 ? String(chats.length) : "", state.pane === "list")
+      drawTitle(frame, titleRect, t(state.showArchived ? "list.titleArchived" : "list.title"), chats.length > 0 ? String(chats.length) : "", state.pane === "list")
     }
     if (chats.length === 0) {
-      text(frame, body.x + 1, body.y, state.filter === "" ? t("list.empty") : t("list.noMatch"), frame.theme.muted, body)
+      text(frame, body.x + 1, body.y, state.filter === "" ? t(state.showArchived ? "list.emptyArchived" : "list.empty") : t("list.noMatch"), frame.theme.muted, body)
       return
     }
     const labelWidth = Math.max(8, body.columns - 5)
