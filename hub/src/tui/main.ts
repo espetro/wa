@@ -17,7 +17,7 @@
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
-import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig } from "./keymap.ts"
+import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
 import {
   type ChatView,
   type DraftView,
@@ -36,7 +36,9 @@ import {
 import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme.ts"
 import {
   chatLabel,
+  FOCUS_MARK,
   drawFooter,
+  focusStyle,
   drawRule,
   drawSeparator,
   drawStatusBar,
@@ -314,6 +316,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       state.pane = pane
       focusDirty = false
       if (state.mode === "filter") state.mode = "normal"
+      // tui moves the focus itself on Tab and clicks; the indicator must follow in the same turn.
+      redraw()
     }
   }
 
@@ -811,7 +815,26 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     return true
   }
 
+  /**
+   * Help where text is typed: a toggle_help key that is not itself a typed character. The `?` key
+   * therefore opens help in the list and the transcript and types a `?` in the composer and the
+   * filter; ctrl+g and f1 (or any remap with a modifier) open it from everywhere.
+   */
+  function helpChord(key: Key): boolean {
+    return !typesText(key) && keymap.action(key, "normal") === "toggle_help"
+  }
+
+  /**
+   * Every key the app handles may have moved the pane, the cursor or a mode; the frame is redrawn
+   * so the focus indicator and footer never lag a keypress behind.
+   */
   function keys(key: Key, quit: () => void): boolean {
+    const handled = handleKey(key, quit)
+    if (handled) redraw()
+    return handled
+  }
+
+  function handleKey(key: Key, quit: () => void): boolean {
     if (key.name === "reply") {
       const answer = key.text
       if (answer.startsWith("11;") || answer.includes(";")) {
@@ -826,6 +849,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
     if (state.mode === "help" || state.mode === "confirm") return true
     if (state.mode === "filter") {
+      if (helpChord(key)) return runAction("toggle_help", quit)
       if (key.name === "escape") return back()
       if (key.name === "up" || key.name === "down") {
         moveHighlight(key.name === "up" ? -1 : 1, false)
@@ -834,6 +858,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       return false
     }
     if (state.pane === "composer") {
+      // Typing `?` in the composer is text. Help is still one chord away: ctrl+g or f1.
+      if (helpChord(key)) return runAction("toggle_help", quit)
       const action = keymap.action(key, "insert")
       if (action) return runAction(action, quit)
       return false
@@ -886,6 +912,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             state.pane = "list"
             state.mode = "filter"
             focusDirty = false
+            redraw()
           },
         },
         (root) => Input.Field(root, { x: titleRect.x + 2, y: titleRect.y, columns: Math.max(1, titleRect.columns - 2), rows: 1 }),
@@ -965,8 +992,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         if (!transcriptRect || !ruleRect || !inputRect) return
         const theme = frame.theme
         const label = draft ? t(draft.stale ? "composer.draftStale" : "composer.draft", { agent: draft.agent }) : t("composer.compose")
-        const labelStyle = draft ? (draft.stale ? theme.warning : theme.info) : state.pane === "composer" ? theme.selection : theme.muted
-        drawRule(frame, ruleRect, label, labelStyle, status.text, theme[status.style])
+        const labelStyle = draft ? (draft.stale ? theme.warning : theme.info) : state.pane === "composer" ? focusStyle(theme) : theme.muted
+        const composerFocused = state.pane === "composer"
+        drawRule(frame, ruleRect, `${composerFocused ? `${FOCUS_MARK} ` : ""}${label}`, labelStyle, status.text, theme[status.style], composerFocused ? theme.primary : undefined)
         drawTranscript(frame, transcriptRect)
         text(frame, inputRect.x, inputRect.y, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
         Textarea.Field(root, { x: inputRect.x + 2, y: inputRect.y, columns: inner, rows: wanted })

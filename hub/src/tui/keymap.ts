@@ -39,7 +39,7 @@ export const ACTIONS = {
   auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
   discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },
   find: { nchat: "find", keys: ["/"], description: "filter", scope: "normal" },
-  toggle_help: { nchat: "toggle_help", keys: ["?", "ctrl+g"], description: "help", scope: "normal" },
+  toggle_help: { nchat: "toggle_help", keys: ["?", "ctrl+g", "f1"], description: "help", scope: "normal" },
   next_page: { nchat: "next_page", keys: ["pagedown", "ctrl+f"], description: "page down", scope: "normal" },
   prev_page: { nchat: "prev_page", keys: ["pageup", "ctrl+b"], description: "page up", scope: "normal" },
   cancel: { nchat: "cancel", keys: ["escape"], description: "back one level", scope: "normal" },
@@ -183,6 +183,14 @@ export function buildKeymap(config: KeyConfig = {}): Keymap {
 }
 
 /**
+ * Whether a key types a character: a printable char with no ctrl or alt held. Where text is being
+ * typed (the composer, the filter) such a key is text, never a command.
+ */
+export function typesText(key: Key): boolean {
+  return key.name === "char" && !key.ctrl && !key.alt
+}
+
+/**
  * Whether a key is a shortcut.
  *
  * A letter matches the text exactly, so `G` and `g` stay apart. A shortcut
@@ -218,6 +226,7 @@ export function matchesShortcut(key: Key, shortcut: string): boolean {
   if (base === "end") return key.name === "end"
   if (base === "pageup") return key.name === "pageup"
   if (base === "pagedown") return key.name === "pagedown"
+  if (/^f([1-9]|1[0-2])$/.test(base)) return key.name === base
   if (base.length === 1) {
     if (key.name !== "char") return false
     if (key.ctrl || key.alt) return key.base === base.toLowerCase()
