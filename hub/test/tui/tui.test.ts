@@ -644,3 +644,99 @@ test("a slow send shows the pending state and then completes", async () => {
     await h.close()
   }
 })
+
+test("interaction contract: enter opens, i composes, tab cycles panes, escape backs out one level", async () => {
+  const h = await harness({}, 120, 24)
+  try {
+    assert.equal(h.controller.state.pane, "list")
+    h.app.press("j")
+    h.app.press("enter")
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.selectedChat, "p_2", "enter opens the highlighted chat")
+    assert.equal(h.controller.state.pane, "thread")
+    h.app.press("i")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "composer")
+    const screen = h.screen()
+    const rule = screen.findIndex((line) => line.includes("compose"))
+    const input = screen.findIndex((line) => line.includes("Write a message"))
+    const lastBody = screen.findIndex((line) => line.includes("ok") && line.includes("│"))
+    assert.ok(rule >= 0 && input > rule, "the composer sits below its rule")
+    assert.ok(lastBody < rule, "the composer is below the transcript")
+    h.app.press("escape")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "thread", "escape leaves the composer for the transcript")
+    h.app.press("escape")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "list", "escape leaves the transcript for the list")
+    const seen: string[] = []
+    for (let step = 0; step < 3; step++) {
+      h.app.press("tab")
+      h.app.settle()
+      seen.push(h.controller.state.pane)
+    }
+    assert.deepEqual(seen, ["thread", "composer", "list"], "tab cycles list, thread, composer")
+    h.app.press("shift+tab")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "composer", "shift+tab goes back")
+  } finally {
+    await h.close()
+  }
+})
+
+test("narrow layout: tab cycles only the visible panes and escape returns to the list", async () => {
+  const h = await harness({}, 50, 16)
+  try {
+    h.app.press("enter")
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "thread")
+    h.app.press("tab")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "composer")
+    h.app.press("tab")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "thread", "the hidden list is skipped")
+    h.app.press("escape")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "list")
+    assert.ok(h.screen().join("\n").includes("family-ppas"))
+  } finally {
+    await h.close()
+  }
+})
+
+test("wrapped transcript rows scroll to the true end and back to the start", async () => {
+  const long = Array.from({ length: 12 }, (_, index) => ({
+    id: `w${index}`,
+    chat: "p_2",
+    chatName: "boss",
+    sender: index % 2 ? "p_c" : "p_d",
+    senderName: index % 2 ? "Bo" : "Al",
+    fromMe: false,
+    text: `wrapped ${index} ${"lorem ipsum ".repeat(14)}END${index}`,
+    time: 1800000000 + index * 60,
+    hasMedia: false,
+  }))
+  const h = await harness({ messages: { p_1: [], p_2: long, p_3: [] } }, 80, 16)
+  try {
+    h.app.press("j")
+    h.app.press("enter")
+    await settle()
+    h.app.settle()
+    const t = h.controller.state.transcript
+    assert.ok(t.total > long.length * 3, "wrapping makes many more rows than messages")
+    assert.ok(t.atEnd && h.screen().join("\n").includes("END11"), "opens at the newest row")
+    h.app.press("g")
+    h.app.settle()
+    assert.equal(h.controller.state.transcript.offset, 0)
+    assert.ok(h.screen().join("\n").includes("wrapped 0"))
+    h.app.press("G")
+    h.app.settle()
+    assert.ok(h.controller.state.transcript.atEnd)
+    assert.ok(h.screen().join("\n").includes("END11"), "the last wrapped row is reachable")
+  } finally {
+    await h.close()
+  }
+})
