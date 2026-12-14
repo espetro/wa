@@ -52,6 +52,7 @@
   "footer": {
     "back": "esc back",
     "confirm": "y confirm · n/esc cancel",
+    "emoji": "↑↓ pick · enter insert · esc dismiss",
     "filter": "type to filter · enter pick · esc clear",
     "helpClose": "esc close",
     "newline": "shift+enter newline",

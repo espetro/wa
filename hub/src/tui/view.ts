@@ -307,6 +307,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.mode === "confirm") line = t("footer.confirm")
   else if (state.mode === "filter") line = t("footer.filter")
   else if (state.select.active) line = t("footer.select")
+  else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
   else if (state.pane === "composer") {
     line = fitHints(
       [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],

@@ -18,6 +18,7 @@ import { spawn } from "node:child_process"
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
+import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
 import {
   type ChatView,
@@ -103,6 +104,10 @@ export interface TuiState {
   /** The list shows archived chats instead of active ones. */
   showArchived: boolean
   select: SelectState
+  /** The composer's `:shortcode` picker: the highlighted row, and a query the user dismissed. */
+  emoji: { index: number; dismissed: string }
+  /** The picker is showing; set each frame for the footer. */
+  emojiOpen: boolean
   /** The last text put on the clipboard; the web rig shows it since there is no real clipboard. */
   lastCopied: string
   messages: Record<string, MessageView[]>
@@ -240,6 +245,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     filter: "",
     showArchived: false,
     select: { active: false, cursor: "", marked: [] },
+    emoji: { index: 0, dismissed: "" },
+    emojiOpen: false,
     lastCopied: "",
     messages: {},
     transcript: { offset: 0, total: 0, rows: 0, atEnd: true },
@@ -708,6 +715,23 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
 
+  /** The emoji suggestions for the shortcode being typed at the end of the composer, or []. */
+  function emojiChoices(): Emoji[] {
+    if (state.pane !== "composer" || state.mode !== "normal") return []
+    const typing = trailingQuery(state.composer)
+    if (!typing || typing.query.length < 2 || typing.query === state.emoji.dismissed) return []
+    return emojiMatches(typing.query)
+  }
+
+  /** Replaces the `:query` being typed with the chosen emoji. */
+  function completeEmoji(choice: Emoji): void {
+    const typing = trailingQuery(state.composer)
+    if (!typing) return
+    state.composer = `${state.composer.slice(0, typing.start)}${choice.glyph}`
+    composerReplaced = true
+    state.emoji = { index: 0, dismissed: "" }
+  }
+
   function copyText(value: string): void {
     state.lastCopied = value
     lastFrame?.copy(value)
@@ -1011,6 +1035,27 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (state.pane === "composer") {
       // Typing `?` in the composer is text. Help is still one chord away: ctrl+g or f1.
       if (helpChord(key)) return runAction("toggle_help", quit)
+      const choices = emojiChoices()
+      if (choices.length > 0) {
+        const at = clamp(state.emoji.index, 0, choices.length - 1)
+        if (key.name === "down" || (key.ctrl && key.base === "n")) {
+          state.emoji.index = (at + 1) % choices.length
+          return true
+        }
+        if (key.name === "up" || (key.ctrl && key.base === "p")) {
+          state.emoji.index = (at + choices.length - 1) % choices.length
+          return true
+        }
+        if (key.name === "enter") {
+          const choice = choices[at]
+          if (choice) completeEmoji(choice)
+          return true
+        }
+        if (key.name === "escape") {
+          state.emoji.dismissed = trailingQuery(state.composer)?.query ?? ""
+          return true
+        }
+      }
       const action = keymap.action(key, "insert")
       if (action) return runAction(action, quit)
       return false
@@ -1124,10 +1169,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         placeholder: state.canSend || !state.hubConnected ? t("composer.placeholder") : t("composer.placeholderReadOnly"),
         onValueChange: (value) => {
           state.composer = value
+          state.emoji.index = 0
+          if (trailingQuery(value)?.query !== state.emoji.dismissed) state.emoji.dismissed = ""
+          const closed = closedShortcode(value)
+          if (closed) {
+            state.composer = `${value.slice(0, closed.start)}${closed.glyph}`
+            composerReplaced = true
+          }
           if (state.send.status === "failed") state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
         },
         onSubmit: () => {
-          void sendCurrent()
+          // The Textarea takes Enter before the app's keys, so the picker's Enter is decided here.
+          const choices = emojiChoices()
+          const choice = choices[clamp(state.emoji.index, 0, choices.length - 1)]
+          if (choice) completeEmoji(choice)
+          else void sendCurrent()
         },
         onFocus: focused("composer"),
       },
@@ -1147,10 +1203,29 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const composerFocused = state.pane === "composer"
         drawRule(frame, ruleRect, `${composerFocused ? `${FOCUS_MARK} ` : ""}${label}`, labelStyle, status.text, theme[status.style], composerFocused ? theme.primary : undefined)
         drawTranscript(frame, transcriptRect)
+        drawEmojiPicker(frame, transcriptRect, inputRect.x + 2)
         text(frame, inputRect.x, inputRect.y, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
         Textarea.Field(root, { x: inputRect.x + 2, y: inputRect.y, columns: inner, rows: wanted })
       },
     )
+  }
+
+  /** The shortcode picker: a small box over the bottom rows of the transcript, above the composer. */
+  function drawEmojiPicker(frame: Frame, area: { x: number; y: number; columns: number; rows: number }, x: number): void {
+    const choices = emojiChoices()
+    if (choices.length === 0 || area.rows < 1) return
+    const shown = choices.slice(0, area.rows)
+    const at = clamp(state.emoji.index, 0, shown.length - 1)
+    const width = Math.min(area.columns - (x - area.x), Math.max(...shown.map((choice) => widthOf(choice.name) + 7)))
+    const theme = frame.theme
+    shown.forEach((choice, index) => {
+      const y = area.y + area.rows - shown.length + index
+      const box = { x, y, columns: width, rows: 1 }
+      const style = index === at ? theme.highlight : theme.selected
+      text(frame, x, y, " ".repeat(width), style, box)
+      text(frame, x + 1, y, choice.glyph, style, box)
+      text(frame, x + 4, y, truncate(`:${choice.name}:`, Math.max(1, width - 5)), style, box)
+    })
   }
 
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
@@ -1288,6 +1363,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (layout.list) drawListPane(frame, layout.list)
     if (layout.separator) drawSeparator(frame, layout.separator)
     if (layout.main) drawMainPane(frame, layout.main)
+    state.emojiOpen = emojiChoices().length > 0
     drawFooter(frame, layout.hints, state, keymap)
     drawDialogs(frame)
     applyFocus(frame)
