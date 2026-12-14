@@ -19,7 +19,7 @@ The rig never reaches the real hub. It does not import the CLI's socket or token
 
 - `--port` or `WA_PREVIEW_PORT`, default 5273
 - `--cols` and `--rows` or `WA_PREVIEW_COLS` and `WA_PREVIEW_ROWS`, default 120x36; use them to check the narrow, normal, wide and short layout tiers
-- `--lang` or `WA_LANG`, for the Spanish chrome
+- `--lang` or `WA_LANG`, for the chrome language: en, es, de, fr, pt-BR, hi or zh-CN (see `docs/I18N.md`; Devanagari is clipped and loosely spaced in the page because the monospace font has no glyphs for it)
 
 ## Endpoints
 
