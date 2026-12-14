@@ -27,22 +27,28 @@ export const ACTIONS = {
   up: { nchat: "up", keys: ["k", "up"], description: "up", scope: "normal" },
   top: { nchat: "home", keys: ["g", "home"], description: "top", scope: "normal" },
   bottom: { nchat: "end", keys: ["G", "end"], description: "bottom", scope: "normal" },
-  next_chat: { nchat: "next_chat", keys: ["tab", "ctrl+n"], description: "next chat", scope: "normal" },
-  prev_chat: { nchat: "prev_chat", keys: ["shift+tab", "ctrl+p"], description: "prev chat", scope: "normal" },
+  next_pane: { nchat: "next_pane", keys: ["tab"], description: "next pane", scope: "normal" },
+  prev_pane: { nchat: "prev_pane", keys: ["shift+tab"], description: "previous pane", scope: "normal" },
+  next_chat: { nchat: "next_chat", keys: ["ctrl+n"], description: "next chat", scope: "normal" },
+  prev_chat: { nchat: "prev_chat", keys: ["ctrl+p"], description: "prev chat", scope: "normal" },
+  open: { nchat: "select_chat", keys: ["enter"], description: "open chat", scope: "normal" },
   next_unread: { nchat: "unread_chat", keys: ["J"], description: "next unread", scope: "normal" },
   mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
   delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
-  auto_compose: { nchat: "auto_compose", keys: ["i", "enter"], description: "compose", scope: "normal" },
+  auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
   discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },
   find: { nchat: "find", keys: ["/"], description: "filter", scope: "normal" },
   toggle_help: { nchat: "toggle_help", keys: ["?", "ctrl+g"], description: "help", scope: "normal" },
   next_page: { nchat: "next_page", keys: ["pagedown", "ctrl+f"], description: "page down", scope: "normal" },
   prev_page: { nchat: "prev_page", keys: ["pageup", "ctrl+b"], description: "page up", scope: "normal" },
-  cancel: { nchat: "cancel", keys: ["escape"], description: "back", scope: "normal" },
+  cancel: { nchat: "cancel", keys: ["escape"], description: "back one level", scope: "normal" },
+  // Composer scope. The Textarea component owns Enter (send) and Shift+Enter, Alt+Enter and
+  // Ctrl+J (newline) itself, so those defaults are display-only; a remapped send_msg key and
+  // leave_insert reach the app because the Textarea does not take them.
   send_msg: { nchat: "send_msg", keys: ["enter"], description: "send", scope: "insert" },
-  linebreak: { nchat: "linebreak", keys: ["alt+enter", "shift+enter", "ctrl+j"], description: "newline", scope: "insert" },
-  leave_insert: { nchat: "cancel", keys: ["escape"], description: "normal mode", scope: "insert" },
+  linebreak: { nchat: "linebreak", keys: ["shift+enter", "alt+enter", "ctrl+j"], description: "newline (fixed by Textarea)", scope: "insert" },
+  leave_insert: { nchat: "leave_insert", keys: ["escape"], description: "back to transcript", scope: "insert" },
 } as const satisfies Record<string, ActionSpec>
 
 export type ActionId = keyof typeof ACTIONS
@@ -146,29 +152,7 @@ export function buildKeymap(config: KeyConfig = {}): Keymap {
       if (keys.length > 0) overrides.set(id, keys)
     }
   }
-  const bindings: Record<ActionId, string[]> = {
-    quit: [],
-    down: [],
-    up: [],
-    top: [],
-    bottom: [],
-    next_chat: [],
-    prev_chat: [],
-    next_unread: [],
-    mark_read: [],
-    archive_chat: [],
-    delete_msg: [],
-    auto_compose: [],
-    discard_draft: [],
-    find: [],
-    toggle_help: [],
-    next_page: [],
-    prev_page: [],
-    cancel: [],
-    send_msg: [],
-    linebreak: [],
-    leave_insert: [],
-  }
+  const bindings = {} as Record<ActionId, string[]>
   for (const id of Object.keys(ACTIONS) as ActionId[]) {
     const spec = ACTIONS[id]
     const keys = overrides.get(id) ?? spec.keys
