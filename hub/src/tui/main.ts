@@ -14,6 +14,7 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
+import { spawn } from "node:child_process"
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
@@ -37,6 +38,7 @@ import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme
 import {
   chatLabel,
   FOCUS_MARK,
+  copyLine,
   drawFooter,
   focusStyle,
   drawRule,
@@ -60,6 +62,8 @@ export interface RunTuiOptions {
   backoffMs?: number
   maxBackoffMs?: number
   timeoutMs?: number
+  /** Extra clipboard writer next to the terminal's OSC 52 (the real run uses pbcopy on a local Mac). */
+  nativeCopy?: (text: string) => void
   /** Test seam: called instead of runApp when set. */
   run?: (options: AppOptions) => void
 }
@@ -76,6 +80,14 @@ export interface SendState {
   error: string
 }
 
+/** The transcript's selection mode: a cursor over messages and the ones marked for copying. */
+export interface SelectState {
+  active: boolean
+  /** The message id the cursor is on. */
+  cursor: string
+  marked: string[]
+}
+
 export interface TuiState {
   /** The chrome translator; message content and hub errors are never passed through it. */
   i18n: I18n
@@ -90,6 +102,9 @@ export interface TuiState {
   filter: string
   /** The list shows archived chats instead of active ones. */
   showArchived: boolean
+  select: SelectState
+  /** The last text put on the clipboard; the web rig shows it since there is no real clipboard. */
+  lastCopied: string
   messages: Record<string, MessageView[]>
   /** What the transcript showed last frame, for tests and the footer. */
   transcript: { offset: number; total: number; rows: number; atEnd: boolean }
@@ -224,6 +239,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     highlighted: "",
     filter: "",
     showArchived: false,
+    select: { active: false, cursor: "", marked: [] },
+    lastCopied: "",
     messages: {},
     transcript: { offset: 0, total: 0, rows: 0, atEnd: true },
     loadingOlder: false,
@@ -305,6 +322,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   /** Where the focus should go on the next frame; set by anything that changes the pane. */
   let focusDirty = true
+  let transcriptLines: { msgId?: string | undefined }[] = []
   let scrollToEnd = true
   /** Set when the composer's text was replaced from outside, so the cursor goes to its end. */
   let composerReplaced = false
@@ -335,6 +353,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   function selectChat(chatId: string): void {
     if (!chatId) return
+    if (state.select.active) state.select = { active: false, cursor: "", marked: [] }
     state.selectedChat = chatId
     const list = visibleChats()
     const index = list.findIndex((chat) => chat.id === chatId)
@@ -688,6 +707,89 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = t("notice.noUnread")
   }
 
+
+  function copyText(value: string): void {
+    state.lastCopied = value
+    lastFrame?.copy(value)
+    opts.nativeCopy?.(value)
+  }
+
+  function openMessages(): MessageView[] {
+    return state.messages[state.selectedChat] ?? []
+  }
+
+  function enterSelect(): void {
+    const list = openMessages()
+    if (list.length === 0) {
+      state.notice = t("notice.noMessages")
+      return
+    }
+    // Start on the last message that is in view.
+    const bottom = Math.min(transcriptLines.length - 1, state.transcript.offset + state.transcript.rows - 1)
+    let cursor = list[list.length - 1]?.id ?? ""
+    for (let i = bottom; i >= 0; i--) {
+      const id = transcriptLines[i]?.msgId
+      if (id !== undefined) {
+        cursor = id
+        break
+      }
+    }
+    state.select = { active: true, cursor, marked: [] }
+    state.notice = t("notice.selecting")
+  }
+
+  function exitSelect(): void {
+    state.select = { active: false, cursor: "", marked: [] }
+    state.notice = ""
+  }
+
+  function moveCursor(delta: number): void {
+    const list = openMessages()
+    const at = list.findIndex((msg) => msg.id === state.select.cursor)
+    const next = list[clamp(at + delta, 0, list.length - 1)]
+    if (!next) return
+    state.select.cursor = next.id
+    const api = transcriptApi
+    if (!api) return
+    const first = transcriptLines.findIndex((row) => row.msgId === next.id)
+    let last = first
+    transcriptLines.forEach((row, index) => {
+      if (row.msgId === next.id) last = index
+    })
+    if (first < 0) return
+    const view = Math.max(1, state.transcript.rows)
+    const offset = api.offset()
+    if (first < offset) api.scrollTo(first)
+    else if (last > offset + view - 1) api.scrollTo(last - view + 1)
+  }
+
+  function markCursor(): void {
+    const marked = new Set(state.select.marked)
+    if (marked.has(state.select.cursor)) marked.delete(state.select.cursor)
+    else marked.add(state.select.cursor)
+    state.select.marked = [...marked]
+  }
+
+  /** The marked messages (or the one under the cursor when none is marked), oldest first, as text. */
+  function copySelection(): void {
+    const marked = new Set(state.select.marked)
+    if (marked.size === 0) marked.add(state.select.cursor)
+    const chosen = openMessages().filter((msg) => marked.has(msg.id))
+    if (chosen.length === 0) return
+    copyText(chosen.map((msg) => copyLine(msg, t)).join("\n"))
+    exitSelect()
+    state.notice = t("notice.copied", { count: chosen.length })
+  }
+
+  function copyChatName(): void {
+    if (state.pane === "composer") return
+    const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
+    const chat = state.chats.find((item) => item.id === id)
+    if (!chat) return
+    copyText(chat.name)
+    state.notice = t("notice.copiedName")
+  }
+
   /** Switches the list between active and archived chats; the open chat stays open. */
   function toggleArchived(): void {
     state.showArchived = !state.showArchived
@@ -770,6 +872,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "archive_chat":
         state.notice = t("notice.archiveUnsupported")
+        return true
+      case "select_mode":
+        if (inList) state.notice = t("notice.selectFirst")
+        else if (state.select.active) exitSelect()
+        else enterSelect()
+        return true
+      case "mark_msg":
+        if (state.select.active) markCursor()
+        return true
+      case "copy_msgs":
+        if (state.select.active) copySelection()
+        else state.notice = t("notice.selectFirst")
+        return true
+      case "copy_name":
+        copyChatName()
         return true
       case "toggle_archived":
         toggleArchived()
@@ -875,6 +992,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       }
       return false
+    }
+    if (state.select.active && state.pane === "thread") {
+      const action = keymap.action(key, "normal")
+      if (action === "down" || action === "up") {
+        moveCursor(action === "down" ? 1 : -1)
+        return true
+      }
+      if (action === "cancel" || action === "select_mode") {
+        exitSelect()
+        return true
+      }
+      if (action === "mark_msg" || action === "copy_msgs" || action === "toggle_help" || action === "quit" || action === "next_pane" || action === "prev_pane") {
+        return runAction(action, quit)
+      }
+      return true
     }
     if (state.pane === "composer") {
       // Typing `?` in the composer is text. Help is still one chord away: ctrl+g or f1.
@@ -1024,6 +1156,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
     const list = state.messages[state.selectedChat] ?? []
     const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now, i18n)
+    transcriptLines = lines
     ScrollArea.Root(
       frame,
       {
@@ -1051,7 +1184,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             text(frame, viewport.rect.x + 1, viewport.rect.y, message, frame.theme.muted, viewport.rect)
             return
           }
-          drawTranscriptRows(frame, viewport.rect, lines, offset)
+          drawTranscriptRows(frame, viewport.rect, lines, offset, state.select.active ? { marked: new Set(state.select.marked), cursor: state.select.cursor } : undefined)
         })
       },
     )
@@ -1186,9 +1319,22 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 }
 
+/** Writes the macOS clipboard with pbcopy, for a local session; elsewhere OSC 52 does the job. */
+function pbcopy(value: string): void {
+  if (process.platform !== "darwin" || process.env.SSH_CONNECTION) return
+  try {
+    const child = spawn("pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] })
+    child.on("error", () => {})
+    child.stdin.on("error", () => {})
+    child.stdin.end(value)
+  } catch {
+    // The terminal's OSC 52 copy already went out.
+  }
+}
+
 /** Runs the TUI in the terminal until the user quits. */
 export async function runTui(opts: RunTuiOptions = {}): Promise<number> {
-  const controller = createTui(opts)
+  const controller = createTui({ nativeCopy: opts.run ? undefined : pbcopy, ...opts })
   let appHandle: { stop: () => void; done: () => Promise<number>; redraw: () => void; focus: (id: string) => boolean } | null = null
   const options: AppOptions = {
     mouse: { motion: false },

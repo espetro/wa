@@ -127,7 +127,7 @@ function serialize() {
     flush()
     rows.push(runs)
   }
-  return { cols: COLS, rows: ROWS, locale: controller.state.i18n.locale, grid: rows }
+  return { cols: COLS, rows: ROWS, locale: controller.state.i18n.locale, grid: rows, clipboard: controller.state.lastCopied, copies: app.copied().length }
 }
 
 // --- http + sse ----------------------------------------------------------------
@@ -170,6 +170,10 @@ function render(g) {
     html += "</div>";
   }
   screen.innerHTML = html;
+  document.getElementById("hint").textContent = g.copies
+    ? "clipboard (" + g.copies + " copies, last): " + g.clipboard.replace(/\n/g, " ⏎ ")
+    : "wa tui preview, synthetic fixture data. Click to focus; keys go to the app.";
+  screen.dataset.clipboard = g.clipboard;
   screen.dataset.cols = g.cols; screen.dataset.rows = g.rows; screen.dataset.locale = g.locale;
 }
 // One request at a time, in order: concurrent POSTs would reach the app out of order.
