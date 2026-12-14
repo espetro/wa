@@ -55,7 +55,8 @@ app.settle()
 // --- cell grid -> styled runs ------------------------------------------------
 
 const XTERM = (() => {
-  const base = [0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff]
+  // The 16 base colors use a readable dark-theme palette (pure xterm blue is unreadable on the page).
+  const base = [0x1e2127, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc9d1d9, 0x5c6370, 0xff7b86, 0xb1e18b, 0xf0d28a, 0x7cc4ff, 0xd78cf0, 0x6fd2de, 0xffffff]
   const t = base.map((n) => "#" + n.toString(16).padStart(6, "0"))
   const levels = [0, 95, 135, 175, 215, 255]
   for (const r of levels) for (const g of levels) for (const b of levels) t.push("#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""))
@@ -100,7 +101,8 @@ function serialize() {
         flush()
         curStyle = style
       }
-      cur += c.text
+      const wide = x + 1 < COLS && app.cell(x + 1, y).text === ""
+      cur += wide ? "\uE000" + c.text : /^[\x20-\x7e]*$/.test(c.text) ? c.text : "\uE001" + c.text
     }
     flush()
     rows.push(runs)
@@ -117,13 +119,28 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>wa tui preview (fixtur
   #screen{font:14px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;user-select:none;cursor:text;outline:none}
   .row{height:1.25em;overflow:hidden}
   .row span{white-space:pre}
-  #hint{position:fixed;left:8px;bottom:6px;font:11px ui-monospace,monospace;opacity:.5}
+  #wrap{bottom:20px}
+  i.w1,i.w2{display:inline-block;overflow:hidden;vertical-align:top;font-style:normal;white-space:pre}
+  i.w1{width:1ch} i.w2{width:2ch}
+  #hint{position:fixed;left:8px;bottom:3px;font:11px ui-monospace,monospace;opacity:.5}
 </style>
 <div id="wrap"><div id="screen"></div></div>
 <div id="hint">wa tui preview, synthetic fixture data. Click to focus; keys go to the app.</div>
 <script>
 const screen = document.getElementById("screen");
-const esc = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const e1 = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+// \uE000 marks a double-width glyph and \uE001 a single-width non-ASCII one: each is pinned to
+// its cell width so a font that measures it differently cannot shift the columns.
+function esc(s) {
+  let out = "", mode = "";
+  for (const ch of s) {
+    if (ch === "\uE000") mode = "w2";
+    else if (ch === "\uE001") mode = "w1";
+    else if (mode) { out += '<i class="' + mode + '">' + e1(ch) + "</i>"; mode = ""; }
+    else out += e1(ch);
+  }
+  return out;
+}
 function render(g) {
   let html = "";
   for (const line of g.grid) {
@@ -134,7 +151,9 @@ function render(g) {
   screen.innerHTML = html;
   screen.dataset.cols = g.cols; screen.dataset.rows = g.rows; screen.dataset.locale = g.locale;
 }
-function post(url, body) { return fetch(url, { method: "POST", body: JSON.stringify(body) }); }
+// One request at a time, in order: concurrent POSTs would reach the app out of order.
+let chain = Promise.resolve();
+function post(url, body) { chain = chain.then(() => fetch(url, { method: "POST", body: JSON.stringify(body) })).catch(() => {}); return chain; }
 const es = new EventSource("/events");
 es.onmessage = (e) => render(JSON.parse(e.data));
 const SPECIAL = {
@@ -183,6 +202,10 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && url.pathname === "/") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
     res.end(PAGE)
+    return
+  }
+  if (req.method === "GET" && url.pathname === "/favicon.ico") {
+    res.writeHead(204).end()
     return
   }
   if (req.method === "GET" && url.pathname === "/events") {
