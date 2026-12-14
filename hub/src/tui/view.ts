@@ -76,6 +76,8 @@ export interface TranscriptRow {
   /** The time shown after a sender's name on a head row. */
   time: string
   own: boolean
+  /** The message this row belongs to (a head row: the first message of its run). */
+  msgId?: string
 }
 
 /**
@@ -108,20 +110,34 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
         text: msg.fromMe ? t("transcript.you") : msg.senderName || msg.sender,
         time: fmtTime(msg.time),
         own: msg.fromMe,
+        msgId: msg.id,
       })
     }
     if (msg.replyTo) {
       const quoted = truncate(`│ ${findQuoted(list, msg, t)}`, width)
-      out.push({ kind: "quote", text: quoted, time: "", own: msg.fromMe })
+      out.push({ kind: "quote", text: quoted, time: "", own: msg.fromMe, msgId: msg.id })
     }
     const body = msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
     const lines = wrap(body, width)
     if (lines.length === 0) lines.push("")
-    for (const line of lines) out.push({ kind: "body", text: line, time: "", own: msg.fromMe })
+    for (const line of lines) out.push({ kind: "body", text: line, time: "", own: msg.fromMe, msgId: msg.id })
     previousSender = msg.sender
     previousFromMe = msg.fromMe
   }
   return out
+}
+
+function pad2n(n: number): string {
+  return n < 10 ? `0${n}` : String(n)
+}
+
+/** One message as WhatsApp Web pastes it: `[14:32, 15/1/2027] Ana: text`. */
+export function copyLine(msg: MessageView, t: Translate): string {
+  const d = new Date(msg.time * 1000)
+  const stamp = `${pad2n(d.getHours())}:${pad2n(d.getMinutes())}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`
+  const who = msg.fromMe ? t("transcript.you") : msg.senderName || msg.sender
+  const body = msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
+  return `[${stamp}] ${who}: ${body}`
 }
 
 /** The text of the message a message replies to, when it is in view. */
@@ -134,7 +150,14 @@ function findQuoted(list: MessageView[], msg: MessageView, t: Translate): string
 }
 
 /** Draws the rows of a transcript that fall in `rect`, from row `offset`. */
-export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow[], offset: number): void {
+export interface RowMarks {
+  /** Messages marked for copying. */
+  marked: ReadonlySet<string>
+  /** The message the selection cursor is on, or "". */
+  cursor: string
+}
+
+export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow[], offset: number, marks?: RowMarks): void {
   const theme = frame.theme
   const box = boxOf(rect)
   for (let i = 0; i < box.rows; i++) {
@@ -163,9 +186,16 @@ export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow
       case "quote":
         text(frame, box.x + 2, y, row.text, theme.muted, line)
         break
-      case "body":
-        text(frame, box.x + 2, y, row.text, theme.selected, line)
+      case "body": {
+        const marked = marks !== undefined && row.msgId !== undefined && marks.marked.has(row.msgId)
+        text(frame, box.x + 2, y, row.text, marked ? { ...(theme.selected as StyleInput), inverse: true } : theme.selected, line)
         break
+      }
+    }
+    if (marks && row.msgId !== undefined && row.kind !== "head" && row.kind !== "day" && row.kind !== "gap") {
+      const marked = marks.marked.has(row.msgId)
+      const here = marks.cursor === row.msgId
+      if (marked || here) text(frame, box.x, y, `${here ? "▌" : " "}${marked ? "✓" : " "}`.slice(0, 2), here ? theme.primary : theme.success, line)
     }
   }
 }
@@ -276,6 +306,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   if (state.mode === "help") line = t("footer.helpClose")
   else if (state.mode === "confirm") line = t("footer.confirm")
   else if (state.mode === "filter") line = t("footer.filter")
+  else if (state.select.active) line = t("footer.select")
   else if (state.pane === "composer") {
     line = fitHints(
       [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
@@ -288,6 +319,8 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("top", "hint.top"),
         hint("bottom", "hint.end"),
         hint("auto_compose", "hint.compose"),
+        hint("select_mode", "hint.select"),
+        hint("copy_name", "hint.copyName"),
         hint("discard_draft", "hint.discardDraft"),
         hint("tab", "hint.pane"),
         hint("cancel", "hint.back"),
@@ -303,6 +336,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("find", "hint.filter"),
         hint("auto_compose", "hint.compose"),
         hint("toggle_archived", "hint.archived"),
+        hint("copy_name", "hint.copyName"),
         hint("mark_read", "hint.read"),
         hint("next_unread", "hint.unread"),
         hint("tab", "hint.pane"),
