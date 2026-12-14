@@ -69,6 +69,8 @@ function format(locale: string, source: string, values: Values | undefined): str
 export interface I18n {
   locale: string
   t: Translate
+  /** A calendar day in the locale's own form ("3 Mar 2026", "3 mars 2026", "2026年3月3日"). */
+  date: (date: Date) => string
 }
 
 export interface I18nOptions {
@@ -103,5 +105,20 @@ export function createI18n(options: I18nOptions = {}): I18n {
       return key
     }
   }
-  return { locale, t }
+  return { locale, t, date: dateFormatter(locale) }
+}
+
+const ENGLISH_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/** The day formatter for a locale. English keeps the fixed "3 Mar 2026" form; others use the platform's CLDR data. */
+function dateFormatter(locale: string): (date: Date) => string {
+  if (locale === SOURCE_LOCALE) {
+    return (date) => `${date.getDate()} ${ENGLISH_MONTHS[date.getMonth()]} ${date.getFullYear()}`
+  }
+  try {
+    const intl = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" })
+    return (date) => intl.format(date)
+  } catch {
+    return dateFormatter(SOURCE_LOCALE)
+  }
 }
