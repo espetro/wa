@@ -18,6 +18,7 @@ import { spawn } from "node:child_process"
 import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
+import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
 import {
@@ -72,13 +73,29 @@ export interface RunTuiOptions {
 /** The focus: the chat list, the transcript, or the composer. */
 export type Pane = "list" | "thread" | "composer"
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
-export type Mode = "normal" | "filter" | "help" | "confirm"
+export type Mode = "normal" | "filter" | "help" | "confirm" | "auth"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
   text: string
   queuedAt: number
   error: string
+}
+
+/** What the hub says about the WhatsApp link (`auth.state`). Not in the real hub yet: fixture only. */
+export interface AuthInfo {
+  state: "linked" | "unlinked" | "pairing"
+  mode: "qr" | "code"
+  phone: string
+  qr: string
+  code: string
+}
+
+export interface AuthState {
+  info: AuthInfo | null
+  /** Asking to confirm a log out. */
+  confirmLogout: boolean
+  busy: boolean
 }
 
 /** The transcript's selection mode: a cursor over messages and the ones marked for copying. */
@@ -104,6 +121,7 @@ export interface TuiState {
   /** The list shows archived chats instead of active ones. */
   showArchived: boolean
   select: SelectState
+  auth: AuthState
   /** The composer's `:shortcode` picker: the highlighted row, and a query the user dismissed. */
   emoji: { index: number; dismissed: string }
   /** The picker is showing; set each frame for the footer. */
@@ -245,6 +263,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     filter: "",
     showArchived: false,
     select: { active: false, cursor: "", marked: [] },
+    auth: { info: null, confirmLogout: false, busy: false },
     emoji: { index: 0, dismissed: "" },
     emojiOpen: false,
     lastCopied: "",
@@ -732,6 +751,88 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.emoji = { index: 0, dismissed: "" }
   }
 
+  // --- WhatsApp link (login / logout) -------------------------------------------------------
+  // Talks to `auth.state`, `auth.login` and `auth.logout`. The real hub has none of them yet, so
+  // against it the dialog never opens and a notice says so. Nothing here pairs by itself.
+
+  let authTimer: ReturnType<typeof setTimeout> | null = null
+
+  function parseAuth(raw: unknown): AuthInfo {
+    const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+    const st = str(r.state)
+    return {
+      state: st === "linked" || st === "pairing" ? st : "unlinked",
+      mode: str(r.mode) === "code" ? "code" : "qr",
+      phone: str(r.phone),
+      qr: str(r.qr),
+      code: str(r.code),
+    }
+  }
+
+  function stopAuthPoll(): void {
+    if (authTimer) clearTimeout(authTimer)
+    authTimer = null
+  }
+
+  async function authCall(method: string, params?: Record<string, unknown>): Promise<boolean> {
+    state.auth.busy = true
+    try {
+      const raw = await conn.call(method, params)
+      if (stopped) return false
+      const was = state.auth.info?.state
+      state.auth.info = parseAuth(raw)
+      if (was === "pairing" && state.auth.info.state === "linked") {
+        state.notice = t("notice.linked")
+        void refresh()
+      }
+      return true
+    } catch (err) {
+      if (!stopped) state.notice = t("notice.authUnsupported")
+      void err
+      return false
+    } finally {
+      state.auth.busy = false
+      redraw()
+    }
+  }
+
+  function pollAuth(): void {
+    stopAuthPoll()
+    authTimer = setTimeout(async () => {
+      if (state.mode !== "auth" || stopped) return
+      await authCall("auth.state")
+      pollAuth()
+    }, 1500)
+  }
+
+  async function openAuth(): Promise<void> {
+    if (!(await authCall("auth.state"))) return
+    state.auth.confirmLogout = false
+    state.mode = "auth"
+    pollAuth()
+    redraw()
+  }
+
+  function closeAuth(): void {
+    stopAuthPoll()
+    state.auth.confirmLogout = false
+    if (state.mode === "auth") state.mode = "normal"
+    redraw()
+  }
+
+  async function authLogin(mode: "qr" | "code"): Promise<void> {
+    if (state.auth.info?.state === "linked") return
+    await authCall("auth.login", { mode })
+  }
+
+  async function authLogout(): Promise<void> {
+    state.auth.confirmLogout = false
+    if (await authCall("auth.logout")) {
+      state.hubConnected = false
+      state.notice = t("notice.loggedOut")
+    }
+  }
+
   function copyText(value: string): void {
     state.lastCopied = value
     lastFrame?.copy(value)
@@ -912,6 +1013,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "copy_name":
         copyChatName()
         return true
+      case "auth":
+        void openAuth()
+        return true
       case "toggle_archived":
         toggleArchived()
         return true
@@ -1007,7 +1111,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (key.mouse) return false
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
-    if (state.mode === "help" || state.mode === "confirm") return true
+    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth") return true
     if (state.mode === "filter") {
       if (helpChord(key)) return runAction("toggle_help", quit)
       if (key.name === "escape") return back()
@@ -1265,6 +1369,95 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     )
   }
 
+  function drawAuthDialog(frame: Frame): void {
+    const open = state.mode === "auth"
+    Dialog.Root(
+      frame,
+      {
+        id: "auth",
+        label: t("dialog.authTitle"),
+        open,
+        title: ` ${t("dialog.authTitle")} `,
+        onOpenChange: (next) => {
+          if (!next && state.mode === "auth") closeAuth()
+        },
+        keys: (key) => {
+          if (key.event === "release" || key.name !== "char") return false
+          const info = state.auth.info
+          if (state.auth.confirmLogout) {
+            if (key.text === "y") void authLogout()
+            else if (key.text === "n") state.auth.confirmLogout = false
+            else return false
+            redraw()
+            return true
+          }
+          if (key.text === "r") void authLogin("qr")
+          else if (key.text === "c") void authLogin("code")
+          else if (key.text === "o" && info?.state === "linked") state.auth.confirmLogout = true
+          else if (key.text === "q") closeAuth()
+          else return false
+          redraw()
+          return true
+        },
+      },
+      (root) => {
+        if (!open) return
+        const info = state.auth.info
+        const matrix = info && info.state === "pairing" && info.mode === "qr" && info.qr !== "" ? qrMatrix(info.qr) : null
+        const cells = matrix ? qrCells(matrix) : []
+        const qrColumns = matrix ? (matrix[0]?.length ?? 0) : 0
+        const wantRows = 4 + (matrix ? cells.length + 2 : 4)
+        const width = Math.min(frame.rect.columns - 2, Math.max(58, qrColumns + 4))
+        const height = Math.min(frame.rect.rows - 2, wantRows)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          let y = inner.y
+          const line = (value: string, style: StyleInput = theme.selected): void => {
+            if (y < inner.y + inner.rows) text(frame, inner.x, y, truncate(value, inner.columns), style, inner)
+            y += 1
+          }
+          if (!info) {
+            line(t("dialog.authLoading"), theme.muted)
+            return
+          }
+          if (state.auth.confirmLogout) {
+            line(t("dialog.authLogoutAsk"), theme.warning)
+            y += 1
+            line(t("dialog.authLogoutKeys"))
+            return
+          }
+          if (info.state === "linked") {
+            line(t("dialog.authLinked", { phone: info.phone }), theme.success)
+            y += 1
+            line(t("footer.auth"), theme.muted)
+          } else if (info.state === "unlinked") {
+            line(t("dialog.authUnlinked"))
+          } else if (matrix) {
+            line(t("dialog.authScan"), theme.heading)
+            const room = inner.rows - (y - inner.y) - 1
+            if (cells.length > room || qrColumns > inner.columns) {
+              line(t("dialog.authBigger"), theme.warning)
+            } else {
+              const left = inner.x + Math.floor((inner.columns - qrColumns) / 2)
+              cells.forEach((row) => {
+                row.forEach((cell, x) => text(frame, left + x, y, "▀", { fg: cell.fg, bg: cell.bg }, inner))
+                y += 1
+              })
+            }
+            line(t("footer.auth"), theme.muted)
+          } else {
+            line(t("dialog.authCode"), theme.heading)
+            y += 1
+            line(`    ${info.code}`, theme.primary)
+            y += 1
+            line(t("footer.auth"), theme.muted)
+          }
+        })
+      },
+    )
+  }
+
   function drawDialogs(frame: Frame): void {
     const helpOpen = state.mode === "help"
     Dialog.Root(
@@ -1301,6 +1494,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         })
       },
     )
+    drawAuthDialog(frame)
     const confirmOpen = state.mode === "confirm"
     const draft = currentDraft()
     Dialog.Root(
@@ -1343,7 +1537,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   /** Moves tui's focus to the pane the state names, once, after the frame's parts are drawn. */
   function applyFocus(frame: Frame): void {
     if (!focusDirty) return
-    if (state.mode === "help" || state.mode === "confirm") return
+    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth") return
     const id = state.mode === "filter" ? "filter" : state.pane === "list" ? "chats" : state.pane === "thread" ? "transcript" : "composer"
     // Stays dirty until the part is drawn: the list does not exist before the first chats arrive.
     if (frame.focus(id)) focusDirty = false
@@ -1381,6 +1575,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     },
     stop() {
       stopped = true
+      stopAuthPoll()
       conn.close()
     },
     refresh,

@@ -1,6 +1,7 @@
 {
   "action": {
     "archive_chat": "archive",
+    "auth": "link / unlink WhatsApp",
     "auto_compose": "compose",
     "bottom": "bottom",
     "cancel": "back one level",
@@ -43,6 +44,15 @@
     "staleDraftDiscard": "new message since this draft; discard it first (x)"
   },
   "dialog": {
+    "authBigger": "Make the terminal larger to show the QR code",
+    "authCode": "On the phone: Linked devices > Link with phone number, then enter",
+    "authLinked": "Linked to WhatsApp {phone}",
+    "authLoading": "asking the hub…",
+    "authLogoutAsk": "Log out? This unlinks this device; linking again needs the phone.",
+    "authLogoutKeys": "y log out · n or esc keep linked",
+    "authScan": "Scan with WhatsApp > Linked devices > Link a device",
+    "authTitle": "WhatsApp link",
+    "authUnlinked": "Not linked. Press r for a QR code or c for a pairing code.",
     "discardKeys": "y discard · n or esc keep",
     "discardQuestion": "Discard the draft from {agent}?",
     "discardTitle": "discard draft",
@@ -50,6 +60,7 @@
     "nothingToDiscard": "Nothing to discard"
   },
   "footer": {
+    "auth": "r qr · c code · o log out · esc close",
     "back": "esc back",
     "confirm": "y confirm · n/esc cancel",
     "emoji": "↑↓ pick · enter insert · esc dismiss",
@@ -61,6 +72,7 @@
   },
   "hint": {
     "archived": "archived",
+    "auth": "link",
     "back": "back",
     "compose": "compose",
     "copyName": "copy name",
@@ -96,10 +108,13 @@
     "approved": "draft approved and sent",
     "approving": "approving draft...",
     "archiveUnsupported": "archive is not supported by the hub yet",
+    "authUnsupported": "this hub cannot link or unlink yet (use wa pair)",
     "copied": "{count, plural, one {# message copied} other {# messages copied}}",
     "copiedName": "copied chat name",
     "deleteUnsupported": "delete is not supported by the hub yet",
     "discarded": "draft discarded",
+    "linked": "linked",
+    "loggedOut": "logged out",
     "noAgentDraft": "no agent draft in this chat",
     "noMessages": "no messages to select",
     "noUnread": "no unread chats",

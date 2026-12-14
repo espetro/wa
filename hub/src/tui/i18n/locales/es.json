@@ -1,6 +1,7 @@
 {
   "action": {
     "archive_chat": "archivar",
+    "auth": "vincular / desvincular WhatsApp",
     "auto_compose": "redactar",
     "bottom": "final",
     "cancel": "volver un nivel",
@@ -43,6 +44,15 @@
     "staleDraftDiscard": "hay un mensaje nuevo desde este borrador; descártalo primero (x)"
   },
   "dialog": {
+    "authBigger": "Agranda la terminal para mostrar el código QR",
+    "authCode": "En el teléfono: Dispositivos vinculados > Vincular con número, e introduce",
+    "authLinked": "Vinculado a WhatsApp {phone}",
+    "authLoading": "consultando al hub…",
+    "authLogoutAsk": "¿Cerrar sesión? Se desvincula este dispositivo; vincular de nuevo requiere el teléfono.",
+    "authLogoutKeys": "y cerrar sesión · n o esc mantener vinculado",
+    "authScan": "Escanea con WhatsApp > Dispositivos vinculados > Vincular un dispositivo",
+    "authTitle": "vínculo de WhatsApp",
+    "authUnlinked": "Sin vincular. Pulsa r para un código QR o c para un código de emparejamiento.",
     "discardKeys": "y descartar · n o esc conservar",
     "discardQuestion": "¿Descartar el borrador de {agent}?",
     "discardTitle": "descartar borrador",
@@ -50,6 +60,7 @@
     "nothingToDiscard": "Nada que descartar"
   },
   "footer": {
+    "auth": "r qr · c código · o cerrar sesión · esc cerrar",
     "back": "esc volver",
     "confirm": "y confirmar · n/esc cancelar",
     "emoji": "↑↓ elegir · enter insertar · esc cerrar",
@@ -61,6 +72,7 @@
   },
   "hint": {
     "archived": "archivados",
+    "auth": "vincular",
     "back": "volver",
     "compose": "redactar",
     "copyName": "copiar nombre",
@@ -96,10 +108,13 @@
     "approved": "borrador aprobado y enviado",
     "approving": "aprobando borrador...",
     "archiveUnsupported": "el hub aún no admite archivar",
+    "authUnsupported": "este hub aún no puede vincular ni desvincular (usa wa pair)",
     "copied": "{count, plural, one {# mensaje copiado} other {# mensajes copiados}}",
     "copiedName": "nombre del chat copiado",
     "deleteUnsupported": "el hub aún no admite eliminar",
     "discarded": "borrador descartado",
+    "linked": "vinculado",
+    "loggedOut": "sesión cerrada",
     "noAgentDraft": "no hay borrador de agente en este chat",
     "noMessages": "no hay mensajes para seleccionar",
     "noUnread": "no hay chats sin leer",

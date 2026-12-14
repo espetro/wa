@@ -48,7 +48,20 @@ export interface FakeDraft {
   history: { text: string; at: number }[]
 }
 
+/** The fake link state behind `auth.state`, `auth.login` and `auth.logout`. Fixture only: the real hub has no such methods yet. */
+export interface FakeAuth {
+  state: "linked" | "unlinked" | "pairing"
+  mode: "qr" | "code"
+  phone: string
+  /** When pairing, the fake links itself after this many ms (0: never, a test flips `state`). */
+  autoLinkMs: number
+  linkAt: number
+  logins: number
+}
+
 export interface FakeHubExtOptions {
+  /** Enables the fake `auth.*` methods; without it they answer like a hub that lacks them. */
+  auth?: Partial<FakeAuth>
   chats?: FakeChat[]
   messages?: Record<string, FakeMessage[]>
   drafts?: FakeDraft[]
@@ -68,6 +81,7 @@ export interface FakeHubExt {
   chats: FakeChat[]
   messages: Record<string, FakeMessage[]>
   drafts: FakeDraft[]
+  auth: FakeAuth
   requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
   push(event: Record<string, unknown>): void
   /** Drop all live connections, as a hub restart would. */
@@ -87,6 +101,7 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
   const errors = opts.errors ?? {}
   const delays = opts.delays ?? {}
   const events = opts.events ?? []
+  const auth: FakeAuth = { state: "linked", mode: "qr", phone: "+00 000 000 000", autoLinkMs: 0, linkAt: 0, logins: 0, ...opts.auth }
 
   const server: Server = createServer((sock) => {
     sockets.add(sock)
@@ -231,6 +246,34 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
         reply({ result: { ok: true } })
         return
       }
+      case "auth.state":
+      case "auth.login":
+      case "auth.logout": {
+        if (!opts.auth) {
+          reply({ error: { code: "bad_request", message: `unknown method ${method}` } })
+          return
+        }
+        if (method === "auth.login") {
+          auth.state = "pairing"
+          auth.mode = params.mode === "code" ? "code" : "qr"
+          auth.logins += 1
+          auth.linkAt = auth.autoLinkMs > 0 ? Date.now() + auth.autoLinkMs : 0
+        } else if (method === "auth.logout") {
+          auth.state = "unlinked"
+          auth.linkAt = 0
+        } else if (auth.state === "pairing" && auth.linkAt > 0 && Date.now() >= auth.linkAt) {
+          auth.state = "linked"
+        }
+        const view: Record<string, unknown> = { state: auth.state }
+        if (auth.state === "linked") view.phone = auth.phone
+        if (auth.state === "pairing") {
+          view.mode = auth.mode
+          if (auth.mode === "qr") view.qr = `2@fixture-qr-${auth.logins},${"AbCdEf0123456789+/=".repeat(6)},fake-noise-key,fake-adv-secret`
+          else view.code = "FAKE-1234"
+        }
+        reply({ result: view })
+        return
+      }
       case "subscribe": {
         reply({ result: { subscribed: true } })
         subscribers.add(sock)
@@ -250,6 +293,7 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
     chats,
     messages,
     drafts,
+    auth,
     requests,
     push(event: Record<string, unknown>) {
       for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")

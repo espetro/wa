@@ -305,6 +305,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   let line: string
   if (state.mode === "help") line = t("footer.helpClose")
   else if (state.mode === "confirm") line = t("footer.confirm")
+  else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : t("footer.auth")
   else if (state.mode === "filter") line = t("footer.filter")
   else if (state.select.active) line = t("footer.select")
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
@@ -338,6 +339,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("auto_compose", "hint.compose"),
         hint("toggle_archived", "hint.archived"),
         hint("copy_name", "hint.copyName"),
+        hint("auth", "hint.auth"),
         hint("mark_read", "hint.read"),
         hint("next_unread", "hint.unread"),
         hint("tab", "hint.pane"),
