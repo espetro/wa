@@ -538,10 +538,10 @@ test("reaching the top of the thread loads older messages with before as a strin
     id: `old${index}`,
     chat: "p_2",
     chatName: "boss",
-    sender: "p_c",
-    senderName: "Bo",
+    sender: "p_d",
+    senderName: "Al",
     fromMe: false,
-    text: `older ${index}`,
+    text: index === 2 ? `older 2 ${"wrapped words ".repeat(12)}` : `older ${index}`,
     time: 1799990000 + index * 60,
     hasMedia: false,
   }))
@@ -565,6 +565,7 @@ test("reaching the top of the thread loads older messages with before as a strin
     assert.equal(h.controller.state.selectedChat, "p_2")
     assert.equal(h.controller.state.messages.p_2?.length, 50)
     assert.equal(h.controller.state.pane, "thread", "enter opens the chat and focuses its transcript")
+    const totalBefore = h.controller.state.transcript.total
     h.app.press("g")
     await settle()
     h.app.settle()
@@ -576,7 +577,11 @@ test("reaching the top of the thread loads older messages with before as a strin
     assert.equal(readOlder.params.before, String(1800000000))
     assert.equal(h.controller.state.messages.p_2?.length, 55)
     // The view stays anchored on what was being read; the older rows are just above it.
-    assert.equal(h.controller.state.transcript.offset, 7, "7 rows were prepended: a day rule, a head and 5 messages")
+    // The row count comes from the view's own total, so wrapped rows are included and nothing
+    // depends on the local time zone (a day rule appears only when the day changes).
+    const prepended = h.controller.state.transcript.total - totalBefore
+    assert.ok(prepended > older.length, "the wrapped older message adds more rows than messages")
+    assert.equal(h.controller.state.transcript.offset, prepended, "the view stays on the row it was reading")
     assert.ok(!h.screen().join("\n").includes("older 4"))
     for (let step = 0; step < 3; step++) h.app.press("k")
     h.app.settle()
