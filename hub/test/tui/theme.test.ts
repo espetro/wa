@@ -44,7 +44,7 @@ test("no rendered cell carries an RGB or truecolor style, in light, dark or NO_C
   const previousNoColor = process.env.NO_COLOR
   try {
     for (const background of ["#1e1e1e", "#fafafa", undefined]) {
-      const controller = createTui({ socket: hub.path, token: TUI_TOKEN })
+      const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN })
       const app = createTestApp({
         columns: 120,
         rows: 24,
@@ -64,7 +64,7 @@ test("no rendered cell carries an RGB or truecolor style, in light, dark or NO_C
     }
 
     process.env.NO_COLOR = "1"
-    const controller = createTui({ socket: hub.path, token: TUI_TOKEN })
+    const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN })
     const app = createTestApp({
       columns: 120,
       rows: 24,
