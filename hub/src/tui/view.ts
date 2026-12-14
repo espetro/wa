@@ -1,7 +1,7 @@
 // The TUI's drawing. Every color here comes from the theme's roles, which are
 // ANSI palette indexes and the terminal's default fg/bg: no RGB anywhere.
 
-import { type Frame, type Rect, type StyleInput, text, truncate, widthOf, wrap } from "tui"
+import { type Frame, type Rect, type StyleInput, type Theme, text, truncate, widthOf, wrap } from "tui"
 import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { type ActionId, type Keymap } from "./keymap.ts"
 import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
@@ -178,10 +178,11 @@ export function drawRule(
   labelStyle: StyleInput,
   status: string,
   statusStyle: StyleInput,
+  ruleStyle?: StyleInput,
 ): void {
   const theme = frame.theme
   const box = boxOf(rect)
-  text(frame, box.x, box.y, "─".repeat(box.columns), theme.muted, rect)
+  text(frame, box.x, box.y, "─".repeat(box.columns), ruleStyle ?? theme.muted, rect)
   const left = ` ${truncate(label, Math.max(1, box.columns - 6))} `
   text(frame, box.x + 1, box.y, left, labelStyle, rect)
   if (status !== "") {
@@ -191,16 +192,29 @@ export function drawRule(
   }
 }
 
-/** A pane's title row; the focused pane's is drawn in the selection style. */
+/**
+ * The one style of a focused pane's title: the theme's accent (primary) swapped, so the row reads
+ * as a solid accent bar. Unfocused titles are dim. The same function serves keys, mouse and
+ * programmatic focus, since all of them end in `state.pane`.
+ */
+export function focusStyle(theme: Theme): StyleInput {
+  return { ...(theme.primary as StyleInput), bold: true, inverse: true }
+}
+
+/** The glyph that marks the focused pane in the title row, so a monochrome terminal sees it too. */
+export const FOCUS_MARK = "▶"
+
+/** A pane's title row: an accent bar with a mark when focused, a dim label when not. */
 export function drawTitle(frame: Frame, rect: Rect, title: string, right: string, focused: boolean): void {
   const theme = frame.theme
   const box = boxOf(rect)
-  const style = focused ? theme.selection : theme.heading
+  const style = focused ? focusStyle(theme) : theme.muted
   text(frame, box.x, box.y, " ".repeat(box.columns), style, rect)
-  text(frame, box.x, box.y, ` ${truncate(title, Math.max(1, box.columns - 2))}`, style, rect)
+  const lead = focused ? `${FOCUS_MARK} ` : "  "
+  text(frame, box.x, box.y, ` ${lead}${truncate(title, Math.max(1, box.columns - 4))}`, style, rect)
   if (right !== "") {
     const rightWidth = widthOf(right)
-    if (box.columns > widthOf(title) + rightWidth + 4) {
+    if (box.columns > widthOf(title) + rightWidth + 6) {
       text(frame, box.x + box.columns - rightWidth - 1, box.y, right, style, rect)
     }
   }
@@ -245,6 +259,12 @@ export function fitHints(parts: readonly string[], columns: number, separator = 
   return help ?? ""
 }
 
+/** The first help key that can be pressed while typing: not a plain character (`?` is text there). */
+export function helpKeyIn(keymap: Keymap): string {
+  const keys = keymap.bindings.toggle_help
+  return keys.find((key) => key.includes("+") || /^f\d+$/.test(key)) ?? keys[0] ?? "ctrl+g"
+}
+
 /** The which-key footer: what the keys do in the focused pane. */
 export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Keymap): void {
   const theme = frame.theme
@@ -258,7 +278,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.mode === "filter") line = t("footer.filter")
   else if (state.pane === "composer") {
     line = fitHints(
-      [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), ...hintParts(keymap, [hint("toggle_help", "hint.help")])],
+      [t("footer.send"), t("footer.newline"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
       room,
     )
   } else if (state.pane === "thread") {
