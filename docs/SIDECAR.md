@@ -24,6 +24,7 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. Derived from `tmp/whatsapp-tui`
 | Method | Params | Result |
 |---|---|---|
 | `status` | none | `{"connected": bool, "send_allowed": bool}` |
+| `health` | none | `{"health": Health, "send_allowed": bool}`, see below; optional: against a sidecar without it the adapter falls back to `status` |
 | `chats` | `limit` (optional int) | `[Chat]`, pinned first then newest |
 | `messages` | `chat` (required); `limit` (default 50, max 1000); `before` (unix seconds, older pages) | `[Message]`, oldest first |
 | `search` | `query` (required); `chat` (optional, one chat only); `limit` (optional) | `[Message]` with every word, newest first |
@@ -92,3 +93,12 @@ After `subscribe` ack, each event is one id-less line (`EventJSON`):
 - Every request times out after 15s by default (`timeoutMs` option).
 - `send(chat, text, {replyTo})` maps to `reply` when `replyTo` is set, else `send`.
 - `markRead(chat, read)` maps to `mark_read` / `mark_unread`.
+
+## Health
+
+Added in whatsapp-tui branch `agent/sidecar-status` (`internal/messages/health.go`, method `health`, documented in its `docs/API.md`). `WaSidecar.health()` parses it into `NetHealth` (`hub/src/health.ts`); `status` is unchanged and still used for capabilities.
+
+What whatsmeow exposes, and what it does not:
+
+- Exposed: `Connected`, `Disconnected` (no reason), `LoggedOut` (with reason code), `StreamReplaced`, `ClientOutdated`, `TemporaryBan`, `ConnectFailure`, `StreamError`, `KeepAliveTimeout`/`KeepAliveRestored`, `OfflineSyncPreview` (pending counts) and `OfflineSyncCompleted`, `HistorySync` chunks with a `Progress` percentage, `Store.ID` (session exists) and `Store.PushName`.
+- Not exposed: an end-of-history-sync event, a reason on `Disconnected`, the next reconnect time (the sidecar owns the backoff loop, so it records it), and whether the phone itself is online. `syncing` therefore ends when offline sync completes, or history reaches 100%, or no chunk arrived for 90 s.

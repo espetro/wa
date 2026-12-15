@@ -21,6 +21,14 @@ The rig never reaches the real hub. It does not import the CLI's socket or token
 - `--cols` and `--rows` or `WA_PREVIEW_COLS` and `WA_PREVIEW_ROWS`, default 120x36; use them to check the narrow, normal, wide and short layout tiers
 - `--lang` or `WA_LANG`, for the chrome language: en, es, de, fr, pt-BR, hi or zh-CN (see `docs/I18N.md`; Devanagari is clipped and loosely spaced in the page because the monospace font has no glyphs for it)
 
+## Client health states
+
+The fake hub answers the hub's `health` method for any state of the model, so the status bar and the health dialog (`H`) can be previewed and screenshotted in each one.
+
+- `--health <state>` or `WA_PREVIEW_HEALTH`: start in one of `ready`, `syncing`, `connecting`, `reconnecting`, `logged_out`, `error`, `sidecar_down`, `disconnected`. `--health cycle` steps to the next state every 6 s.
+- `GET /health?state=<state>` switches the state live; the TUI picks it up within 0.5 s (the rig polls fast). A bad state answers 400 with the list.
+- In tests, `startFakeHubExt({ health: "error" })` and `hub.health = "ready"`; `healthMethod: false` makes the hub answer like one that predates `health`. The CLI fake hub (`test/cli/fake-hub.ts`) takes the same `health` option. The invented payloads live in `test/health-fixtures.ts`: no real account, no real errors.
+
 ## Endpoints
 
 - `GET /` the page, `GET /events` the SSE grid stream, `GET /snapshot` the current grid plus plain text lines
