@@ -180,15 +180,21 @@ export class HubClient {
     await this.connect()
     const id = ++this.nextId
     const params: Record<string, unknown> = events && events.length > 0 ? { events } : {}
-    await new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new HubError("unavailable", "timeout calling subscribe"))
-      }, this.timeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
-      this.sock?.write(JSON.stringify({ id, method: "subscribe", params, auth: this.token }) + "\n")
-    })
+    // Registered before the ack: events that share a chunk with the ack would otherwise be dropped.
     this.eventHandlers.push(onEvent)
+    try {
+      await new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id)
+          reject(new HubError("unavailable", "timeout calling subscribe"))
+        }, this.timeoutMs)
+        this.pending.set(id, { resolve, reject, timer })
+        this.sock?.write(JSON.stringify({ id, method: "subscribe", params, auth: this.token }) + "\n")
+      })
+    } catch (e) {
+      this.eventHandlers = this.eventHandlers.filter((h) => h !== onEvent)
+      throw e
+    }
   }
 
   onClose(fn: (err: Error) => void): void {
