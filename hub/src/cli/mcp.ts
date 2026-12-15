@@ -4,6 +4,7 @@
 // It exposes ONLY read and draft tools. There is deliberately no send or
 // approve tool: agents may prepare a draft, a human reviews and sends it.
 
+import { fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
 
@@ -31,7 +32,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "wa_status",
     description:
-      "Is the WhatsApp session connected, and does this profile allow sending? Read-only.",
+      "Client health, read-only. Returns state (logged_out, connecting, reconnecting, syncing, ready, error, sidecar_down, disconnected), connected, logged_in, since, last_error, reconnect and sync detail, a one-line summary, an actionable hint, diagnostics (socket and log paths) and whether this profile may send. Call it first when anything fails or looks empty.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -137,7 +138,7 @@ export async function callTool(
 ): Promise<unknown> {
   switch (name) {
     case "wa_status":
-      return client.call("status")
+      return fetchStatus(client)
     case "wa_chats": {
       const limit = numArg(args.limit, 20)
       return client.call("chats", { limit })

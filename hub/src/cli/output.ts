@@ -1,3 +1,5 @@
+import { healthFromWire, renderHealthLines } from "../health.ts"
+
 // Output shaping: JSON lines when stdout is not a TTY (or --json), compact
 // human text otherwise.
 
@@ -40,6 +42,12 @@ function field(row: Record<string, unknown>, key: string): string {
 }
 
 export function renderStatus(status: Record<string, unknown>): void {
+  const health = healthFromWire(status)
+  if (health) {
+    for (const line of renderHealthLines(health)) write(line)
+    return
+  }
+  // a hub without `health`: the legacy three lines
   write(`connected: ${status.connected ? "yes" : "no"}`)
   write(`send_allowed: ${status.send_allowed ? "yes" : "no"}`)
   write(`profile: ${text(status.profile)}`)
