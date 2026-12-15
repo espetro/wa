@@ -256,3 +256,80 @@ test("audit log contains no message text and no raw jids", async () => {
   assert.ok(!blob.includes(FAMILY.id), "audit leaks raw jid")
   assert.ok(!blob.includes("34699122190"), "audit leaks raw sender")
 })
+
+test("health: human gets the full structured state, additive state on status", async () => {
+  const rig = await setup()
+  rig.net.healthState = "syncing"
+  try {
+    const c = await Client.connect(rig.sockPath)
+    const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
+    assert.equal(h.v, 1)
+    assert.equal(h.state, "syncing")
+    assert.equal(h.send_allowed, true)
+    assert.equal(h.profile, "human")
+    assert.equal(h.account.jid, "15550001111@s.whatsapp.net")
+    assert.equal(h.sync.history_progress, 40)
+    assert.match(h.hint, /catching up/)
+    assert.equal(h.diagnostics.state_dir, rig.stateDir)
+    const st = (await c.request("status", {}, rig.humanToken)) as Record<string, unknown>
+    assert.equal(st.connected, true)
+    assert.equal(st.state, "syncing")
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
+test("health: agents see the state but not the linked account, and cannot send", async () => {
+  const rig = await setup()
+  rig.net.healthState = "ready"
+  try {
+    const { token } = await agentToken(rig, "reader")
+    const c = await Client.connect(rig.sockPath)
+    const h = (await c.request("health", {}, token)) as Record<string, any>
+    assert.equal(h.state, "ready")
+    assert.equal(h.send_allowed, false)
+    assert.equal(h.account, undefined)
+    assert.equal(JSON.stringify(h).includes("15550001111"), false)
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
+test("health: an adapter without health is described from status", async () => {
+  const rig = await setup()
+  rig.net.connected = false
+  try {
+    const c = await Client.connect(rig.sockPath)
+    const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
+    assert.equal(h.state, "disconnected")
+    assert.equal(h.source, "status-fallback")
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
+test("health: sidecar unreachable is sidecar_down with the reason", async () => {
+  const rig = await setup({
+    network: async () => {
+      throw new Error("connect ENOENT /tmp/none.sock")
+    },
+    reconnectMs: 10_000,
+  })
+  try {
+    await new Promise((r) => setTimeout(r, 50))
+    const c = await Client.connect(rig.sockPath)
+    const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
+    assert.equal(h.state, "sidecar_down")
+    assert.equal(h.source, "hub")
+    assert.match(h.last_error.message, /ENOENT/)
+    const st = (await c.request("status", {}, rig.humanToken)) as Record<string, unknown>
+    assert.equal(st.connected, false)
+    assert.equal(st.state, "sidecar_down")
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})

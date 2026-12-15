@@ -4,6 +4,7 @@
 // connection. Protocol reference: docs/SIDECAR.md (from tmp/whatsapp-tui
 // docs/API.md and internal/api/*.go).
 
+import { healthFromStatus, parseSidecarHealth, type NetHealth } from "../health.ts"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { connect, type Socket } from "node:net"
@@ -357,6 +358,19 @@ export class WaSidecar implements NetworkPort {
         markRead: true,
       },
     }
+  }
+
+  /** The sidecar's `health` method; an older sidecar without it is described from `status`. */
+  async health(): Promise<NetHealth> {
+    try {
+      const parsed = parseSidecarHealth(await this.request("health"))
+      if (parsed) return parsed
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (!/unknown method|unknown_method|not found/i.test(msg)) throw e
+    }
+    const st = await this.status()
+    return healthFromStatus(st.connected, Math.floor(Date.now() / 1000))
   }
 
   async chats(opts: { limit?: number } = {}): Promise<ChatSummary[]> {

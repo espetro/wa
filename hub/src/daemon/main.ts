@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
-import { WaSidecar } from "../adapters/wa-sidecar.ts"
+import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
 import { UnixSocketTransport } from "./transport.ts"
@@ -62,9 +62,11 @@ export interface MainOptions {
 export async function main(opts: MainOptions): Promise<Daemon> {
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profiles = opts.profiles ?? loadProfiles(opts.profilesPath ?? defaultProfilesPath())
+  const hubSocket = opts.socketPath ?? defaultSocketPath()
   const daemon = await Daemon.create({
     transport: new UnixSocketTransport(),
-    socketPath: opts.socketPath ?? defaultSocketPath(),
+    socketPath: hubSocket,
+    diagnostics: { hubSocket, sidecarSocket: sidecarSocketPath(), stateDir, hubLog: join(stateDir, "hub.log") },
     network: opts.network,
     profiles,
     stateDir,
