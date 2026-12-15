@@ -1,8 +1,7 @@
 // Locale resolution: which language the TUI chrome speaks.
 //
 // Order: explicit option, then WA_LANG, then WA_LOCALE, then the usual locale environment
-// variables (LC_ALL, LC_MESSAGES, LANG), then the browser's navigator.language (the web
-// preview), then English. Only locales with a catalog are picked; "es-MX" resolves to "es".
+// variables (LC_ALL, LC_MESSAGES, LANG), then English. Only locales with a catalog are picked; "es-MX" resolves to "es".
 
 export const SOURCE_LOCALE = "en"
 
@@ -28,13 +27,12 @@ export function matchLocale(requested: string, supported: readonly string[]): st
 export interface LocaleSources {
   explicit?: string | undefined
   env?: Record<string, string | undefined>
-  navigatorLanguage?: string | undefined
 }
 
 /** The ordered candidates, before matching against the supported list. */
 export function localeCandidates(sources: LocaleSources): string[] {
   const env = sources.env ?? {}
-  const raw = [sources.explicit, env.WA_LANG, env.WA_LOCALE, env.LC_ALL, env.LC_MESSAGES, env.LANG, sources.navigatorLanguage]
+  const raw = [sources.explicit, env.WA_LANG, env.WA_LOCALE, env.LC_ALL, env.LC_MESSAGES, env.LANG]
   const out: string[] = []
   for (const value of raw) {
     const locale = normalizeLocale(value)
