@@ -9,6 +9,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer, type Server, type Socket } from "node:net"
 
+import type { HealthState } from "../../src/health.ts"
+import { hubWire } from "../health-fixtures.ts"
+
 export const TUI_TOKEN = "tui-test-token"
 
 export interface FakeChat {
@@ -60,6 +63,10 @@ export interface FakeAuth {
 }
 
 export interface FakeHubExtOptions {
+  /** The client health state the fake hub presents (default `ready`); `hub.health` changes it live. Unset `healthMethod: false` makes the hub answer like one without `health`. */
+  health?: HealthState
+  /** false: answer `health` as an unknown method, like a hub that predates it. */
+  healthMethod?: boolean
   /** Enables the fake `auth.*` methods; without it they answer like a hub that lacks them. */
   auth?: Partial<FakeAuth>
   chats?: FakeChat[]
@@ -82,6 +89,8 @@ export interface FakeHubExt {
   messages: Record<string, FakeMessage[]>
   drafts: FakeDraft[]
   auth: FakeAuth
+  /** The state `health` reports; assign to change it. */
+  health: HealthState
   requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
   push(event: Record<string, unknown>): void
   /** Drop all live connections, as a hub restart would. */
@@ -101,6 +110,8 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
   const errors = opts.errors ?? {}
   const delays = opts.delays ?? {}
   const events = opts.events ?? []
+  const unixNow = (): number => Math.floor(Date.now() / 1000)
+  const live = { health: (opts.health ?? "ready") as HealthState }
   const auth: FakeAuth = { state: "linked", mode: "qr", phone: "+00 000 000 000", autoLinkMs: 0, linkAt: 0, logins: 0, ...opts.auth }
 
   const server: Server = createServer((sock) => {
@@ -162,7 +173,11 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
 
     switch (method) {
       case "status":
-        reply({ result: { connected: true, send_allowed: true, profile: "human" } })
+        reply({ result: { connected: live.health === "ready" || live.health === "syncing", send_allowed: true, profile: "human", state: live.health } })
+        return
+      case "health":
+        if (opts.healthMethod === false) reply({ error: { code: "bad_request", message: 'unknown method "health"' } })
+        else reply({ result: hubWire(live.health, "human", true, unixNow()) })
         return
       case "chats":
         reply({ result: chats })
@@ -294,6 +309,12 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
     messages,
     drafts,
     auth,
+    get health() {
+      return live.health
+    },
+    set health(state: HealthState) {
+      live.health = state
+    },
     requests,
     push(event: Record<string, unknown>) {
       for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")

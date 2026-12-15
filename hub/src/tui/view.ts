@@ -6,6 +6,7 @@ import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { type ActionId, type Keymap } from "./keymap.ts"
 import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
 import type { TuiState } from "./main.ts"
+import { type HealthTone, healthLabel } from "./health-view.ts"
 
 function boxOf(rect: Rect): { x: number; y: number; columns: number; rows: number } {
   return { x: rect.x, y: rect.y, columns: rect.columns, rows: rect.rows }
@@ -17,8 +18,10 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   const theme = frame.theme
   const box = boxOf(rect)
   const t = state.i18n.t
-  const stateText =
-    state.connection === "connected"
+  const wa = state.connection === "connected" && state.health ? healthLabel(state.health, state.i18n) : null
+  const stateText = wa
+    ? wa.text
+    : state.connection === "connected"
       ? state.hubConnected
         ? t("status.connected")
         : t("status.hubDown")
@@ -27,8 +30,11 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
         : state.connection === "reconnecting"
           ? t("status.reconnecting")
           : t("status.offline")
-  const stateStyle =
-    state.connection === "connected" && state.hubConnected
+  const toneStyle = (tone: HealthTone): StyleInput =>
+    tone === "success" ? theme.success : tone === "destructive" ? theme.destructive : tone === "info" ? theme.info : tone === "warning" ? theme.warning : theme.muted
+  const stateStyle = wa
+    ? toneStyle(wa.tone)
+    : state.connection === "connected" && state.hubConnected
       ? theme.success
       : state.connection === "offline" || state.connection === "reconnecting"
         ? theme.destructive
@@ -317,6 +323,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   let line: string
   if (state.mode === "help") line = t("footer.helpClose")
   else if (state.mode === "confirm") line = t("footer.confirm")
+  else if (state.mode === "health") line = t("footer.health")
   else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")
   else if (state.mode === "filter") line = t("footer.filter")
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
@@ -335,6 +342,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
         ...hintParts(keymap, [
           hint("auth", "hint.auth"),
+          hint("health", "hint.health"),
           hint("auto_compose", "hint.compose"),
           hint("copy_name", "hint.copyName"),
           hint("tab", "hint.pane"),
@@ -351,6 +359,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("down", "hint.move"),
         hint("find", "hint.filter"),
         hint("auth", "hint.auth"),
+        hint("health", "hint.health"),
         hint("auto_compose", "hint.compose"),
         hint("toggle_archived", "hint.archived"),
         hint("copy_name", "hint.copyName"),

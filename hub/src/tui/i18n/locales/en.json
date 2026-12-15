@@ -13,6 +13,7 @@
     "extend_down": "extend selection down",
     "extend_up": "extend selection up",
     "find": "filter",
+    "health": "client health and diagnostics",
     "leave_insert": "back to transcript",
     "linebreak": "newline (fixed by Textarea)",
     "mark_msg": "mark message",
@@ -59,6 +60,7 @@
     "discardKeys": "y discard · n or esc keep",
     "discardQuestion": "Discard the draft from {agent}?",
     "discardTitle": "discard draft",
+    "healthTitle": "WhatsApp health",
     "helpTitle": "wa keys",
     "nothingToDiscard": "Nothing to discard"
   },
@@ -69,9 +71,50 @@
     "emoji": "↑↓ pick · enter insert · esc dismiss",
     "emojiHint": ":name emoji",
     "filter": "type to filter · enter pick · esc clear",
+    "health": "r refresh · esc close",
     "helpClose": "↑↓ scroll · esc close",
     "newline": "shift+enter newline",
     "send": "enter send"
+  },
+  "health": {
+    "hint": {
+      "connecting": "Connecting to WhatsApp. If this takes over a minute, check the network and the logs.",
+      "disconnected": "Not connected to WhatsApp, and this sidecar cannot say why. Check the network and the sidecar log.",
+      "error": "Permanent failure: it will not retry on its own. Restart the sidecar after fixing the cause; see the logs.",
+      "errorBanned": "WhatsApp temporarily banned this account. Stop sending and wait for the ban to expire.",
+      "errorOutdated": "WhatsApp rejected this client version. Update whatsapp-tui and rebuild the sidecar.",
+      "errorReplaced": "Another client took over this session. Close the other client using the same session, then restart the sidecar.",
+      "loggedOut": "No linked WhatsApp session. Press L to link this device and scan the QR code.",
+      "ready": "Connected and idle. Nothing to do.",
+      "readyOld": "Connected. This sidecar is older and reports no sync or error detail.",
+      "readyShaky": "Connected, but keepalive pings are failing: the link may drop soon. Check the network.",
+      "reconnecting": "The connection dropped and is retrying with backoff. Sending fails until it is back. If it persists, check the network and the logs.",
+      "sidecarDown": "The hub cannot reach the WhatsApp sidecar. Start whatsapp-tui, or run wa doctor.",
+      "syncing": "Connected and catching up. Chats and history may be incomplete until it finishes."
+    },
+    "line": {
+      "account": "account: {account}",
+      "connectedNo": "connected: no",
+      "connectedYes": "connected: yes",
+      "history": "history sync: {percent}%",
+      "historyChunks": "{count, plural, one {# history chunk received} other {# history chunks received}}",
+      "historyUnknown": "history sync: progress unknown",
+      "hubLog": "hub log: {path}",
+      "hubSocket": "hub socket: {path}",
+      "keepalive": "{count, plural, one {# keepalive ping failed} other {# keepalive pings failed}}",
+      "lastConnected": "last connected: {when}",
+      "lastDisconnect": "last disconnect: {when}",
+      "lastError": "last error ({when}):",
+      "linkedNo": "linked session: no",
+      "linkedYes": "linked session: yes",
+      "offlinePending": "{count, plural, one {# offline event pending} other {# offline events pending}}",
+      "oldSidecar": "This sidecar predates structured health: only connected or not is known.",
+      "reconnect": "reconnect attempt {attempt}",
+      "reconnectNext": "reconnect attempt {attempt}, next in {seconds}s",
+      "sidecarSocket": "sidecar socket: {path}",
+      "since": "in this state since {when}"
+    },
+    "unknown": "This hub does not report client health. Update the hub (wa daemon) for details."
   },
   "help": {
     "emoji": "In the composer, type :sm (2+ letters) for the emoji picker; ↑↓ pick, enter inserts.",
@@ -89,6 +132,7 @@
     "discardDraft": "discard draft",
     "extend": "select",
     "filter": "filter",
+    "health": "health",
     "help": "help",
     "move": "move",
     "open": "open",
@@ -139,7 +183,20 @@
     "offline": "offline",
     "profileHuman": "human",
     "profileReadOnly": "read-only",
-    "reconnecting": "reconnecting…"
+    "reconnecting": "reconnecting…",
+    "wa": {
+      "connecting": "connecting to WhatsApp…",
+      "disconnected": "disconnected",
+      "error": "error",
+      "loggedOut": "not linked",
+      "ready": "ready",
+      "readyShaky": "ready (link unstable)",
+      "reconnecting": "reconnecting…",
+      "reconnectingAttempt": "reconnecting… (try {attempt})",
+      "sidecarDown": "WhatsApp sidecar down",
+      "syncing": "syncing",
+      "syncingPercent": "syncing {percent}%"
+    }
   },
   "transcript": {
     "empty": "no messages",
