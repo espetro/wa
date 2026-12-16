@@ -1,0 +1,122 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "12.16.1"
+  GO_VERSION: "1.26.0"
+  SCRIPTC_VERSION: "0.5.2"
+
+jobs:
+  test:
+    name: node tests (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Test
+        working-directory: hub
+        run: pnpm test
+
+  go-test:
+    name: go sidecar tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Vet
+        working-directory: sidecar
+        run: go vet ./...
+      - name: Test
+        working-directory: sidecar
+        run: go test ./...
+
+  # The Node suite never runs the compiled binary, but the native executable is
+  # what ships: scriptc's type claims reject values Node accepts. This job
+  # builds the linux-x64 binary and runs the same command paths the Node tests
+  # cannot reach. scripts/native-smoke.sh is the battery.
+  native-smoke:
+    name: native binary smoke (linux-x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+          scriptc --version
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Build the linux-x64 binary
+        run: scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
+      - name: Run the verb battery against the binary
+        run: bash scripts/native-smoke.sh ./dist/wa
+
+  # Ratchet the scriptc static tier: fail when the compiled program loses
+  # static coverage or gains a Node island. The baseline lives in
+  # scripts/scriptc-coverage-baseline.json; refresh it deliberately.
+  scriptc-coverage:
+    name: scriptc coverage ratchet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Run the coverage gate
+        working-directory: hub
+        run: node ../scripts/scriptc-gate.mjs

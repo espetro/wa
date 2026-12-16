@@ -20,6 +20,7 @@ SCRIPTC="${SCRIPTC:-scriptc}"
 SCRIPTC_VERSION="${SCRIPTC_VERSION:-0.5.2}"
 OUT="dist/wa"
 TARGET=""
+STATIC=0
 GOOS="$(go env GOHOSTOS)"
 GOARCH="$(go env GOHOSTARCH)"
 VERSION="${WA_VERSION:-0.1.0-dev}"
@@ -29,6 +30,7 @@ while [ $# -gt 0 ]; do
     --target) TARGET="$2"; shift 2 ;;
     --goos) GOOS="$2"; shift 2 ;;
     --goarch) GOARCH="$2"; shift 2 ;;
+    --static) STATIC=1; shift ;;
     -o|--out) OUT="$2"; shift 2 ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
@@ -81,6 +83,7 @@ PY
 mkdir -p "$(dirname "$OUT")"
 echo "==> compiling wa with scriptc $SCRIPTC_VERSION (target: ${TARGET:-host})"
 ARGS=(build hub/src/cli/main.ts -o "$OUT" --no-keep-llvm)
+if [ "$STATIC" = "1" ]; then ARGS+=(--static); fi
 if [ -n "$TARGET" ]; then
   SCRIPTC_TARGET="$TARGET" "$SCRIPTC" "${ARGS[@]}"
 else

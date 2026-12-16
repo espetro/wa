@@ -1,0 +1,9 @@
+{
+  "version": "0.5.2",
+  "statementsAnalyzed": 10926,
+  "compileStatically": 10926,
+  "dynamicTier": 647,
+  "npmPackages": [
+    "uqr  static"
+  ]
+}

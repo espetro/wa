@@ -1,0 +1,252 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "12.16.1"
+  GO_VERSION: "1.26.0"
+  SCRIPTC_VERSION: "0.5.2"
+
+jobs:
+  # Defense in depth: the tag must resolve on main before anything is built,
+  # so we do not pay for a cross-compile of a tag we will not release.
+  gate:
+    name: require the tag on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: main ancestry check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          case "$status" in
+            identical|behind) echo "${GITHUB_REF_NAME} resolves on main (${status})" ;;
+            *)
+              echo "::error::${GITHUB_REF_NAME} is not on main (compare status: ${status}). Releases tag main only; merge the branch, then tag."
+              exit 1 ;;
+          esac
+
+  # One job builds every binary. macOS targets cross-compile from Linux with
+  # zig + the matching scriptc runtime pack; the darwin binaries are not
+  # runnable here, so they only get a file-type check. The darwin-smoke job
+  # below builds and runs darwin-arm64 on a real macOS runner.
+  binaries:
+    name: build binaries
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          # scriptc invokes `zig cc` for cross-target links; zig >= 0.15
+          # dropped that driver.
+          version: 0.14.1
+
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+          scriptc --version
+
+      - name: Fetch the scriptc runtime packs for the cross targets
+        run: |
+          set -euo pipefail
+          mkdir -p packs
+          for target in linux-x64-gnu linux-x64-musl darwin-arm64 darwin-x64; do
+            curl -fsSL -o "packs/$target.tgz" \
+              "https://registry.npmjs.org/@scriptc/runtime-$target/-/runtime-$target-${SCRIPTC_VERSION}.tgz"
+            mkdir -p "packs/$target"
+            tar -xzf "packs/$target.tgz" -C "packs/$target"
+          done
+
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+
+      - name: Build linux-x64 (gnu)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SCRIPTC_RUNTIME_PACK="$PWD/packs/linux-x64-gnu/package" \
+            scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 \
+            -o "dist/wa-${VERSION}-linux-x64-gnu"
+
+      - name: Build linux-x64 (musl, static)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SCRIPTC_RUNTIME_PACK="$PWD/packs/linux-x64-musl/package" \
+            scripts/build.sh --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static \
+            -o "dist/wa-${VERSION}-linux-x64-musl"
+
+      - name: Build darwin-arm64 (cross-compiled, not runnable here)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SCRIPTC_RUNTIME_PACK="$PWD/packs/darwin-arm64/package" \
+            scripts/build.sh --target arm64-apple-macosx14.0.0 --goos darwin --goarch arm64 \
+            -o "dist/wa-${VERSION}-darwin-arm64"
+
+      - name: Build darwin-x64 (cross-compiled, not runnable here)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SCRIPTC_RUNTIME_PACK="$PWD/packs/darwin-x64/package" \
+            scripts/build.sh --target x86_64-apple-macosx14.0.0 --goos darwin --goarch amd64 \
+            -o "dist/wa-${VERSION}-darwin-x64"
+
+      - name: Verify the binary formats
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          file "dist/wa-${VERSION}-linux-x64-gnu" > /tmp/f1
+          file "dist/wa-${VERSION}-linux-x64-musl" > /tmp/f2
+          file "dist/wa-${VERSION}-darwin-arm64" > /tmp/f3
+          file "dist/wa-${VERSION}-darwin-x64" > /tmp/f4
+          grep -q "ELF 64-bit.*x86-64" /tmp/f1
+          grep -q "ELF 64-bit.*x86-64" /tmp/f2
+          grep -q "Mach-O.*arm64" /tmp/f3
+          grep -q "Mach-O.*x86_64" /tmp/f4
+
+      - name: Tarballs and checksums
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          VERSION="${GITHUB_REF_NAME#v}"
+          cd dist
+          assets=()
+          for f in "wa-${VERSION}-"*; do
+            assets+=("$f")
+          done
+          for f in "${assets[@]}"; do
+            cp "$f" wa
+            tar -czf "${f}.tar.gz" wa
+            rm wa
+          done
+          sha256sum -- ./* > SHA256SUMS
+          # per-asset .sha256 files so an installer can verify one download
+          for f in "${assets[@]}"; do
+            sha256sum "$f" > "$f.sha256"
+          done
+          cat SHA256SUMS
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa-binaries-${{ github.ref_name }}
+          path: dist/
+          if-no-files-found: error
+
+  # The darwin binaries cross-compile on Linux, which proves the link but not
+  # the runtime: a Mach-O that crashes on launch still passes a file-type
+  # check. This job builds the darwin-arm64 binary natively on a macOS runner
+  # and runs the same verb battery as the Linux smoke.
+  darwin-smoke:
+    name: darwin-arm64 native smoke
+    needs: gate
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-darwin-arm64.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "f43f68038ea10c735f2a18f801cb0e06c2bdf07068819607e7a7eb717ffae2a2  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+          scriptc --version
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Build the darwin-arm64 binary natively
+        run: scripts/build.sh --target arm64-apple-macosx14.0.0 --goos darwin --goarch arm64 -o dist/wa
+      - name: Run the verb battery against the binary
+        run: bash scripts/native-smoke.sh ./dist/wa
+
+  # Windows: the whatsmeow sidecar and the scriptc runtime both support
+  # windows-x64-msvc, but wa's own path handling and the unix-socket hub are
+  # POSIX-only. Windows support is therefore an explicit WSL/Linux fallback
+  # for v0.1.x, not a native claim: no windows asset is published.
+  windows-note:
+    name: windows support statement
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record the Windows story
+        run: |
+          echo "wa v0.1.0 ships linux-x64 (gnu and musl) and darwin (arm64 and x64)."
+          echo "Windows is not shipped as a native binary: the hub and the"
+          echo "sidecar use unix sockets. Windows users run wa under WSL2 with"
+          echo "the linux-x64-musl build, which is static and needs no libc."
+
+  # The darwin smoke gates the release: a Mach-O that passes a file-type check
+  # but dies on launch must not ship.
+  release:
+    name: attach to the GitHub Release
+    needs: [gate, binaries, darwin-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: wa-binaries-*
+          merge-multiple: true
+
+      - name: Verify binary checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c -- ./SHA256SUMS
+
+      - name: Attach to the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          # a hyphen in the tag (e.g. v0.1.0-beta.1) marks a prerelease so
+          # it never hijacks the installer's "latest" lookup
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            dist/SHA256SUMS
+            dist/wa-*
+          generate_release_notes: true
