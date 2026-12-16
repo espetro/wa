@@ -59,7 +59,7 @@ test("wa pair refuses when a session already exists", async () => {
     writeFileSync(join(dir, "session.db"), "fake")
     const res = await runCli(["pair", "--phone", "+34612345678"], {
       ...fakeEnv(dir),
-      WA_PAIR_BIN: join(dir, "definitely-missing-binary"),
+      WA_SIDECAR_BIN: join(dir, "definitely-missing-binary"),
     })
     assert.equal(res.code, 1)
     assert.match(res.stderr, /refusing to re-pair/)
@@ -85,7 +85,7 @@ test("wa pair drives a fake pair binary end to end", async () => {
       ].join("\n"),
     )
     chmodSync(bin, 0o755)
-    const env = { ...fakeEnv(dir), WA_PAIR_BIN: bin }
+    const env = { ...fakeEnv(dir), WA_SIDECAR_BIN: bin }
     const res = await runCli(["pair", "--phone", "+34612345678"], env)
     assert.equal(res.code, 0, res.stderr)
     assert.match(res.stderr, /enter code FAKE-CODE-1/)

@@ -8,9 +8,8 @@
 // printable char, `0x..` hex, `\NNN` octal byte escapes (ESC-prefixed = alt),
 // or comma-separated lists of those sequences.
 
-import { sessionDbPath as onboardSessionDbPath } from "../onboard/onboard.ts"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, platform } from "node:os"
 import { dirname, join } from "node:path"
 
 const NCHAT_DIR = "nchat"
@@ -505,10 +504,14 @@ export function nchatConfigDir(env: Record<string, string | undefined> = process
   return xdg ? join(xdg, NCHAT_DIR) : join(homedir(), ".config", NCHAT_DIR)
 }
 
-/** Sidecar session path: WA_SESSION_DB wins, else the whatsapp-tui default. */
+/** Sidecar session path: WA_SESSION_DB wins, else wa's own session.db. */
 export function sessionDbPath(env: Record<string, string | undefined> = process.env): string {
   if (env.WA_SESSION_DB) return env.WA_SESSION_DB
-  return onboardSessionDbPath() // where whatsapp-tui really keeps it
+  if (platform() === "darwin") {
+    return join(homedir(), "Library", "Application Support", "wa", "session.db")
+  }
+  const base = env.XDG_STATE_HOME || join(homedir(), ".local", "state")
+  return join(base, "wa", "session.db")
 }
 
 // ---------------------------------------------------------------------------

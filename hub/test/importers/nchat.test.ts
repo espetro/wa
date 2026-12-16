@@ -164,7 +164,7 @@ test("detectSessions: WhatsApp adoptable, Telegram unsupported", () => {
 
 test("sessionDbPath: WA_SESSION_DB override and XDG default", () => {
   assert.equal(sessionDbPath({ WA_SESSION_DB: "/tmp/x.db" }), "/tmp/x.db")
-  assert.match(sessionDbPath({}), /whatsapp-tui[\/\\]session\.db$/)
+  assert.match(sessionDbPath({}), /wa[/\\]session\.db$/)
 })
 
 test("importNchat end-to-end: merge, backup, idempotent, no clobber", () => {

@@ -14,8 +14,11 @@
     "i18n:fill": "intl-ai fill"
   },
   "dependencies": {
-    "intl-messageformat": "12.2.1",
     "tui": "0.4.1",
     "uqr": "0.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "intl-messageformat": "12.2.1"
   }
 }

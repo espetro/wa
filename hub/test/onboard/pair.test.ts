@@ -115,7 +115,7 @@ test("runPair --force re-pairs, pins identity, backs up session.db, emits stages
     })
     assert.equal(res.ok, true, res.message)
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0]?.args, ["+34612345678"])
+    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--phone", "+34612345678"])
     const stages = events.map((e) => e.stage)
     assert.ok(stages.includes("link"))
     assert.ok(stages.includes("code"))
@@ -181,7 +181,7 @@ test("runPair qr mode passes --qr and optional phone", async () => {
     const { events, emit } = collect()
     const res = await runPair({ stateDir: dir, sessionDb, spawn, mode: "qr", phone: "+15551234567", force: true, emit })
     assert.equal(res.ok, true)
-    assert.deepEqual(calls[0]?.args, ["--qr", "+15551234567"])
+    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--qr", "--phone", "+15551234567"])
     const qr = events.find((e) => e.stage === "qr")
     assert.equal(qr?.data, "CODE")
   } finally {

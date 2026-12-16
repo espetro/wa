@@ -1,17 +1,21 @@
-// `wa pair` engine: drives the external pair binary (tools/wapair today)
-// through an injectable spawn, renders staged progress for link -> code/QR ->
-// connect -> history sync, then records onboard.json and backs up session.db.
+// `wa pair` engine: drives the embedded `wa-sidecar pair` binary through an
+// injectable spawn, renders staged progress for link -> code/QR -> connect ->
+// history sync, then records onboard.json and backs up session.db.
 // Ban-resistance rules baked in: never auto re-pair, refuse when a session
 // already exists unless forced, and surface "logged out" loudly.
 
 import { spawn } from "node:child_process"
+import { renameSync } from "node:fs"
+import { join } from "node:path"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
+import { sidecarBinaryPath } from "../sidecar/supervisor.ts"
 import {
   backupSessionDb,
   defaultIdentity,
   loadOnboard,
   recordOnboard,
   sessionExists,
+  sessionDbPath,
 } from "./onboard.ts"
 
 export type PairMode = "code" | "qr"
@@ -107,6 +111,10 @@ export function parsePairLine(stream: "out" | "err", line: string): PairEvent[] 
     events.push({ stage: "qr", data: m[1] })
     return events
   }
+  if (text === "paired") {
+    events.push({ stage: "connect" })
+    return events
+  }
   m = /history[^\d]*(\d+)[^\d]+(\d+)/i.exec(text)
   if (m && /sync|import|backfill/i.test(text)) {
     events.push({ stage: "history", chats: Number(m[1]), messages: Number(m[2]) })
@@ -175,12 +183,15 @@ export interface PairRunResult {
 }
 
 function pairBinary(env: Record<string, string | undefined>): string {
-  return env.WA_PAIR_BIN || env.WA_WAPAIR || "wapair"
+  return env.WA_SIDECAR_BIN || sidecarBinaryPath()
 }
 
-function pairArgs(mode: PairMode, phone: string | undefined): string[] {
-  if (mode === "qr") return phone ? ["--qr", phone] : ["--qr"]
-  return phone ? [phone] : []
+function pairArgs(mode: PairMode, phone: string | undefined, sessionDb?: string): string[] {
+  const args = ["pair"]
+  if (sessionDb) args.push("--session-db", sessionDb)
+  if (mode === "qr") args.push("--qr")
+  if (phone) args.push("--phone", phone)
+  return args
 }
 
 const PROBE_INTERVAL_MS = 1_000
@@ -235,16 +246,21 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   const onboarded = loadOnboard(stateDir) !== null
 
   if ((hasSession || onboarded) && !opts.force) {
-    const what = hasSession ? "a whatsapp-tui session.db already exists" : "this install is already onboarded"
+    const what = hasSession ? "a wa session.db already exists" : "this install is already onboarded"
     return {
       ok: false,
       message: `${what}; refusing to re-pair (use --force to pair again). If the account was logged out, run wa doctor first.`,
     }
   }
 
+  if (opts.force && hasSession && sessionDb && !opts.spawn) {
+    try {
+      renameSync(sessionDb, join(stateDir, `session.replaced-${Date.now()}.db`))
+    } catch {}
+  }
   const binary = opts.binary ?? pairBinary(process.env)
   const spawnFn = opts.spawn ?? nodeSpawn
-  const args = pairArgs(mode, opts.phone)
+  const args = pairArgs(mode, opts.phone, opts.sessionDb)
 
   emit({ stage: "spawn", message: `${binary} ${args.join(" ")}` })
   const handle = spawnFn({

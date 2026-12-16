@@ -5,7 +5,7 @@
 // Only chrome is translated. WhatsApp message text, chat names and hub error text are data and
 // are passed in as values, never looked up.
 
-import { IntlMessageFormat } from "intl-messageformat"
+import { formatIcu } from "./icu.ts"
 import en from "./locales/en.json" with { type: "json" }
 import de from "./locales/de.json" with { type: "json" }
 import es from "./locales/es.json" with { type: "json" }
@@ -52,18 +52,8 @@ export function catalogFor(locale: string): Catalog {
   return catalogs[locale] ?? {}
 }
 
-const formatters = new Map<string, IntlMessageFormat>()
-
 function format(locale: string, source: string, values: Values | undefined): string {
-  if (!source.includes("{")) return source
-  const id = `${locale}\u0000${source}`
-  let message = formatters.get(id)
-  if (!message) {
-    message = new IntlMessageFormat(source, locale)
-    formatters.set(id, message)
-  }
-  const out = message.format(values ?? {})
-  return typeof out === "string" ? out : String(out)
+  return formatIcu(source, locale, values)
 }
 
 export interface I18n {

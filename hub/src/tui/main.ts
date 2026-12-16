@@ -14,7 +14,7 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
-import { type AppOptions, type Frame, type Key, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
+import { type AppOptions, type Frame, type Key, type SplitSize, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { createNativeClipboard, currentEnvironment } from "./clipboard.ts"
@@ -74,6 +74,17 @@ export interface RunTuiOptions {
 
 /** The focus: the chat list, the transcript, or the composer. */
 export type Pane = "list" | "thread" | "composer"
+
+/** The transcript's ScrollArea handle, plus the flag the key interception sets. */
+export interface TranscriptScrollApi {
+  scrollTo: (offset: number) => boolean
+  scrollToEnd: () => boolean
+  scrollToStart: () => boolean
+  isAtStart: () => boolean
+  offset: () => number
+  scroll: (key: Key) => boolean
+  wrapped?: boolean
+}
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
 export type Mode = "normal" | "filter" | "help" | "confirm" | "auth"
 
@@ -243,7 +254,7 @@ export function layoutFor(columns: number, rowsCount: number, pane: Pane): Layou
   // Page margins: one cell on normal screens, two on wide ones; a very wide page is centered.
   const margin = width === "wide" ? 2 : 1
   const page = align(inset(body, [0, margin]), { width: Math.min(PAGE_MAX, columns - margin * 2), horizontal: "center" })
-  const sizes =
+  const sizes: SplitSize[] =
     width === "wide"
       ? [{ percent: 32, min: 30, max: 44 }, 1, { grow: 1 }]
       : [{ percent: 30, min: 22, max: 32 }, 1, { grow: 1 }]
@@ -373,7 +384,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   let scrollToEnd = true
   /** Set when the composer's text was replaced from outside, so the cursor goes to its end. */
   let composerReplaced = false
-  let transcriptApi: { scrollTo: (offset: number) => boolean; scrollToEnd: () => boolean; scrollToStart: () => boolean; isAtStart: () => boolean; offset: () => number } | null = null
+  let transcriptApi: TranscriptScrollApi | null = null
   let lastColumns = 80
   let lastRows = 24
 
@@ -1406,15 +1417,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    * viewport's key handler offers every navigation key to the app first and scrolls only for the
    * keys the app leaves.
    */
-  function interceptTranscriptKeys(api: { scroll: (key: Key) => boolean }): void {
-    const marker = api as { scroll: (key: Key) => boolean; wrapped?: boolean }
-    if (marker.wrapped) return
+  function interceptTranscriptKeys(api: TranscriptScrollApi): void {
+    if (api.wrapped) return
     const original = api.scroll.bind(api)
     api.scroll = (key: Key) => {
       if (state.pane === "thread" && state.mode === "normal" && keys(key, () => opts.quit?.())) return true
       return original(key)
     }
-    marker.wrapped = true
+    api.wrapped = true
   }
 
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {

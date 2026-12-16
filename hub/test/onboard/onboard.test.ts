@@ -3,15 +3,7 @@ import { mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import {
-  backupSessionDb,
-  backupsDir,
-  defaultIdentity,
-  loadOnboard,
-  onboardPath,
-  recordOnboard,
-  sessionDbPath,
-} from "../../src/onboard/onboard.ts"
+import { backupSessionDb, backupsDir, defaultIdentity, loadOnboard, onboardPath, recordOnboard, sessionDbPath } from "../../src/onboard/onboard.ts"
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), "wa-onboard-"))
@@ -51,6 +43,7 @@ test("onboard.json is mode 0600", () => {
 
 test("sessionDbPath honors WA_SESSION_DB", () => {
   const prev = process.env.WA_SESSION_DB
+  const prevState = process.env.XDG_STATE_HOME
   try {
     process.env.WA_SESSION_DB = "/tmp/fake-session.db"
     assert.equal(sessionDbPath(), "/tmp/fake-session.db")
@@ -58,8 +51,16 @@ test("sessionDbPath honors WA_SESSION_DB", () => {
     if (prev === undefined) delete process.env.WA_SESSION_DB
     else process.env.WA_SESSION_DB = prev
   }
-  // default shape ends in whatsapp-tui/session.db
-  assert.match(sessionDbPath(), /whatsapp-tui[/\\]session\.db$/)
+  // Without the override the path is wa's own, never whatsapp-tui's.
+  try {
+    delete process.env.WA_SESSION_DB
+    process.env.XDG_STATE_HOME = "/tmp/wa-onboard-state"
+    assert.match(sessionDbPath(), /wa[/\\]session\.db$/)
+    assert.doesNotMatch(sessionDbPath(), /whatsapp-tui/)
+  } finally {
+    if (prevState === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = prevState
+  }
 })
 
 test("backupSessionDb copies with 0600 and keeps the last 3", () => {

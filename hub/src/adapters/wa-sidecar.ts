@@ -1,12 +1,10 @@
-// NetworkPort adapter for the whatsapp-tui sidecar: newline-delimited JSON over a
-// unix socket. Envelope {"id":N,"method":..,"params":..} -> {"id":N,"result":..}
+// NetworkPort adapter for wa's whatsmeow sidecar: newline-delimited JSON over
+// a unix socket. Envelope {"id":N,"method":..,"params":..} -> {"id":N,"result":..}
 // | {"id":N,"error":".."}; events arrive as id-less lines on a subscribed
-// connection. Protocol reference: docs/SIDECAR.md (from tmp/whatsapp-tui
-// docs/API.md and internal/api/*.go).
+// connection. Protocol reference: docs/SIDECAR.md.
 
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { connect, type Socket } from "node:net"
+import { sidecarSocketPath } from "../cli/paths.ts"
 import type {
   ChatSummary,
   NetEvent,
@@ -15,15 +13,9 @@ import type {
   NetworkPort,
 } from "../ports.ts"
 
-/** Mirror of src/wa/client.py socket_path() and the daemon's api.SocketPath. */
+/** The sidecar socket path: WA_SIDECAR_SOCKET wins, else wa's runtime dir. */
 export function socketPath(): string {
-  const override = process.env.WA_SIDECAR_SOCKET
-  if (override) return override
-  const runtime = process.env.XDG_RUNTIME_DIR
-  const dir =
-    runtime ||
-    join(tmpdir(), `whatsapp-tui-${typeof process.getuid === "function" ? process.getuid() : 0}`)
-  return join(dir, "whatsapp-tui-api.sock")
+  return sidecarSocketPath()
 }
 
 export interface WaSidecarOptions {
@@ -177,7 +169,7 @@ class Conn {
     for (const [id, p] of this.pending) {
       this.pending.delete(id)
       clearTimeout(p.timer)
-      p.reject(new Error("whatsapp-tui sidecar closed the connection"))
+      p.reject(new Error("wa sidecar closed the connection"))
     }
     sock?.destroy()
     if (!this.didClose) {

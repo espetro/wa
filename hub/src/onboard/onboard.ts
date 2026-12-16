@@ -76,18 +76,30 @@ export function recordOnboard(
 }
 
 /**
- * The whatsmeow session store. whatsapp-tui keeps it at
- * `<xdg config>/whatsapp-tui/session.db` (adrg/xdg ConfigFile("whatsapp-tui/session")
- * + ".db"); WA_SESSION_DB overrides for tests and nonstandard installs.
+ * The whatsmeow session store. wa owns its session under its own state dir:
+ * `~/Library/Application Support/wa/session.db` on macOS, else
+ * `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`).
+ * `WA_SESSION_DB` overrides for tests and nonstandard installs.
+ *
+ * whatsapp-tui's old path is never read automatically; `wa migrate` copies it
+ * explicitly when asked.
  */
 export function sessionDbPath(): string {
   const override = process.env.WA_SESSION_DB
   if (override) return override
   if (platform() === "darwin") {
+    return join(homedir(), "Library", "Application Support", "wa", "session.db")
+  }
+  const base = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")
+  return join(base, "wa", "session.db")
+}
+
+/** Where whatsapp-tui kept its session.db (read only by explicit `wa migrate`). */
+export function legacySessionDbPath(): string {
+  if (platform() === "darwin") {
     return join(homedir(), "Library", "Application Support", "whatsapp-tui", "session.db")
   }
-  const xdg = process.env.XDG_CONFIG_HOME
-  const base = xdg || join(homedir(), ".config")
+  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
   return join(base, "whatsapp-tui", "session.db")
 }
 

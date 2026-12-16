@@ -32,6 +32,9 @@ Commands:
   doctor [--bundle <dir>]               PII-scrubbed diagnostics
   mcp                           MCP server over stdio
   daemon run|start|stop|status  manage the hub daemon
+  sidecar status|start|stop    inspect or start the embedded WhatsApp sidecar
+  migrate [--from dir] [--dry-run] [--force]
+                                  copy a legacy whatsapp-tui session into wa
   import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
                                   adopt nchat keys/theme/app config and sessions
   tui                           interactive terminal UI
@@ -154,6 +157,26 @@ export async function run(argv: string[]): Promise<number> {
   if (cmd === "pair" || cmd === "doctor") {
     const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
     return cmd === "pair" ? pairCommand(flags) : doctorCommand(flags)
+  }
+  if (cmd === "sidecar") {
+    const { runSidecarCommand } = await import("./sidecar.ts")
+    return runSidecarCommand(pos.slice(1))
+  }
+  if (cmd === "migrate") {
+    const { migrateFromWhatsappTui, formatMigrateResult } = await import("../onboard/migrate.ts")
+    try {
+      const result = migrateFromWhatsappTui({
+        from: flags.from,
+        force: flags.force,
+        dryRun: flags.dryRun,
+      })
+      if (jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })) emitJson(result)
+      else process.stdout.write(formatMigrateResult(result))
+      return 0
+    } catch (e) {
+      process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
   }
   if (cmd === "import") {
     if (pos[1] !== "nchat") {

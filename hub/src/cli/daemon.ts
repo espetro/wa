@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { join } from "node:path"
-import { socketPath, stateDir } from "./paths.ts"
+import { socketPath, sidecarSocketPath, stateDir } from "./paths.ts"
 
 const pidFile = () => join(stateDir(), "hub.pid")
 const logFile = () => join(stateDir(), "hub.log")
@@ -83,10 +83,19 @@ export async function runDaemon(args: string[]): Promise<number> {
     case "run": {
       const { main } = await import("../daemon/main.ts")
       const { WaSidecar } = await import("../adapters/wa-sidecar.ts")
-      const daemon = await main({ network: async () => new WaSidecar() })
+      const { ensureSidecar } = await import("./sidecar.ts")
+      const sidecar = await ensureSidecar()
+      const daemon = await main({
+        socketPath: socketPath(),
+        network: async () => new WaSidecar({ path: sidecarSocketPath() }),
+      })
       process.stdout.write(`wa hub listening on ${daemon.socketPath}\n`)
       const shutdown = () => {
-        void daemon.close().then(() => process.exit(0))
+        void (async () => {
+          await daemon.close()
+          if (sidecar) await sidecar.stop()
+          process.exit(0)
+        })()
       }
       process.on("SIGINT", shutdown)
       process.on("SIGTERM", shutdown)
@@ -105,6 +114,16 @@ export async function runDaemon(args: string[]): Promise<number> {
         return 0
       }
       process.kill(pid, "SIGTERM")
+      // Wait for the hub to release the socket and stop its sidecar, so no
+      // orphan process outlives the command.
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline && alive(pid)) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      if (alive(pid)) {
+        process.stdout.write(`hub did not stop; see ${logFile()}\n`)
+        return 1
+      }
       try {
         unlinkSync(pidFile())
       } catch {}

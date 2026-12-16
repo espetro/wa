@@ -1,0 +1,736 @@
+package sidecar
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+// Event is an id-less JSON line pushed after `subscribe`.
+type Event struct {
+	Event    string         `json:"event"`
+	Message  *Message       `json:"message,omitempty"`
+	Reaction *ReactionEvent `json:"reaction,omitempty"`
+}
+
+// ReactionEvent is a reaction added or removed on a message.
+type ReactionEvent struct {
+	Chat       string `json:"chat"`
+	ChatName   string `json:"chat_name"`
+	MessageID  string `json:"message_id"`
+	Sender     string `json:"sender"`
+	SenderName string `json:"sender_name"`
+	Emoji      string `json:"emoji"`
+	FromMe     bool   `json:"from_me"`
+}
+
+// PairEvent is a staged pairing progress record.
+type PairEvent struct {
+	Stage   string `json:"stage"`
+	Code    string `json:"code,omitempty"`
+	Data    string `json:"data,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+func (s *Server) handleEvent(raw any) {
+	switch v := raw.(type) {
+	case *events.Message:
+		s.handleMessage(v)
+	case *events.Connected:
+		s.mu.Lock()
+		s.reconnecting = false
+		s.mu.Unlock()
+		s.logger().Sub("App").Infof("connected")
+	case *events.Disconnected:
+		s.mu.Lock()
+		should := !s.loggedOut && !s.reconnecting && !s.stopping
+		if should {
+			s.reconnecting = true
+		}
+		s.mu.Unlock()
+		if should {
+			go s.reconnect()
+		}
+	case *events.LoggedOut:
+		s.mu.Lock()
+		s.loggedOut = true
+		s.mu.Unlock()
+		s.logger().Sub("App").Errorf("logged out: %s", v.Reason.String())
+	case *events.HistorySync:
+		if v.Data != nil {
+			go s.processHistorySync(v.Data)
+		}
+	case *events.Contact, *events.PushName:
+		// Contact names are resolved lazily from client.Store.Contacts.
+	}
+}
+
+func (s *Server) reconnect() {
+	backoff := time.Second
+	for {
+		s.mu.RLock()
+		if s.stopping || s.loggedOut {
+			s.mu.RUnlock()
+			return
+		}
+		client := s.client
+		s.mu.RUnlock()
+		if client == nil {
+			return
+		}
+		if err := client.Connect(); err == nil {
+			s.mu.Lock()
+			s.reconnecting = false
+			s.mu.Unlock()
+			return
+		}
+		time.Sleep(backoff)
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+func (s *Server) pnForLID(ctx context.Context, jid types.JID) types.JID {
+	if jid.Server != types.HiddenUserServer {
+		return jid
+	}
+	s.mu.RLock()
+	client := s.client
+	s.mu.RUnlock()
+	if client == nil || client.Store == nil || client.Store.LIDs == nil {
+		return jid
+	}
+	if pn, err := client.Store.LIDs.GetPNForLID(ctx, jid.ToNonAD()); err == nil && !pn.IsEmpty() {
+		return pn.ToNonAD()
+	}
+	return jid
+}
+
+func (s *Server) canonicalSource(ctx context.Context, src *types.MessageSource) {
+	if !src.IsGroup && src.Chat.Server == types.HiddenUserServer {
+		chat := s.pnForLID(ctx, src.Chat)
+		if chat.Server == types.HiddenUserServer {
+			switch {
+			case !src.IsFromMe && src.SenderAlt.Server == types.DefaultUserServer:
+				chat = src.SenderAlt.ToNonAD()
+			case src.IsFromMe && src.RecipientAlt.Server == types.DefaultUserServer:
+				chat = src.RecipientAlt.ToNonAD()
+			}
+		}
+		src.Chat = chat
+	}
+	if src.Sender.Server == types.HiddenUserServer {
+		if pn := s.pnForLID(ctx, src.Sender); pn.Server != types.HiddenUserServer {
+			src.Sender = pn
+		} else if src.SenderAlt.Server == types.DefaultUserServer {
+			src.Sender = src.SenderAlt.ToNonAD()
+		}
+	}
+}
+
+func formatPhone(user string) string {
+	for _, r := range user {
+		if !unicode.IsDigit(r) {
+			return user
+		}
+	}
+	if strings.HasPrefix(user, "91") && len(user) == 12 {
+		return "+91 " + user[2:7] + " " + user[7:]
+	}
+	if strings.HasPrefix(user, "1") && len(user) == 11 {
+		return "+1 " + user[1:4] + " " + user[4:7] + " " + user[7:]
+	}
+	return "+" + user
+}
+
+func isPlaceholderName(name, user string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || name == user || name == "Group Chat" {
+		return true
+	}
+	for _, r := range name {
+		if unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) contactName(ctx context.Context, jid types.JID) string {
+	if jid.IsEmpty() {
+		return ""
+	}
+	s.mu.RLock()
+	client := s.client
+	s.mu.RUnlock()
+	if client == nil || client.Store == nil || client.Store.Contacts == nil {
+		return formatPhone(jid.User)
+	}
+	candidates := []types.JID{jid.ToNonAD()}
+	if client.Store.LIDs != nil {
+		if jid.Server == types.HiddenUserServer {
+			if pn, err := client.Store.LIDs.GetPNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
+				candidates = append(candidates, pn)
+			}
+		} else if lid, err := client.Store.LIDs.GetLIDForPN(ctx, jid); err == nil && !lid.IsEmpty() {
+			candidates = append(candidates, lid)
+		}
+	}
+	push, business := "", ""
+	for _, c := range candidates {
+		info, err := client.Store.Contacts.GetContact(ctx, c)
+		if err != nil || !info.Found {
+			continue
+		}
+		if info.FullName != "" {
+			return info.FullName
+		}
+		if info.FirstName != "" {
+			return info.FirstName
+		}
+		if business == "" {
+			business = info.BusinessName
+		}
+		if push == "" {
+			push = info.PushName
+		}
+	}
+	switch {
+	case business != "":
+		return business
+	case push != "" && !isPlaceholderName(push, jid.User):
+		return "~ " + push
+	}
+	for _, c := range candidates {
+		if c.Server == types.DefaultUserServer {
+			return formatPhone(c.User)
+		}
+	}
+	return formatPhone(jid.User)
+}
+
+func (s *Server) chatName(ctx context.Context, jid types.JID) string {
+	if jid.Server == types.GroupServer {
+		s.mu.RLock()
+		client := s.client
+		s.mu.RUnlock()
+		if client != nil {
+			if g, err := client.GetGroupInfo(ctx, jid); err == nil && g != nil && g.Name != "" {
+				return g.Name
+			}
+		}
+		return "Group: " + jid.User
+	}
+	return s.contactName(ctx, jid)
+}
+
+func (s *Server) mentionsMe(msg *waE2E.Message) bool {
+	if msg == nil {
+		return false
+	}
+	s.mu.RLock()
+	client := s.client
+	s.mu.RUnlock()
+	if client == nil || client.Store == nil || client.Store.ID == nil {
+		return false
+	}
+	myJID := client.Store.ID.ToNonAD()
+	myLID := client.Store.LID.ToNonAD()
+	for _, m := range mentionedJIDs(msg) {
+		j, err := types.ParseJID(m)
+		if err != nil {
+			continue
+		}
+		if j.ToNonAD() == myJID || (!myLID.IsEmpty() && j.ToNonAD() == myLID) {
+			return true
+		}
+	}
+	return false
+}
+
+func mentionedJIDs(msg *waE2E.Message) []string {
+	if msg == nil {
+		return nil
+	}
+	if ext := msg.GetExtendedTextMessage(); ext != nil && ext.GetContextInfo() != nil {
+		return ext.GetContextInfo().GetMentionedJID()
+	}
+	if img := msg.GetImageMessage(); img != nil && img.GetContextInfo() != nil {
+		return img.GetContextInfo().GetMentionedJID()
+	}
+	if vid := msg.GetVideoMessage(); vid != nil && vid.GetContextInfo() != nil {
+		return vid.GetContextInfo().GetMentionedJID()
+	}
+	return nil
+}
+
+func (s *Server) handleMessage(evt *events.Message) {
+	if evt.Info.Chat.Server == types.BroadcastServer {
+		return
+	}
+	ctx := context.Background()
+	s.canonicalSource(ctx, &evt.Info.MessageSource)
+
+	if r := evt.Message.GetReactionMessage(); r != nil {
+		sender := ""
+		if !evt.Info.IsFromMe {
+			sender = s.pnForLID(ctx, evt.Info.Sender).ToNonAD().String()
+		}
+		s.mu.RLock()
+		db := s.meta
+		s.mu.RUnlock()
+		if db != nil {
+			tx, err := db.Begin()
+			if err == nil {
+				_ = s.setReaction(tx, r.GetKey().GetID(), sender, r.GetText(), evt.Info.Timestamp.Unix())
+				_ = tx.Commit()
+			}
+		}
+		s.emit(Event{
+			Event: "reaction",
+			Reaction: &ReactionEvent{
+				Chat:       evt.Info.Chat.String(),
+				ChatName:   s.chatName(ctx, evt.Info.Chat),
+				MessageID:  r.GetKey().GetID(),
+				Sender:     sender,
+				SenderName: s.contactName(ctx, evt.Info.Sender),
+				Emoji:      r.GetText(),
+				FromMe:     evt.Info.IsFromMe,
+			},
+		})
+		return
+	}
+
+	if pm := evt.Message.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_REVOKE {
+		if key := pm.GetKey(); key != nil {
+			s.mu.RLock()
+			db := s.meta
+			s.mu.RUnlock()
+			if db != nil {
+				_, _ = db.Exec(`UPDATE messages SET revoked = 1 WHERE id = ?`, key.GetID())
+			}
+		}
+		return
+	}
+
+	if id, text, ok := editOf(evt.Message); ok {
+		s.mu.RLock()
+		db := s.meta
+		s.mu.RUnlock()
+		if db != nil {
+			_, _ = db.Exec(`UPDATE messages SET text = ?, edited = 1 WHERE id = ?`, text, id)
+		}
+		return
+	}
+
+	text, mediaType := extractMessageContent(evt.Message)
+	if text == "" {
+		return
+	}
+	if evt.IsViewOnce {
+		text = "[VIEW ONCE]"
+		mediaType = ""
+	}
+
+	chatJID := evt.Info.Chat.String()
+	chatName := s.chatName(ctx, evt.Info.Chat)
+	senderJID := evt.Info.Sender
+	if evt.Info.IsFromMe {
+		senderJID = types.JID{}
+	}
+	senderStr := ""
+	senderName := "You"
+	if !evt.Info.IsFromMe {
+		senderStr = senderJID.ToNonAD().String()
+		senderName = s.contactName(ctx, senderJID)
+	}
+
+	quotedID, quotedSender, quotedText := quoteOf(evt.Message)
+	mentionedMe := !evt.Info.IsFromMe && s.mentionsMe(evt.Message)
+	ts := evt.Info.Timestamp.Unix()
+
+	m := storedMessage{
+		id:           evt.Info.ID,
+		chatID:       chatJID,
+		contactID:    senderStr,
+		contactName:  senderName,
+		contactShort: senderName,
+		timestamp:    ts,
+		fromMe:       evt.Info.IsFromMe,
+		forwarded:    isForwarded(evt.Message),
+		text:         text,
+		mediaType:    mediaType,
+		quotedID:     quotedID,
+		quotedSender: quotedSender,
+		quotedText:   quotedText,
+	}
+
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db != nil {
+		tx, err := db.Begin()
+		if err == nil {
+			_ = s.upsertMessage(tx, m)
+			var unread int
+			var mentioned bool
+			_ = tx.QueryRow(`SELECT COALESCE(unread, 0), COALESCE(mentioned, 0) FROM conversations WHERE jid = ?`, chatJID).Scan(&unread, &mentioned)
+			if evt.Info.IsFromMe {
+				unread = 0
+				mentioned = false
+			} else {
+				unread++
+				mentioned = mentioned || mentionedMe
+			}
+			_ = s.upsertConversation(tx, Chat{
+				Chat:      chatJID,
+				Name:      chatName,
+				LastTime:  ts,
+				Preview:   truncatePreview(text),
+				Unread:    unread,
+				Mentioned: mentioned,
+			})
+			_ = tx.Commit()
+		}
+	}
+
+	wire := m.toWire()
+	wire.ChatName = chatName
+	s.emit(Event{Event: "message", Message: &wire})
+	if mentionedMe {
+		s.emit(Event{Event: "mention", Message: &wire})
+	}
+}
+
+func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
+	s.mu.RLock()
+	client := s.client
+	db := s.meta
+	s.mu.RUnlock()
+	if client == nil || db == nil {
+		return
+	}
+	ctx := context.Background()
+	for _, conv := range data.GetConversations() {
+		chatJID, err := types.ParseJID(conv.GetID())
+		if err != nil {
+			continue
+		}
+		chatJID = s.pnForLID(ctx, chatJID)
+		if chatJID.Server != types.DefaultUserServer && chatJID.Server != types.GroupServer {
+			continue
+		}
+		chatStr := chatJID.String()
+		name := conv.GetName()
+		if name == "" {
+			name = conv.GetDisplayName()
+		}
+		if name == "" {
+			name = s.chatName(ctx, chatJID)
+		}
+		lastTS := int64(conv.GetLastMsgTimestamp())
+		if lastTS == 0 {
+			lastTS = int64(conv.GetConversationTimestamp())
+		}
+
+		tx, err := db.Begin()
+		if err != nil {
+			continue
+		}
+		var latestPreview string
+		for _, hm := range conv.GetMessages() {
+			webMsg := hm.GetMessage()
+			if webMsg == nil {
+				continue
+			}
+			evt, err := client.ParseWebMessage(chatJID, webMsg)
+			if err != nil {
+				continue
+			}
+			s.canonicalSource(ctx, &evt.Info.MessageSource)
+			if r := evt.Message.GetReactionMessage(); r != nil {
+				sender := ""
+				if !evt.Info.IsFromMe {
+					sender = s.pnForLID(ctx, evt.Info.Sender).ToNonAD().String()
+				}
+				_ = s.setReaction(tx, r.GetKey().GetID(), sender, r.GetText(), evt.Info.Timestamp.Unix())
+				continue
+			}
+			if id, text, ok := editOf(evt.Message); ok {
+				_, _ = tx.Exec(`UPDATE messages SET text = ?, edited = 1 WHERE id = ?`, text, id)
+				continue
+			}
+			text, mediaType := extractMessageContent(evt.Message)
+			if text == "" {
+				continue
+			}
+			senderStr := ""
+			senderName := "You"
+			if !evt.Info.IsFromMe {
+				senderStr = evt.Info.Sender.ToNonAD().String()
+				senderName = s.contactName(ctx, evt.Info.Sender)
+				if strings.HasPrefix(senderName, "+") && evt.Info.PushName != "" {
+					senderName = "~ " + evt.Info.PushName
+				}
+			}
+			quotedID, quotedSender, quotedText := quoteOf(evt.Message)
+			ts := evt.Info.Timestamp.Unix()
+			if ts > lastTS {
+				lastTS = ts
+			}
+			latestPreview = truncatePreview(text)
+			_ = s.upsertMessage(tx, storedMessage{
+				id:           evt.Info.ID,
+				chatID:       chatStr,
+				contactID:    senderStr,
+				contactName:  senderName,
+				contactShort: senderName,
+				timestamp:    ts,
+				fromMe:       evt.Info.IsFromMe,
+				forwarded:    isForwarded(evt.Message),
+				text:         text,
+				mediaType:    mediaType,
+				quotedID:     quotedID,
+				quotedSender: quotedSender,
+				quotedText:   quotedText,
+			})
+		}
+		var existingUnread int
+		var existingPinned, existingArchived, existingMentioned bool
+		_ = tx.QueryRow(`SELECT COALESCE(unread, 0), COALESCE(is_pinned, 0), COALESCE(is_archived, 0), COALESCE(mentioned, 0)
+			FROM conversations WHERE jid = ?`, chatStr).Scan(&existingUnread, &existingPinned, &existingArchived, &existingMentioned)
+		_ = s.upsertConversation(tx, Chat{
+			Chat:      chatStr,
+			Name:      name,
+			LastTime:  lastTS,
+			Preview:   latestPreview,
+			Unread:    int(conv.GetUnreadCount()),
+			Pinned:    conv.GetPinned() > 0,
+			Archived:  conv.GetArchived(),
+			Mentioned: conv.GetUnreadMentionCount() > 0,
+		})
+		_ = tx.Commit()
+	}
+}
+
+func editOf(msg *waE2E.Message) (id, text string, ok bool) {
+	if msg == nil {
+		return "", "", false
+	}
+	if pm := msg.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
+		if key := pm.GetKey(); key != nil && pm.GetEditedMessage() != nil {
+			t, _ := extractMessageContent(pm.GetEditedMessage())
+			return key.GetID(), t, true
+		}
+	}
+	return "", "", false
+}
+
+func quoteOf(msg *waE2E.Message) (id, sender, text string) {
+	if msg == nil {
+		return "", "", ""
+	}
+	var ctxInfo interface {
+		GetStanzaID() string
+		GetParticipant() string
+		GetQuotedMessage() *waE2E.Message
+	}
+	switch {
+	case msg.GetExtendedTextMessage() != nil:
+		ctxInfo = msg.GetExtendedTextMessage().GetContextInfo()
+	case msg.GetImageMessage() != nil:
+		ctxInfo = msg.GetImageMessage().GetContextInfo()
+	case msg.GetVideoMessage() != nil:
+		ctxInfo = msg.GetVideoMessage().GetContextInfo()
+	case msg.GetAudioMessage() != nil:
+		ctxInfo = msg.GetAudioMessage().GetContextInfo()
+	case msg.GetDocumentMessage() != nil:
+		ctxInfo = msg.GetDocumentMessage().GetContextInfo()
+	case msg.GetStickerMessage() != nil:
+		ctxInfo = msg.GetStickerMessage().GetContextInfo()
+	}
+	if ctxInfo == nil {
+		return "", "", ""
+	}
+	id = ctxInfo.GetStanzaID()
+	if p := ctxInfo.GetParticipant(); p != "" {
+		if j, err := types.ParseJID(p); err == nil {
+			sender = j.ToNonAD().String()
+		}
+	}
+	if qm := ctxInfo.GetQuotedMessage(); qm != nil {
+		text, _ = extractMessageContent(qm)
+	}
+	return id, sender, text
+}
+
+func isForwarded(msg *waE2E.Message) bool {
+	if msg == nil {
+		return false
+	}
+	if ext := msg.GetExtendedTextMessage(); ext != nil && ext.GetContextInfo() != nil {
+		return ext.GetContextInfo().GetIsForwarded()
+	}
+	if img := msg.GetImageMessage(); img != nil && img.GetContextInfo() != nil {
+		return img.GetContextInfo().GetIsForwarded()
+	}
+	if vid := msg.GetVideoMessage(); vid != nil && vid.GetContextInfo() != nil {
+		return vid.GetContextInfo().GetIsForwarded()
+	}
+	return false
+}
+
+func mapLink(lat, long float64) string {
+	return fmt.Sprintf("https://maps.google.com/?q=%.6f,%.6f", lat, long)
+}
+
+func pollOf(msg *waE2E.Message) *waE2E.PollCreationMessage {
+	for _, p := range []*waE2E.PollCreationMessage{msg.GetPollCreationMessage(), msg.GetPollCreationMessageV2(),
+		msg.GetPollCreationMessageV3(), msg.GetPollCreationMessageV5(), msg.GetPollCreationMessageV6()} {
+		if p != nil {
+			return p
+		}
+	}
+	if v4 := msg.GetPollCreationMessageV4(); v4 != nil && v4.GetMessage() != nil {
+		return pollOf(v4.GetMessage())
+	}
+	return nil
+}
+
+// extractMessageContent returns display text (with media tags) and media kind.
+func extractMessageContent(msg *waE2E.Message) (text, mediaType string) {
+	if msg == nil {
+		return "", ""
+	}
+	if ext := msg.GetExtendedTextMessage(); ext != nil {
+		return ext.GetText(), ""
+	}
+	if img := msg.GetImageMessage(); img != nil {
+		if c := img.GetCaption(); c != "" {
+			return "[IMAGE] " + c, "image"
+		}
+		return "[IMAGE]", "image"
+	}
+	if vid := msg.GetVideoMessage(); vid != nil {
+		tag := "[VIDEO]"
+		kind := "video"
+		if vid.GetGifPlayback() {
+			tag = "[GIF]"
+			kind = "gif"
+		}
+		if c := vid.GetCaption(); c != "" {
+			return tag + " " + c, kind
+		}
+		return tag, kind
+	}
+	if aud := msg.GetAudioMessage(); aud != nil {
+		if aud.GetPTT() {
+			if secs := aud.GetSeconds(); secs > 0 {
+				return fmt.Sprintf("[VOICE NOTE] %ds", secs), "audio"
+			}
+			return "[VOICE NOTE]", "audio"
+		}
+		if secs := aud.GetSeconds(); secs > 0 {
+			return fmt.Sprintf("[AUDIO] %ds", secs), "audio"
+		}
+		return "[AUDIO]", "audio"
+	}
+	if doc := msg.GetDocumentMessage(); doc != nil {
+		name := doc.GetFileName()
+		if name == "" {
+			name = doc.GetTitle()
+		}
+		if name != "" {
+			return "[DOCUMENT] " + name, "document"
+		}
+		return "[DOCUMENT]", "document"
+	}
+	if msg.GetStickerMessage() != nil {
+		return "[STICKER]", "sticker"
+	}
+	if con := msg.GetContactMessage(); con != nil {
+		if name := con.GetDisplayName(); name != "" {
+			return "[CONTACT] " + name, ""
+		}
+		return "[CONTACT]", ""
+	}
+	if loc := msg.GetLocationMessage(); loc != nil {
+		name := loc.GetName()
+		if name == "" {
+			name = loc.GetAddress()
+		}
+		link := mapLink(loc.GetDegreesLatitude(), loc.GetDegreesLongitude())
+		if name != "" {
+			return "[LOCATION] " + name + "\n" + link, ""
+		}
+		return "[LOCATION] " + link, ""
+	}
+	if live := msg.GetLiveLocationMessage(); live != nil {
+		t := strings.TrimSpace("[LIVE LOCATION] " + live.GetCaption())
+		return t + "\n" + mapLink(live.GetDegreesLatitude(), live.GetDegreesLongitude()), ""
+	}
+	if poll := pollOf(msg); poll != nil {
+		var b strings.Builder
+		b.WriteString("[POLL] " + poll.GetName())
+		for _, o := range poll.GetOptions() {
+			b.WriteString("\n○ " + o.GetOptionName())
+		}
+		if n := poll.GetSelectableOptionsCount(); n > 1 {
+			fmt.Fprintf(&b, "\n(pick up to %d)", n)
+		}
+		return b.String(), ""
+	}
+	if ev := msg.GetEventMessage(); ev != nil {
+		head := "[EVENT] " + ev.GetName()
+		if ev.GetIsCanceled() {
+			head += " (cancelled)"
+		}
+		var b strings.Builder
+		b.WriteString(head)
+		var when []string
+		if st := ev.GetStartTime(); st > 0 {
+			when = append(when, time.Unix(st, 0).Format("Mon 2 Jan 15:04"))
+		}
+		if loc := ev.GetLocation(); loc != nil && (loc.GetName() != "" || loc.GetAddress() != "") {
+			when = append(when, strings.TrimSpace(loc.GetName()+" "+loc.GetAddress()))
+		}
+		if len(when) > 0 {
+			b.WriteString("\n🗓 " + strings.Join(when, " · "))
+		}
+		if d := ev.GetDescription(); d != "" {
+			b.WriteString("\n" + d)
+		}
+		if l := ev.GetJoinLink(); l != "" {
+			b.WriteString("\n" + l)
+		}
+		return b.String(), ""
+	}
+	if cs := msg.GetContactsArrayMessage(); cs != nil {
+		var names []string
+		for _, c := range cs.GetContacts() {
+			names = append(names, c.GetDisplayName())
+		}
+		return "[CONTACTS] " + strings.Join(names, ", "), ""
+	}
+	if t := msg.GetConversation(); t != "" {
+		return t, ""
+	}
+	return "", ""
+}
+
+func truncatePreview(s string) string {
+	const maxLen = 80
+	r := []rune(s)
+	if len(r) <= maxLen {
+		return s
+	}
+	return string(r[:maxLen]) + "…"
+}

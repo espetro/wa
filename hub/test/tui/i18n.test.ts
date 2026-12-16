@@ -17,6 +17,8 @@ import {
 import { ACTIONS } from "../../src/tui/keymap.ts"
 import { createTui } from "../../src/tui/main.ts"
 import { fmtDay } from "../../src/tui/model.ts"
+import { formatIcu, pluralCategory } from "../../src/tui/i18n/icu.ts"
+import { IntlMessageFormat } from "intl-messageformat"
 import { TUI_TOKEN, startFakeHubExt } from "./fake-hub-ext.ts"
 
 test("locale resolution: explicit, WA_LANG, WA_LOCALE, locale env, then en", () => {
@@ -266,4 +268,36 @@ test("older days are formatted by the i18n layer per locale; English keeps its f
   assert.ok(/3.*2026/.test(day("de")) && day("de").includes("Mär"), day("de"))
   assert.ok(day("hi").includes("2026"), day("hi"))
   assert.equal(fmtDay(now, now, { today: "Hoje", yesterday: "Ontem" }), "Hoje")
+})
+
+test("the native ICU subset formatter matches intl-messageformat on every catalog entry", () => {
+  const counts = [0, 1, 2, 3, 5, 11, 20, 21, 100, 1_000_000]
+  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1" }
+  for (const locale of ALL) {
+    const catalog = catalogFor(locale)
+    for (const [key, message] of Object.entries(catalog)) {
+      for (const n of counts) {
+        const v = { ...values, count: n }
+        assert.equal(
+          formatIcu(message, locale, v),
+          new IntlMessageFormat(message, locale).format(v) as string,
+          `${locale} ${key} count=${n}`,
+        )
+      }
+    }
+  }
+})
+
+test("plural categories follow CLDR for the shipped locales", () => {
+  assert.equal(pluralCategory("en", 1), "one")
+  assert.equal(pluralCategory("en", 0), "other")
+  assert.equal(pluralCategory("de", 1), "one")
+  assert.equal(pluralCategory("fr", 0), "one")
+  assert.equal(pluralCategory("fr", 1), "one")
+  assert.equal(pluralCategory("fr", 2), "other")
+  assert.equal(pluralCategory("pt-BR", 0), "one")
+  assert.equal(pluralCategory("hi", 0), "one")
+  assert.equal(pluralCategory("hi", 2), "other")
+  assert.equal(pluralCategory("zh-CN", 1), "other")
+  assert.equal(pluralCategory("zh-CN", 7), "other")
 })
