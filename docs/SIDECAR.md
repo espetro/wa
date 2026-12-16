@@ -1,11 +1,11 @@
-# Sidecar API: whatsapp-tui local socket
+# Sidecar API: wa's whatsmeow backend
 
-What `hub/src/adapters/wa-sidecar.ts` relies on. Derived from `tmp/whatsapp-tui` `docs/API.md` and `internal/api/{api.go,json.go}`. All names below are placeholders; real chat content never appears here.
+What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidecar/internal/sidecar/`. All names below are placeholders; real chat content never appears here.
 
 ## Transport
 
 - Unix socket, newline-delimited JSON both ways, one request per line, responses in order.
-- Path: `$XDG_RUNTIME_DIR/whatsapp-tui-api.sock`, else `$TMPDIR/whatsapp-tui-<uid>/whatsapp-tui-api.sock` (mirrors `api.SocketPath` and `src/wa/client.py`).
+- Path: `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` (`WA_SIDECAR_SOCKET` overrides).
 - Socket is mode `0600`, owned by the user; there is no network port.
 - Requests on one connection are answered in order; keep the connection open for many requests.
 - After `subscribe`, events arrive on the same connection as lines **without** an `id`.
@@ -14,7 +14,7 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. Derived from `tmp/whatsapp-tui`
 
 ```json
 -> {"id": 1, "method": "chats", "params": {"limit": 20}}
-<- {"id": 1, "result": [...]}         or    {"id": 1, "error": "chats needs \"chat\""}
+<- {"id": 1, "result": [...]}         or    {"id": 1, "error": "messages needs \"chat\""}
 ```
 
 `error` is a plain string message, not a structured object. `id` is echoed back; ids are per-connection and client-chosen. Id-less lines are events (only after `subscribe`).
@@ -23,26 +23,26 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. Derived from `tmp/whatsapp-tui`
 
 | Method | Params | Result |
 |---|---|---|
-| `status` | none | `{"connected": bool, "send_allowed": bool}` |
+| `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "version": string}` |
 | `chats` | `limit` (optional int) | `[Chat]`, pinned first then newest |
 | `messages` | `chat` (required); `limit` (default 50, max 1000); `before` (unix seconds, older pages) | `[Message]`, oldest first |
 | `search` | `query` (required); `chat` (optional, one chat only); `limit` (optional) | `[Message]` with every word, newest first |
-| `send` | `chat`, `text`; `reply_to` (optional message id) | `"sent"` |
-| `reply` | `chat`, `text`, `reply_to` (required) | `"sent"` |
+| `send` | `chat`, `text` | `{"id": string, "timestamp": number}` |
+| `reply` | `chat`, `text`, `reply_to` (required) | `{"id": string, "timestamp": number}` |
 | `mark_read` | `chat` | `"ok"` |
 | `mark_unread` | `chat` | `"ok"` |
-| `subscribe` | `events` (optional list of `message`, `mention`, `reaction`, `reminder`; all when omitted) | `"subscribed"`, then event lines |
+| `subscribe` | `events` (optional list of `message`, `mention`, `reaction`; all when omitted) | `"subscribed"`, then event lines |
 
-Notes from `api.go`:
+Notes:
 
-- `send`, `reply`, and `schedule` kind `send` are gated by `api_allow_send` in the app config (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send`/`reply`/`schedule` capabilities; `markRead` is always available.
+- `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send`/`reply`/`schedule` capabilities; `markRead` is always available.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
-- `schedule` exists on the sidecar (`at` natural time + `kind`: `send`/`snooze`/`nudge`, result `{"id","due","when"}`) but `NetworkPort` has no schedule method yet; the capability flag reports whether it would be allowed.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
+- `pair` is a subcommand of the binary (`wa-sidecar pair`), not a socket method.
 
 ## Shapes
 
-Chat (`internal/api/json.go` `ChatJSON`):
+Chat:
 
 ```json
 {"chat": "<jid>", "name": "<display name>", "group": true,
@@ -50,25 +50,23 @@ Chat (`internal/api/json.go` `ChatJSON`):
  "last_time": 1700000000, "preview": "<last message preview>"}
 ```
 
-Message (`MessageJSON`):
+Message:
 
 ```json
 {"id": "3EB0…", "chat": "<jid>", "chat_name": "<name>",
  "sender": "<jid or \"\" for you>", "sender_name": "<name or \"You\">",
  "from_me": false, "time": 1700000100, "text": "<body>",
  "media": "image|video|gif|sticker|audio|document (omitted when none)",
- "reply_to": "<message id, omitted when none>",
- "forwarded": false, "edited": false, "deleted": false,
- "mentions": {"<number>": "<name>"}, "reactions": [{"sender": "", "emoji": "👍"}]}
+ "reply_to": "<message id, omitted when none>"}
 ```
 
 - Times are unix seconds. Chats/senders are JIDs (`@s.whatsapp.net`, `@g.us`, `@lid`).
 - `text` for media/special messages starts with a tag (`[IMAGE]`, `[VOICE NOTE] 12s`, `[DOCUMENT] name`, …); the adapter's `hasMedia` comes from the `media` field only.
-- The adapter ignores `forwarded`, `edited`, `deleted`, `mentions`, `reactions` (per-message) — `NetMessage` has no fields for them.
+- Per-message `forwarded`, `edited`, `deleted`, `mentions`, and `reactions` are stored in the metadata DB but not sent on the wire; `NetMessage` has no fields for them.
 
 ## Events
 
-After `subscribe` ack, each event is one id-less line (`EventJSON`):
+After `subscribe` ack, each event is one id-less line:
 
 ```json
 {"event": "message",  "message": {…Message…}}
@@ -76,13 +74,11 @@ After `subscribe` ack, each event is one id-less line (`EventJSON`):
 {"event": "reaction", "reaction": {"chat": "<jid>", "chat_name": "<name>",
   "message_id": "3EB0…", "sender": "<jid or \"\">", "sender_name": "<name>",
   "emoji": "👍", "from_me": false}}
-{"event": "reminder", "reminder": {"chat": "<jid>", "chat_name": "<name>", "text": "…"}}
 ```
 
 - `message`: every incoming message **including your own** (`from_me` true; also messages sent from your phone).
-- `mention`: a message that @mentions you or @all; also delivered as a `message`.
+- `mention`: a message that @mentions you; also delivered as a `message`.
 - `reaction`: `emoji` empty means the reaction was taken back; own reactions have `sender: ""`, `from_me: true`.
-- `reminder`: snoozed chat returned or a nudge fired. The adapter subscribes only to `["message","mention","reaction"]` and drops anything else (`NetEvent` has no reminder variant).
 - Events cover only what happens while the app runs; history sync after being offline produces no events. Use `messages` to catch up.
 
 ## Adapter behavior on top

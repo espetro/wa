@@ -59,7 +59,7 @@ Only the clipboard chain is cross-platform today. What would break elsewhere:
 
 - Hub socket: `hub/src/cli/paths.ts` uses a unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock` or `$TMPDIR/wa-<uid>/hub.sock`. On Windows `process.getuid` is missing so the uid is 0 (every user shares `wa-0`), and a unix socket path is not a named pipe. On WSL it works as Linux, as long as the socket is on the Linux filesystem and not under `/mnt/c` (drvfs has no AF_UNIX).
 - State and tokens: `chmod`/mode `0o600`/`0o700` are enforced and checked by `src/onboard/doctor.ts` and `src/cli/daemon.ts`; on NTFS the mode bits are not real, so `wa doctor` would flag them. State lives under `~/.local/state/wa`, config under `~/.config/wa`; there is no `%APPDATA%` handling.
-- Session db: `src/onboard/onboard.ts` knows macOS (`~/Library/Application Support/whatsapp-tui`) and everything else as XDG; Windows would get a dotfile path.
+- Session db: `src/onboard/onboard.ts` knows macOS (`~/Library/Application Support/wa`) and everything else as XDG; Windows would get a dotfile path.
 - Daemon: `src/cli/daemon.ts` forks a detached child with log fds and stops it with `SIGTERM`; Windows has no SIGTERM handlers and `process.kill` is a hard kill. The sidecar and pair tool are looked up by bare binary name (no `.exe`).
 - The TUI itself: raw tty input comes from the tui library, fine in Windows Terminal (ConPTY) and WSL. Shift/Ctrl arrows need a terminal that sends modifier sequences. The preview rig is portable (unix socket in a temp dir; on native Windows it would need a named pipe).
 - Shell invocations: none in the TUI besides the clipboard tools.

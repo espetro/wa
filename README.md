@@ -3,16 +3,18 @@ page-id: 199
 ---
 # wa
 
-WhatsApp from the terminal: a TUI for you, a CLI and an MCP server for agents, one hub daemon in the middle.
+WhatsApp from the terminal. One native binary holds a TUI for you, a CLI and an MCP server for agents, and a Go sidecar that speaks to WhatsApp.
 
-## Quickstart
+## Install
 
 ```
-wa pair            # one-time: link this machine (pair code preferred)
+wa pair            # one-time: link this device (pair code preferred)
 wa tui             # the interface (starts the hub if it is not running)
 wa chats --limit 5 # NDJSON when piped
 wa daemon status
 ```
+
+Download a release binary, or build it yourself with `scripts/build.sh`. See `docs/INSTALL.md` for the platform matrix, checksums, and the WSL story for Windows.
 
 ## Commands
 
@@ -20,30 +22,70 @@ wa daemon status
 - `wa status | chats | read | search | watch`: read-only commands, NDJSON when piped.
 - `wa draft put|list|discard`: agents write drafts, you approve them in the TUI.
 - `wa send`: human profile only, goes through SendGuard.
-- `wa mcp`: MCP server over stdio (read and draft tools only, never send).
+- `wa mcp`: MCP server over stdio, read and draft tools only, never send.
 - `wa daemon run|start|stop|status`: the hub that owns the WhatsApp session.
-- `wa pair`, `wa doctor [--bundle dir]`, `wa import nchat`.
+- `wa sidecar status|start|stop`: the embedded WhatsApp backend.
+- `wa pair`, `wa doctor [--bundle dir]`, `wa import nchat`, `wa migrate`.
+
+## How it fits together
+
+```
+wa tui   wa <cmd>   wa mcp
+      \      |      /
+       hub API (NDJSON over a unix socket, 0600, one token per client)
+                    |
+              wa-sidecar (Go, whatsmeow, embedded in the binary)
+```
+
+The hub owns the session and the only store. Every surface is a client of it, so there is no logic in the CLI or the TUI that the hub does not also enforce.
+
+The Go sidecar is embedded in the `wa` binary as a gzip payload. On first use it is extracted to `$XDG_STATE_HOME/wa/bin/<sha256>/wa-sidecar`, verified against the checksum baked into the binary, and spawned on wa's own socket.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Session (`session.db`) | `$XDG_STATE_HOME/wa/session.db`, else `~/Library/Application Support/wa/session.db` |
+| Metadata DB | next to the session, as `session.db_meta.db` |
+| Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
+| Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
+| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json` |
+| Audit log | `$XDG_STATE_HOME/wa/audit.jsonl` |
+
+`WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the paths. `wa migrate` copies a legacy whatsapp-tui session into wa's own directory, but only when you ask it to.
 
 ## Permissions for agents
 
-Agents get a token bound to a profile (`wa token create --profile <name>`), defined in `$XDG_CONFIG_HOME/wa/profiles.json`: chat globs, time window, fields.
-Deny by default.
-Only the built-in `human` profile can send or approve drafts.
-Chat ids and phone numbers are aliased for agents, and the audit log never holds message bodies.
-Run agents under an OS sandbox (nono, sandbox-exec) with only the hub socket reachable.
+Agents get a token bound to a profile (`wa token create --profile <name>`), defined in `$XDG_CONFIG_HOME/wa/profiles.json`: chat globs, time window, fields. Deny by default.
+
+Only the built-in `human` profile can send or approve drafts. Chat ids and phone numbers are aliased for agents, and the audit log never holds message bodies. Run agents under an OS sandbox with only the hub socket reachable.
 
 ## Safety against account blocks
 
 - Pair code first, pinned Chrome/macOS identity, never auto re-pair.
-- 2-day read-only warmup after linking (`WA_WARMUP_DAYS`).
+- Two-day read-only warmup after linking (`WA_WARMUP_DAYS`).
 - SendGuard: spacing plus jitter, per-minute cap, quiet hours, allowlist (`WA_MIN_INTERVAL_S`, `WA_JITTER_S`, `WA_MAX_PER_MINUTE`, `WA_QUIET_HOURS`, `WA_ALLOWLIST_FILE`).
+- The sidecar refuses to send unless `WA_SIDECAR_ALLOW_SEND=1`, and rate limits to 20 sends a minute.
 - Unofficial clients always carry some ban risk.
 
 ## Development
 
 ```
-cd hub && node --test test/
-scriptc coverage src/cli/main.ts
+cd hub && pnpm install && node --test test/
+cd sidecar && go test ./...
+scriptc coverage hub/src/cli/main.ts
+scripts/build.sh            # dist/wa with the sidecar embedded
+bash scripts/native-smoke.sh ./dist/wa
 ```
 
-See `docs/DESIGN.md`, `docs/PROTOCOL.md` and `docs/SIDECAR.md`.
+Every test and smoke command runs against a temporary `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, and socket path, so nothing touches a live session.
+
+## Documentation
+
+- `docs/INSTALL.md`: install paths, checksums, Windows under WSL.
+- `docs/ARCHITECTURE.md`: how the pieces fit, and why.
+- `docs/PROTOCOL.md`: the hub API.
+- `docs/SIDECAR.md`: the sidecar API.
+- `docs/I18N.md`: the TUI translations.
+- `docs/PREVIEW.md`: the browser rig for looking at the TUI.
+- `docs/RELEASE.md`: how a release is cut.

@@ -1,6 +1,6 @@
 // Onboarding state: $XDG_STATE_HOME/wa/onboard.json plus the session.db
 // location and post-link backups. The device identity is pinned on first
-// write and never rewritten (DESIGN.md: "a stable per-install identity,
+// write and never rewritten (ARCHITECTURE.md: "a stable per-install identity,
 // never regenerated on reconnect").
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync, copyFileSync, rmSync } from "node:fs"

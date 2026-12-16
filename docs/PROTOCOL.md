@@ -1,8 +1,8 @@
 # Hub API (v0)
 
-Transport: unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock` (else `$TMPDIR/wa-<uid>/hub.sock`), directory mode 0700, socket 0600. Behind a `Transport` interface so Windows can swap it later.
+Transport: a unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` (`WA_SOCKET` overrides). The directory is mode 0700 and the socket is 0600. Behind a `Transport` interface so Windows can swap it later.
 
-Framing: newline-delimited JSON, the same envelope as the whatsapp-tui sidecar API.
+Framing: newline-delimited JSON.
 
 ```
 -> {"id":1,"method":"chats","params":{"limit":20},"auth":"<token>"}
@@ -18,6 +18,7 @@ Every connection sends `auth` on its first request (a token). Tokens map to a pr
 ## Methods
 
 Reads (filtered through the profile: chat globs, window, fields, id aliasing):
+
 - `status` -> `{connected, send_allowed, profile}`
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
 - `read {chat, limit?, before?}` -> messages
@@ -25,11 +26,13 @@ Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 - `subscribe {events?}` -> ack, then one JSON event per line (`message`, `mention`, `reaction`, `draft.*`), filtered like reads
 
 Drafts (agent-safe writes):
+
 - `draft.put {chat, text, replyTo?, note?}` -> Draft
 - `draft.list {chat?}` -> Draft[]
 - `draft.discard {id}` -> Draft
 
 Human only:
+
 - `draft.approve {id, text?}` -> sends through SendGuard, returns the Draft
 - `send {chat, text, replyTo?}` -> SendGuard, then NetworkPort.send
 - `mark_read {chat, read}`
