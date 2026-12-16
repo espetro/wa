@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs"
 export type PlatformKind = "macos" | "linux" | "wsl" | "windows" | "other"
 
 export interface ClipboardEnvironment {
-  platform: NodeJS.Platform
+  /** The platform id, as node:os reports it ("darwin", "linux", "win32", ...). */
+  platform: string
   env: Record<string, string | undefined>
   /** The contents of /proc/version (Linux only), to tell WSL from a real Linux. */
   procVersion?: string
@@ -96,8 +97,11 @@ const REAL_RUN: RunTool = (tool, input) =>
         clearTimeout(timer)
         finish(code === 0)
       })
-      child.stdin.on("error", () => {})
-      child.stdin.end(input)
+      const stdin = child.stdin
+      if (stdin) {
+        stdin.on("error", () => {})
+        stdin.end(input)
+      }
     } catch {
       finish(false)
     }

@@ -2,10 +2,15 @@ __pycache__/
 .venv/
 node_modules/
 *.db
-spike/app/wa-tui
-spike/app/*.ll
-spike/probes/probe-*
-!spike/probes/*.ts
+
+# Generated at build time: the embedded Go sidecar payload (see scripts/build.sh).
+hub/src/sidecar/payload.ts
+
+# Local build outputs
+/dist/
+/sidecar/wa-sidecar
+/sidecar/wa-pair
+*.ll
 
 # intl-ai incremental caches (the lock shards under hub/.intl-ai/locks are committed)
 hub/.intl-ai/cache.json

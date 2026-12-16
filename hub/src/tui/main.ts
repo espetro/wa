@@ -14,7 +14,7 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
-import { type AppOptions, type Frame, type Key, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
+import { type AppOptions, type Frame, type Key, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { createNativeClipboard, currentEnvironment } from "./clipboard.ts"
@@ -68,6 +68,8 @@ export interface RunTuiOptions {
   nativeCopy?: (text: string) => void
   /** Test seam: called instead of runApp when set. */
   run?: (options: AppOptions) => void
+  /** Internal hook wired by runTui so transcript keys can stop the terminal app. */
+  quit?: () => void
 }
 
 /** The focus: the chat list, the transcript, or the composer. */
@@ -1409,7 +1411,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (marker.wrapped) return
     const original = api.scroll.bind(api)
     api.scroll = (key: Key) => {
-      if (state.pane === "thread" && state.mode === "normal" && keys(key, () => appHandle?.stop())) return true
+      if (state.pane === "thread" && state.mode === "normal" && keys(key, () => opts.quit?.())) return true
       return original(key)
     }
     marker.wrapped = true
@@ -1689,8 +1691,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 /** Runs the TUI in the terminal until the user quits. */
 export async function runTui(opts: RunTuiOptions = {}): Promise<number> {
   const native = createNativeClipboard(currentEnvironment())
-  const controller = createTui({ nativeCopy: opts.run ? undefined : (value) => void native(value), ...opts })
   let appHandle: { stop: () => void; done: () => Promise<number>; redraw: () => void; focus: (id: string) => boolean } | null = null
+  const controller = createTui({
+    nativeCopy: opts.run ? undefined : (value) => void native(value),
+    ...opts,
+    quit: () => appHandle?.stop(),
+  })
   const options: AppOptions = {
     mouse: { motion: false },
     surfaces: false,
