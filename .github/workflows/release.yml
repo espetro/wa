@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p packs
-          for target in linux-x64-gnu linux-x64-musl darwin-arm64 darwin-x64; do
+          for target in linux-x64-gnu linux-x64-musl linux-arm64-gnu darwin-arm64 darwin-x64; do
             curl -fsSL -o "packs/$target.tgz" \
               "https://registry.npmjs.org/@scriptc/runtime-$target/-/runtime-$target-${SCRIPTC_VERSION}.tgz"
             mkdir -p "packs/$target"
@@ -107,6 +107,13 @@ jobs:
             scripts/build.sh --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static \
             -o "dist/wa-${VERSION}-linux-x64-musl"
 
+      - name: Build linux-arm64 (gnu)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SCRIPTC_RUNTIME_PACK="$PWD/packs/linux-arm64-gnu/package" \
+            scripts/build.sh --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 \
+            -o "dist/wa-${VERSION}-linux-arm64-gnu"
+
       - name: Build darwin-arm64 (cross-compiled, not runnable here)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -126,10 +133,12 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           file "dist/wa-${VERSION}-linux-x64-gnu" > /tmp/f1
           file "dist/wa-${VERSION}-linux-x64-musl" > /tmp/f2
+          file "dist/wa-${VERSION}-linux-arm64-gnu" > /tmp/f5
           file "dist/wa-${VERSION}-darwin-arm64" > /tmp/f3
           file "dist/wa-${VERSION}-darwin-x64" > /tmp/f4
           grep -q "ELF 64-bit.*x86-64" /tmp/f1
           grep -q "ELF 64-bit.*x86-64" /tmp/f2
+          grep -q "ELF 64-bit.*aarch64" /tmp/f5
           grep -q "Mach-O.*arm64" /tmp/f3
           grep -q "Mach-O.*x86_64" /tmp/f4
 

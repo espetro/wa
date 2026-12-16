@@ -88,7 +88,7 @@ The layout is three panes that collapse to fewer on a narrow terminal. Chat ids 
 
 Internationalization lives behind one boundary: `hub/src/tui/i18n/`. The view layer never imports a catalog, never branches on a locale, and never calls `Intl` directly. See `docs/I18N.md`.
 
-The i18n runtime is a pure-TypeScript ICU subset (`hub/src/tui/i18n/icu.ts`) rather than `intl-messageformat`, because the latter pulls in a Node island and a 97 MB `libnode` dylib, which would defeat the single-file binary. A test checks the subset against `intl-messageformat` for every catalog entry in every locale.
+The i18n runtime is pure TypeScript: an ICU subset (`hub/src/tui/i18n/icu.ts`) and CLDR short-month tables (`hub/src/tui/i18n/index.ts`) rather than `intl-messageformat` and `Intl.DateTimeFormat`. That avoids both the Node island `intl-messageformat` pulls in (a 97 MB `libnode` dylib) and `Intl`, which scriptc's musl runtime pack does not support. Tests check the subset against `intl-messageformat` and `Intl.DateTimeFormat` for every catalog entry and locale.
 
 ## Testing
 

@@ -10,6 +10,7 @@ Each release publishes one native executable per platform. The Go whatsmeow side
 | macOS x64 | `wa-<version>-darwin-x64` | Intel Macs. |
 | Linux x64 | `wa-<version>-linux-x64-gnu` | Needs glibc 2.34 or newer. |
 | Linux x64 | `wa-<version>-linux-x64-musl` | Statically linked. No libc needed. |
+| Linux arm64 | `wa-<version>-linux-arm64-gnu` | Needs glibc 2.34 or newer. |
 | Windows | none | Run wa under WSL2 with the linux-x64-musl build. |
 
 Windows has no native binary in v0.1.0. The hub and the sidecar talk over unix sockets, and scriptc maps those to named pipes on Windows, which the transport does not implement yet. WSL2 gives you a real Linux environment, and the musl build is static, so it needs nothing from the host beyond the kernel.
@@ -64,6 +65,7 @@ Cross-compiling from Linux:
 ```
 scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
 scripts/build.sh --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static -o dist/wa-linux-x64-musl
+scripts/build.sh --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 -o dist/wa-linux-arm64-gnu
 ```
 
 A cross-target build needs the matching scriptc runtime pack:

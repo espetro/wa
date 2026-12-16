@@ -270,6 +270,20 @@ test("older days are formatted by the i18n layer per locale; English keeps its f
   assert.equal(fmtDay(now, now, { today: "Hoje", yesterday: "Ontem" }), "Hoje")
 })
 
+test("table-driven date formatter matches CLDR short-month forms for every shipped locale", () => {
+  for (const locale of ALL) {
+    const i18n = createI18n({ locale, env: {} })
+    for (let month = 0; month < 12; month++) {
+      const date = new Date(Date.UTC(2026, month, 3, 12))
+      if (locale === "en") {
+        assert.equal(i18n.date(date), "3 Mar 2026".replace("Mar", ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month]))
+      } else {
+        assert.equal(i18n.date(date), new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(date), `${locale} month ${month + 1}`)
+      }
+    }
+  }
+})
+
 test("the native ICU subset formatter matches intl-messageformat on every catalog entry", () => {
   const counts = [0, 1, 2, 3, 5, 11, 20, 21, 100, 1_000_000]
   const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1" }

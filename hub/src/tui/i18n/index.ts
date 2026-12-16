@@ -1,6 +1,6 @@
 // The TUI's i18n layer. View code asks for `t("key", values)`; it never holds user-facing
 // chrome literals. Catalogs live in ./locales (en is the source, every other language is filled by intl-ai, see
-// hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by intl-messageformat.
+// hub/intl-ai.toml). Messages are ICU MessageFormat, formatted by ./icu.ts.
 //
 // Only chrome is translated. WhatsApp message text, chat names and hub error text are data and
 // are passed in as values, never looked up.
@@ -100,15 +100,32 @@ export function createI18n(options: I18nOptions = {}): I18n {
 
 const ENGLISH_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-/** The day formatter for a locale. English keeps the fixed "3 Mar 2026" form; others use the platform's CLDR data. */
+// CLDR short months for the shipped locales. Table-driven so the native binary
+// never touches `Intl` (scriptc's musl runtime pack has no ICU).
+const SHORT_MONTHS: Record<string, readonly string[]> = {
+  en: ENGLISH_MONTHS,
+  es: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
+  de: ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
+  fr: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+  "pt-BR": ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
+  hi: ["जन॰", "फ़र॰", "मार्च", "अप्रैल", "मई", "जून", "जुल॰", "अग॰", "सित॰", "अक्टू॰", "नव॰", "दिस॰"],
+  "zh-CN": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
+}
+
+/** The day formatter for a locale. English keeps the fixed "3 Mar 2026" form; others use CLDR short months. */
 function dateFormatter(locale: string): (date: Date) => string {
   if (locale === SOURCE_LOCALE) {
     return (date) => `${date.getDate()} ${ENGLISH_MONTHS[date.getMonth()]} ${date.getFullYear()}`
   }
-  try {
-    const intl = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" })
-    return (date) => intl.format(date)
-  } catch {
-    return dateFormatter(SOURCE_LOCALE)
+  const months = SHORT_MONTHS[locale] ?? ENGLISH_MONTHS
+  switch (locale) {
+    case "zh-CN":
+      return (date) => `${date.getFullYear()}年${months[date.getMonth()]}${date.getDate()}日`
+    case "de":
+      return (date) => `${date.getDate()}. ${months[date.getMonth()]} ${date.getFullYear()}`
+    case "pt-BR":
+      return (date) => `${date.getDate()} de ${months[date.getMonth()]} de ${date.getFullYear()}`
+    default:
+      return (date) => `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`
   }
 }
