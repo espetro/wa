@@ -82,6 +82,9 @@ export async function runSidecarCommand(args: string[]): Promise<number> {
         process.stdout.write(`sidecar already running socket=${sock}\n`)
         return 0
       }
+      // Detach from this CLI's event loop: the daemon owns the sidecar's
+      // lifetime when it spawns one, while `wa sidecar start` leaves it up.
+      handle.child.unref()
       process.stdout.write(`sidecar started pid=${handle.child.pid} socket=${sock}\n`)
       return 0
     }
