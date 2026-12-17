@@ -12,14 +12,14 @@ The default step is `all`. Individual steps are `build`, `warnings`, `copy`, `ke
 
 The runner creates an isolated temporary HOME, XDG state/runtime/config directories, WA socket paths, session database path, and TMPDIR. Short `/tmp/wa-rd-*` roots keep macOS Unix socket paths below the platform limit. The TUI and capability checks use fake Unix-socket hubs. Process checks spawn only controlled fixtures or daemons in those isolated environments and clean them up by verified PID and exact command line.
 
-The TUI step uses `pty-driver.py` to allocate a real pseudo-terminal, interprets synchronized ANSI frames, and aligns the visible transcript against the synthetic fixture's known rows. A native-only Tab focuses the transcript after Enter. Vim `k` and `j` are controls for the application cursor path before Up and Down probe the ScrollArea interception path. A development-optimization binary can be selected with `WA_RELEASE_BINARY` when a native stack trace is needed.
+The TUI step uses `pty-driver.py` to allocate a real pseudo-terminal, interprets synchronized ANSI frames, and aligns the visible transcript against the synthetic fixture's known rows. Opening a chat with Enter focuses the transcript in both Node and the compiled binary. Vim `k` and `j` are controls for the application cursor path before Up and Down probe the ScrollArea interception path. Every step fails with a nonzero exit code if its postcondition regresses. A development-optimization binary can be selected with `WA_RELEASE_BINARY` when a native stack trace is needed.
 
 `hintParts` in `hub/src/tui/view.ts` takes the full `Keymap` and real `ActionId` hints (including `next_pane`), so remapped pane keys render correctly and no partial-binding diagnostic enabler is needed. The product build has no SC6001 or SC6014 warnings.
 
 Artifacts default to `.release-evidence/`, which is gitignored:
 
 - `build.raw.log`, `build.json`, and `scriptc-warnings.json`: full compiler output and parsed warnings.
-- `copy-semantics-build.raw.log` and `copy-semantics.json`: independent Node/native object identity and mutation comparison.
+- `copy-semantics-build.raw.log` and `copy-semantics.json`: compiled `hub/scripts/copy-semantics.ts` probe proving that patching the library-derived `TranscriptScrollApi` preserves object identity between Node and native, intercepts a real Up key, and emits no SC6001/SC6014 warnings.
 - `key-order-build.raw.log`, `policy-key-order-build.raw.log`, `policy-key-order-source.ts`, and `key-order.json`: runtime key-order comparison for the exact extracted send-policy function, draft updates, and message projection.
 - `capability-contract.json`: protocol, interface, adapter, documentation, and test contract matrix.
 - `pid-validation.json`: exact spawned and observed command lines, acceptance decisions, child processes, and cleanup.

@@ -71,12 +71,17 @@ export async function captureWarnings() {
   const warnings = parseScriptcWarnings(raw)
   const counts = {}
   for (const warning of warnings) counts[warning.code] = (counts[warning.code] ?? 0) + 1
-  return writeJson("scriptc-warnings.json", {
+  const report = {
     compiler: SCRIPTC,
     rawLog: join(OUT, "build.raw.log"),
     counts,
     warnings,
-  })
+  }
+  const path = writeJson("scriptc-warnings.json", report)
+  if ((counts.SC6001 ?? 0) > 0 || (counts.SC6014 ?? 0) > 0) {
+    throw new Error(`product build emitted SC6001/SC6014 warnings: ${JSON.stringify(counts)}; see ${path}`)
+  }
+  return path
 }
 
 export async function keyOrder() {
@@ -109,7 +114,12 @@ export async function keyOrder() {
     const node = { ...JSON.parse(nodeResult.stdout), ...JSON.parse(policyNodeResult.stdout) }
     const nativeValue = { ...JSON.parse(nativeResult.stdout), ...JSON.parse(policyNativeResult.stdout) }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-    return writeJson("key-order.json", {
+    const layoutWarnings = [...parseScriptcWarnings(compiled.combined), ...parseScriptcWarnings(policyCompiled.combined)]
+      .filter((warning) => warning.code === "SC6001" || warning.code === "SC6014")
+    const keyOrderMatches = same(node.policyKeys, nativeValue.policyKeys)
+      && same(node.draftKeys, nativeValue.draftKeys)
+      && same(node.projectionKeys, nativeValue.projectionKeys)
+    const path = writeJson("key-order.json", {
       sources: {
         draftAndProjection: source,
         sendPolicyExtractedFrom: join(ROOT, "hub", "src", "daemon", "main.ts"),
@@ -124,6 +134,10 @@ export async function keyOrder() {
       draftKeyOrderDiffers: !same(node.draftKeys, nativeValue.draftKeys),
       projectionKeyOrderDiffers: !same(node.projectionKeys, nativeValue.projectionKeys),
     })
+    if (!keyOrderMatches || layoutWarnings.length > 0) {
+      throw new Error(`Node/native key-order mismatch; see ${path}`)
+    }
+    return path
   } finally {
     removeTree(work)
   }
@@ -132,7 +146,7 @@ export async function keyOrder() {
 export async function copySemantics() {
   const work = tempDir("wa-copy-semantics-")
   try {
-    const source = join(FIXTURES, "copy-semantics.ts")
+    const source = join(ROOT, "hub", "scripts", "copy-semantics.ts")
     const native = join(work, "copy-semantics")
     const nodeResult = await execute(process.execPath, [source])
     const compiled = await execute(FLOCK, ["/tmp/tsc.lock", SCRIPTC, "build", source, "-o", native, "--no-keep-llvm"], {
@@ -144,15 +158,32 @@ export async function copySemantics() {
     const nativeResult = await execute(native, [])
     const node = JSON.parse(nodeResult.stdout)
     const nativeValue = JSON.parse(nativeResult.stdout)
-    return writeJson("copy-semantics.json", {
+    const buildWarnings = parseScriptcWarnings(compiled.combined)
+    const layoutWarnings = buildWarnings.filter((warning) => warning.code === "SC6001" || warning.code === "SC6014")
+    const fixedApiIdentityConfirmed = node.identical === true
+      && nativeValue.identical === true
+      && node.hasWrappedSlot === false
+      && nativeValue.hasWrappedSlot === false
+      && node.applicationCalls === 1
+      && nativeValue.applicationCalls === 1
+      && node.cursorMoves === 1
+      && nativeValue.cursorMoves === 1
+      && JSON.stringify(node) === JSON.stringify(nativeValue)
+      && layoutWarnings.length === 0
+    const artifact = {
       source,
       compiler: SCRIPTC,
       buildLog: join(OUT, "copy-semantics-build.raw.log"),
-      buildWarnings: parseScriptcWarnings(compiled.combined),
+      buildWarnings,
       node,
       native: nativeValue,
-      copyMechanismConfirmed: node.identical === true && node.wideScroll === "application" && nativeValue.identical === false && nativeValue.wideScroll === "viewport" && nativeValue.narrowedScroll === "viewport",
-    })
+      fixedApiIdentityConfirmed,
+    }
+    const path = writeJson("copy-semantics.json", artifact)
+    if (!fixedApiIdentityConfirmed) {
+      throw new Error(`compiled ScrollArea API identity probe failed; see ${path}`)
+    }
+    return path
   } finally {
     removeTree(work)
   }

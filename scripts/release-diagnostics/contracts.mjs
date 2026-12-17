@@ -29,16 +29,22 @@ export async function capabilityContract() {
 
   const work = tempDir("wa-capability-contract-")
   let adapterStatus
+  let readOnlyStatus
   try {
     const [{ FakeSidecar }, { WaSidecar }] = await Promise.all([
       import(join(ROOT, "hub", "test", "adapters", "fake-sidecar.ts")),
       import(adapterPath),
     ])
     const fake = new FakeSidecar(work)
-    fake.on("status", () => ({ connected: true, send_allowed: true }))
+    let sendAllowed = true
+    fake.on("status", () => ({ connected: true, send_allowed: sendAllowed }))
     await fake.start()
     const adapter = new WaSidecar({ path: fake.path, timeoutMs: 500 })
-    try { adapterStatus = await adapter.status() } finally {
+    try {
+      adapterStatus = await adapter.status()
+      sendAllowed = false
+      readOnlyStatus = await adapter.status()
+    } finally {
       await adapter.close()
       await fake.stop()
     }
@@ -61,14 +67,27 @@ export async function capabilityContract() {
     }
   })
   const schedule = matrix.find((row) => row.capability === "schedule")
-  return writeJson("capability-contract.json", {
+  const path = writeJson("capability-contract.json", {
     protocolMethods: [...protocolMethods].sort(),
     networkCapabilities: declared,
     adapterStatus,
+    readOnlyStatus,
     matrix,
     docs: { architecture, sidecar: sidecarDoc },
     adapterLines,
     testExpectations: tests,
     falseScheduleCapabilityConfirmed: schedule?.protocolSupported === false && schedule.adapterValueWhenSendAllowed === true && architecture.length > 0 && tests.some((row) => /schedule: true/.test(row.text)),
   })
+  const unsupported = matrix.filter((row) => !row.protocolSupported)
+  const readOnlyCaps = readOnlyStatus.capabilities
+  const gateMatchesSendAllowed = adapterStatus.capabilities.send === true
+    && adapterStatus.capabilities.reply === true
+    && adapterStatus.capabilities.markRead === true
+    && readOnlyCaps.send === false
+    && readOnlyCaps.reply === false
+    && readOnlyCaps.markRead === true
+  if (unsupported.length > 0 || !gateMatchesSendAllowed || "schedule" in adapterStatus.capabilities || "schedule" in readOnlyCaps) {
+    throw new Error(`capability contract mismatch: unsupported=${JSON.stringify(unsupported)}; see ${path}`)
+  }
+  return path
 }

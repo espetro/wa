@@ -8,7 +8,6 @@ const COLUMNS = 120
 const ROWS = 30
 const ACTIONS = [
   { label: "open", bytes: "\r" },
-  { label: "focus-thread", bytes: "\t", nativeOnly: true },
   { label: "vim-k", bytes: "k" },
   { label: "vim-j", bytes: "j" },
   { label: "up-1", bytes: "\x1b[A" },
@@ -279,14 +278,17 @@ export async function nativeTui() {
     })
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (chunk) => { raw += chunk; screen.feed(chunk) })
-    await sleep(200)
+    // Wait for the initial refresh() and message load to finish before sending keys,
+    // so an in-flight refresh cannot reset the pane focus after Enter.
+    await screen.next(0, (candidate) => candidate.lines.some((line) => line.includes("no rush (40)")) && candidate.lines.some((line) => line.includes("enter open")), 8000)
+    await sleep(400)
     for (const action of ACTIONS) {
       const before = screen.frames.length
       events.push({ type: "key", action: action.label, bytes: JSON.stringify(action.bytes), frameBefore: before })
       child.stdin.write(action.bytes)
       let frame
       if (action.label === "open") {
-        frame = await screen.next(before, (candidate) => candidate.lines.some((line) => line.includes("no rush (40)")) && markerRow(candidate.lines) >= 0, 8000)
+        frame = await screen.next(before, (candidate) => candidate.lines.some((line) => line.includes("shift+down select")) && !candidate.lines.some((line) => line.includes("▶ chats")), 8000)
       } else {
         frame = await screen.next(before, () => true, 5000)
       }
@@ -332,6 +334,10 @@ export async function nativeTui() {
     writeText("tui-native.ndjson", events.map((event) => JSON.stringify(event)).join("\n") + "\n")
     writeJson("tui-native.json", summary)
     if (descendants.length) throw new Error(`TUI descendants remain: ${JSON.stringify(descendants)}`)
+    const mismatches = comparisons.filter((comparison) => comparison.matchesNode !== true)
+    if (summary.nativeViewportOnlyScrollConfirmed || !summary.vimControlMatchesNode || mismatches.length > 0) {
+      throw new Error(`compiled TUI PTY trace diverged from Node oracle: ${JSON.stringify(mismatches)}; see ${join(OUT, "tui-native.json")}`)
+    }
     return summary
   } finally {
     writeText("tui-native.raw.ansi", raw)

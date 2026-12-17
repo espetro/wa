@@ -135,6 +135,9 @@ export async function pidValidation() {
   const path = writeJson("pid-validation.json", artifact)
   const remaining = rows.flatMap((row) => row.remainingAfterCleanup ?? [])
   if (remaining.length) throw new Error(`pid matrix processes remain: ${JSON.stringify(remaining)}`)
+  if (artifact.weakNonWaAcceptanceConfirmed || !artifact.compiledShapeAccepted || !artifact.nodeDevelopmentShapeAccepted) {
+    throw new Error(`pid validation acceptance mismatch; see ${path}`)
+  }
   return path
 }
 
@@ -194,5 +197,9 @@ export async function unknownCommandTrace() {
   }
   const path = writeJson("unknown-command.json", artifact)
   if (remaining.length > 0) throw new Error(`unknown-command daemon processes remain: ${JSON.stringify(remaining)}`)
+  const stateCreated = after && (after.hubSocketExists || after.sidecarSocketExists || after.sessionDbExists || after.pidFileExists || after.daemonProcesses.length > 0)
+  if (result?.code !== 1 || stateCreated || artifact.rejectionAfterEnsureHubSideEffects) {
+    throw new Error(`unknown command was not rejected side-effect free (exit=${result?.code}); see ${path}`)
+  }
   return path
 }
