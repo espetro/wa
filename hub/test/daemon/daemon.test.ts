@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { SendGuard } from "../../src/daemon/sendguard.ts"
+import { sendPolicyFromEnv } from "../../src/daemon/main.ts"
+import { DEFAULT_SEND_POLICY, SendGuard } from "../../src/daemon/sendguard.ts"
 import {
   BOSS,
   FAMILY,
@@ -255,4 +256,42 @@ test("audit log contains no message text and no raw jids", async () => {
   assert.ok(!blob.includes("secret outbound body"), "audit leaks sent text")
   assert.ok(!blob.includes(FAMILY.id), "audit leaks raw jid")
   assert.ok(!blob.includes("15550000001"), "audit leaks raw sender")
+})
+
+test("sendPolicyFromEnv builds keys in canonical SendPolicy order without undefined overrides", () => {
+  const empty = sendPolicyFromEnv({})
+  assert.deepEqual(empty, {})
+  assert.deepEqual(Object.keys(empty), [])
+
+  const partial = sendPolicyFromEnv({ WA_QUIET_HOURS: "22-06", WA_MAX_PER_MINUTE: "9" })
+  const partialKeys = ["maxPerMinute", "quietHours"]
+  assert.deepEqual(Object.keys(partial), partialKeys)
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(partial))), partialKeys)
+  for (const key of ["minIntervalS", "jitterS", "allowlistFile"] as const) {
+    assert.equal(key in partial, false, `${key} must stay absent so SendGuard keeps its default`)
+  }
+
+  const full = sendPolicyFromEnv({
+    WA_ALLOWLIST_FILE: "/tmp/allow.txt",
+    WA_QUIET_HOURS: "23-8",
+    WA_MAX_PER_MINUTE: "5",
+    WA_JITTER_S: "2",
+    WA_MIN_INTERVAL_S: "3",
+  })
+  const fullKeys = ["minIntervalS", "jitterS", "maxPerMinute", "quietHours", "allowlistFile"]
+  assert.deepEqual(Object.keys(full), fullKeys)
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(full))), fullKeys)
+  assert.deepEqual(full, {
+    minIntervalS: 3,
+    jitterS: 2,
+    maxPerMinute: 5,
+    quietHours: [23, 8],
+    allowlistFile: "/tmp/allow.txt",
+  })
+
+  const merged = { ...DEFAULT_SEND_POLICY, ...partial }
+  assert.equal(merged.minIntervalS, DEFAULT_SEND_POLICY.minIntervalS)
+  assert.equal(merged.jitterS, DEFAULT_SEND_POLICY.jitterS)
+  assert.equal(merged.maxPerMinute, 9)
+  assert.equal(merged.allowlistFile, null)
 })

@@ -36,17 +36,15 @@ export function loadProfiles(path: string): Record<string, RawProfile> {
 }
 
 export function sendPolicyFromEnv(env: Record<string, string | undefined> = process.env): Partial<SendPolicy> {
-  const policy: Partial<SendPolicy> = {}
-  if (env.WA_MIN_INTERVAL_S) policy.minIntervalS = Number(env.WA_MIN_INTERVAL_S)
-  if (env.WA_JITTER_S) policy.jitterS = Number(env.WA_JITTER_S)
-  if (env.WA_MAX_PER_MINUTE) policy.maxPerMinute = Number(env.WA_MAX_PER_MINUTE)
   const quiet = env.WA_QUIET_HOURS
-  if (quiet && quiet.includes("-")) {
-    const [a, b] = quiet.split("-", 2)
-    policy.quietHours = [Number(a), Number(b)]
+  const quietParts = quiet && quiet.includes("-") ? quiet.split("-", 2) : null
+  return {
+    ...(env.WA_MIN_INTERVAL_S ? { minIntervalS: Number(env.WA_MIN_INTERVAL_S) } : {}),
+    ...(env.WA_JITTER_S ? { jitterS: Number(env.WA_JITTER_S) } : {}),
+    ...(env.WA_MAX_PER_MINUTE ? { maxPerMinute: Number(env.WA_MAX_PER_MINUTE) } : {}),
+    ...(quietParts ? { quietHours: [Number(quietParts[0]), Number(quietParts[1])] as [number, number] } : {}),
+    ...(env.WA_ALLOWLIST_FILE ? { allowlistFile: env.WA_ALLOWLIST_FILE } : {}),
   }
-  if (env.WA_ALLOWLIST_FILE) policy.allowlistFile = env.WA_ALLOWLIST_FILE
-  return policy
 }
 
 export interface MainOptions {

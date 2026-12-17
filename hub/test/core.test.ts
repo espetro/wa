@@ -94,3 +94,56 @@ test("DraftStore.all includes non-pending drafts", () => {
   assert.equal(store.pending().length, 0)
   assert.equal(store.all().length, 1)
 })
+
+test("draft key order is canonical across creates and reversed optional updates", () => {
+  let t = 100
+  const ds = new DraftStore({ now: () => t })
+  const p = resolveProfile(raw, "drafter")
+  const baseKeys = ["id", "chat", "agent", "text", "state", "revision", "createdAt", "updatedAt", "history"]
+  const fullKeys = ["id", "chat", "agent", "text", "replyTo", "note", "state", "revision", "createdAt", "updatedAt", "history"]
+
+  const first = ds.put(p, fam, "claude", "first")
+  assert.deepEqual(Object.keys(first), baseKeys)
+  assert.equal("replyTo" in first, false)
+  assert.equal("note" in first, false)
+
+  t = 200
+  const updated = ds.put(p, fam, "claude", "second", { note: "check", replyTo: "m0" })
+  assert.deepEqual(Object.keys(updated), fullKeys)
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(updated))), fullKeys)
+  assert.equal(updated.revision, 2)
+  assert.equal(updated.createdAt, 100)
+  assert.equal(updated.updatedAt, 200)
+  assert.deepEqual(updated.history, [{ text: "first", at: 100 }])
+
+  t = 300
+  const reordered = ds.put(p, fam, "claude", "third", { replyTo: "m1", note: "again" })
+  assert.deepEqual(Object.keys(reordered), fullKeys)
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(reordered))), fullKeys)
+  assert.equal(reordered.replyTo, "m1")
+  assert.equal(reordered.note, "again")
+
+  const kept = ds.put(p, fam, "claude", "fourth")
+  assert.deepEqual(Object.keys(kept), fullKeys)
+  assert.equal(kept.replyTo, "m1")
+  assert.equal(kept.note, "again")
+})
+
+test("projectMessage key order follows AgentMessage declaration order regardless of readFields order", () => {
+  const all = resolveProfile({ all: { read: { chats: ["family-*"], fields: ["time", "sender", "media", "text"] } } }, "all")
+  const full = projectMessage(all, msg({ hasMedia: true }), alias, NOW)!
+  const fullKeys = ["id", "text", "time", "sender", "media"]
+  assert.deepEqual(Object.keys(full), fullKeys)
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(full))), fullKeys)
+
+  const timeOnly = resolveProfile({ t: { read: { chats: ["family-*"], fields: ["time"] } } }, "t")
+  const projectedTime = projectMessage(timeOnly, msg(), alias, NOW)!
+  assert.deepEqual(Object.keys(projectedTime), ["id", "time"])
+  assert.equal("text" in projectedTime, false)
+  assert.equal("sender" in projectedTime, false)
+
+  const textMedia = resolveProfile({ tm: { read: { chats: ["family-*"], fields: ["media", "text"] } } }, "tm")
+  const projectedTextMedia = projectMessage(textMedia, msg({ hasMedia: false }), alias, NOW)!
+  assert.deepEqual(Object.keys(projectedTextMedia), ["id", "text", "media"])
+  assert.deepEqual(JSON.parse(JSON.stringify(projectedTextMedia)), { id: "m1", text: "hi", media: false })
+})

@@ -51,16 +51,29 @@ export class DraftStore {
   }
 
   /** Agent-facing. Requires the profile's draft scope. Replaces the agent's pending draft in that chat. */
-  put(profile: Profile, chat: ChatRef, agent: string, text: string, extra: { replyTo?: string; note?: string } = {}): Draft {
+  put(profile: Profile, chat: ChatRef, agent: string, text: string, extra?: { replyTo?: string; note?: string }): Draft {
     if (!canDraft(profile, chat)) throw new DraftDenied(`profile ${profile.name} may not draft in ${chat.name}`)
     if (!text.trim()) throw new DraftDenied("empty draft")
     const k = this.key(chat, agent)
     const t = this.now()
     const prev = this.drafts.get(k)
+    const pending = prev && prev.state === "pending" ? prev : undefined
+    const replyTo = extra?.replyTo ?? pending?.replyTo
+    const note = extra?.note ?? pending?.note
+    const id = pending ? pending.id : `d${++this.seq}`
+    const revision = pending ? pending.revision + 1 : 1
+    const createdAt = pending ? pending.createdAt : t
+    const history = pending ? [...pending.history, { text: pending.text, at: pending.updatedAt }] : []
+    // Explicit literals per optional-field combination keep key presence static in the native build
+    // (conditional spreads lower to runtime key copies when DraftStore crosses into the dynamic tier).
     const d: Draft =
-      prev && prev.state === "pending"
-        ? { ...prev, text, ...extra, revision: prev.revision + 1, updatedAt: t, history: [...prev.history, { text: prev.text, at: prev.updatedAt }] }
-        : { id: `d${++this.seq}`, chat, agent, text, ...extra, state: "pending", revision: 1, createdAt: t, updatedAt: t, history: [] }
+      replyTo !== undefined && note !== undefined
+        ? { id, chat, agent, text, replyTo, note, state: "pending", revision, createdAt, updatedAt: t, history }
+        : replyTo !== undefined
+          ? { id, chat, agent, text, replyTo, state: "pending", revision, createdAt, updatedAt: t, history }
+          : note !== undefined
+            ? { id, chat, agent, text, note, state: "pending", revision, createdAt, updatedAt: t, history }
+            : { id, chat, agent, text, state: "pending", revision, createdAt, updatedAt: t, history }
     this.drafts.set(k, d)
     this.emit({ type: "draft.put", draft: d })
     return d

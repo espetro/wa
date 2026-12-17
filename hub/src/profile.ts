@@ -101,12 +101,12 @@ export function projectMessage(
 ): AgentMessage | null {
   if (!canRead(p, m.chat)) return null
   if (p.readWindowDays !== null && m.time < nowSec - (p.readWindowDays * DAY_MS) / 1000) return null
-  const out: AgentMessage = { id: m.id }
-  if (p.readFields.includes("time")) out.time = m.time
-  if (p.readFields.includes("text")) out.text = m.text
-  if (p.readFields.includes("sender")) {
-    out.sender = p.readFields.includes("raw_ids") ? m.sender : (m.senderName ?? alias(m.sender))
+  const sender = p.readFields.includes("raw_ids") ? m.sender : (m.senderName ?? alias(m.sender))
+  return {
+    id: m.id,
+    ...(p.readFields.includes("text") ? { text: m.text } : {}),
+    ...(p.readFields.includes("time") ? { time: m.time } : {}),
+    ...(p.readFields.includes("sender") ? { sender } : {}),
+    ...(p.readFields.includes("media") ? { media: !!m.hasMedia } : {}),
   }
-  if (p.readFields.includes("media")) out.media = !!m.hasMedia
-  return out
 }
