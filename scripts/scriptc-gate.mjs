@@ -11,15 +11,42 @@
 //   node scripts/scriptc-gate.mjs --update   rewrite the baseline
 
 import { execFileSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const HUB = join(ROOT, "hub")
 const BASELINE = join(ROOT, "scripts", "scriptc-coverage-baseline.json")
 const ENTRY = join(HUB, "src", "cli", "main.ts")
+const PAYLOAD = join(HUB, "src", "sidecar", "payload.ts")
 const UPDATE = process.argv.includes("--update")
+
+/**
+ * The Go sidecar payload is generated, gitignored and absent in a clean
+ * checkout. The coverage gate analyzes the real program, so it needs the real
+ * payload: build the sidecar for the host and embed it before analyzing.
+ */
+function ensurePayload() {
+  if (existsSync(PAYLOAD)) return "existing"
+  const work = mkdtempSync(join(tmpdir(), "wa-gate-payload-"))
+  try {
+    const bin = join(work, "wa-sidecar")
+    execFileSync("go", ["build", "-trimpath", "-ldflags=-s -w", "-o", bin, "./cmd/wa-sidecar"], {
+      cwd: join(ROOT, "sidecar"),
+      stdio: ["inherit"],
+    })
+    execFileSync(
+      process.execPath,
+      [join(ROOT, "scripts", "embed-sidecar.mjs"), bin, PAYLOAD],
+      { stdio: "inherit" },
+    )
+    return "generated"
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
 
 function scriptcVersion() {
   try {
@@ -47,6 +74,9 @@ function coverage() {
     npmPackages: islandLines,
   }
 }
+
+const payloadState = ensurePayload()
+console.log(`payload: ${payloadState} (${PAYLOAD})`)
 
 const current = coverage()
 console.log(JSON.stringify(current, null, 2))
