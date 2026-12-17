@@ -5,13 +5,20 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync, unlinkSync
 import { connect } from "node:net"
 import { isAbsolute, join, resolve } from "node:path"
 import { socketPath, sidecarSocketPath, stateDir } from "./paths.ts"
-import { mkdirSecure } from "../platform.ts"
+import { hubAddrPath, readHubAddr } from "../hubaddr.ts"
+import { isWindows, mkdirSecure } from "../platform.ts"
+import { probeHubEndpoint } from "./hubclient.ts"
 
 const pidFile = () => join(stateDir(), "hub.pid")
 const logFile = () => join(stateDir(), "hub.log")
 
 /** True when something accepts connections on the hub socket. */
 export function probe(path: string = socketPath(), timeoutMs = 500): Promise<boolean> {
+  if (isWindows()) {
+    // Windows: the daemon serves a loopback TCP endpoint and publishes it in
+    // an address file; there is no socket path to connect to.
+    return probeHubEndpoint(timeoutMs)
+  }
   return new Promise((resolve) => {
     const s = connect({ path })
     const done = (ok: boolean) => {
@@ -28,6 +35,13 @@ export function probe(path: string = socketPath(), timeoutMs = 500): Promise<boo
       done(false)
     })
   })
+}
+
+/** How the hub endpoint is named in a message: the port on Windows, the socket path elsewhere. */
+export function hubLabel(endpoint: string): string {
+  if (!isWindows()) return endpoint
+  const addr = readHubAddr()
+  return addr ? `127.0.0.1:${addr.port}` : endpoint
 }
 
 /** The script path when running under Node, or null when running as the compiled binary. */
@@ -242,12 +256,20 @@ export async function runDaemon(args: string[]): Promise<number> {
       const { main } = await import("../daemon/main.ts")
       const { WaSidecar } = await import("../adapters/wa-sidecar.ts")
       const { ensureSidecar } = await import("./sidecar.ts")
+      const windows = isWindows()
       const sidecar = await ensureSidecar()
       const daemon = await main({
-        socketPath: socketPath(),
-        network: async () => new WaSidecar({ path: sidecarSocketPath() }),
+        socketPath: windows ? hubAddrPath() : socketPath(),
+        network: windows
+          ? // The sidecar speaks unix sockets only, so on Windows the daemon
+            // has no network port at all: it reports connected:false instead
+            // of failing every call.
+            async () => {
+              throw new Error("the sidecar has no Windows transport yet")
+            }
+          : async () => new WaSidecar({ path: sidecarSocketPath() }),
       })
-      process.stdout.write(`wa hub listening on ${daemon.socketPath}\n`)
+      process.stdout.write(`wa hub listening on ${hubLabel(daemon.socketPath)}\n`)
       const shutdown = () => {
         void (async () => {
           await daemon.close()
@@ -262,10 +284,24 @@ export async function runDaemon(args: string[]): Promise<number> {
     }
     case "start": {
       const ok = await startDetached()
-      process.stdout.write(ok ? `hub running (${socketPath()})\n` : `hub failed to start; see ${logFile()}\n`)
+      const where = isWindows() ? hubAddrPath() : socketPath()
+      process.stdout.write(ok ? `hub running (${where})\n` : `hub failed to start; see ${logFile()}\n`)
       return ok ? 0 : 1
     }
     case "stop": {
+      if (isWindows()) {
+        // Windows: the identity check reads /proc or `ps`, so it cannot tell
+        // this daemon from an unrelated process that recycled the pid. The
+        // daemon is never signalled here: it is stopped by hand.
+        const pid = readPid()
+        const running = pid !== null && alive(pid)
+        process.stdout.write(
+          running
+            ? `hub stop is not supported on Windows yet; the daemon (pid ${pid}) keeps running. Stop it with: taskkill /PID ${pid} /F\n`
+            : "hub not running\n",
+        )
+        return running ? 1 : 0
+      }
       const pid = readPid()
       if (pid === null || !alive(pid)) {
         try {
@@ -300,7 +336,12 @@ export async function runDaemon(args: string[]): Promise<number> {
     }
     case "status": {
       const up = await probe()
-      process.stdout.write(`${up ? "running" : "stopped"} socket=${socketPath()} exists=${existsSync(socketPath())}\n`)
+      if (isWindows()) {
+        const addr = hubAddrPath()
+        process.stdout.write(`${up ? "running" : "stopped"} addr=${addr} exists=${existsSync(addr)}\n`)
+      } else {
+        process.stdout.write(`${up ? "running" : "stopped"} socket=${socketPath()} exists=${existsSync(socketPath())}\n`)
+      }
       return up ? 0 : 3
     }
     default:

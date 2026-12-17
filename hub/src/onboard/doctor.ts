@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
 import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli/paths.ts"
+import { hubAddrPath } from "../hubaddr.ts"
 import { loadOnboard, onboardPath, sessionDbPath } from "./onboard.ts"
 import { LOGGED_OUT_MESSAGE } from "../status.ts"
 import { scrubJsonl, scrubString, scrubValue } from "./scrub.ts"
@@ -123,14 +124,16 @@ function sidecarSocketDefault(): string {
 }
 
 export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport> {
+  const windows = isWindows(opts.platform ?? currentPlatform())
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profile = opts.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
-  const hubSocket = opts.hubSocket ?? socketPath()
+  // Windows: the hub endpoint is the address file the daemon publishes, not
+  // a socket path.
+  const hubSocket = opts.hubSocket ?? (windows ? hubAddrPath() : socketPath())
   const sidecarSocket = opts.sidecarSocket ?? sidecarSocketDefault()
   const sessionDb = opts.sessionDb ?? sessionDbPath()
   const auditPath = opts.auditPath ?? join(stateDir, "audit.jsonl")
   const now = opts.now ?? (() => Date.now())
-  const windows = isWindows(opts.platform ?? currentPlatform())
   const tokenFile = join(stateDir, `${profile}.token`)
   const envToken = process.env.WA_TOKEN?.trim() || null
   const token = opts.token ?? envToken

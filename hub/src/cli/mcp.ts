@@ -6,6 +6,8 @@
 
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
+import { readHubAddr } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
 import { shapeStatus } from "../status.ts"
 
 const PROTOCOL_VERSION = "2025-03-26"
@@ -276,7 +278,14 @@ export async function handleRequest(
 
 /** Read NDJSON requests from stdin and answer on stdout, until stdin ends. */
 export async function serveStdio(opts: McpOptions = {}): Promise<number> {
-  const client = opts.client ?? new HubClient({ profile: opts.profile ?? DEFAULT_PROFILE })
+  const profile = opts.profile ?? DEFAULT_PROFILE
+  const client =
+    opts.client ??
+    (isWindows()
+      ? // Windows: the daemon publishes a loopback TCP endpoint in an address
+        // file instead of a socket path.
+        new HubClient({ profile, addr: readHubAddr() })
+      : new HubClient({ profile }))
   const write = opts.write ?? ((line: string) => process.stdout.write(line + "\n"))
   let buffer = ""
   let exitCode = 0

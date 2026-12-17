@@ -2,6 +2,8 @@
 
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
+import { readHubAddr } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
 import { shapeStatus } from "../status.ts"
 import {
   emitJson,
@@ -111,6 +113,11 @@ function record(value: unknown): Record<string, unknown> {
 
 function clientFor(flags: Flags): HubClient {
   const profile = flags.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
+  if (isWindows()) {
+    // Windows: the daemon publishes a loopback TCP endpoint in an address
+    // file instead of a socket path.
+    return new HubClient({ profile, addr: readHubAddr() })
+  }
   return new HubClient({ profile })
 }
 

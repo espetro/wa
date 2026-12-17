@@ -8,12 +8,17 @@ import { connect } from "node:net"
 import { closeSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { sidecarSocketPath, stateDir } from "./paths.ts"
-import { mkdirSecure } from "../platform.ts"
+import { isWindows, mkdirSecure } from "../platform.ts"
 import { spawnSidecar, type SidecarHandle } from "../sidecar/supervisor.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 
 /** True when a sidecar accepts connections on `path`. */
 export function probeSidecar(path: string = sidecarSocketPath(), timeoutMs = 400): Promise<boolean> {
+  if (isWindows()) {
+    // The sidecar speaks unix sockets only: it has no Windows transport yet,
+    // so it is not reachable there.
+    return Promise.resolve(false)
+  }
   return new Promise((resolve) => {
     const s = connect({ path })
     let done = false
@@ -36,6 +41,10 @@ export function probeSidecar(path: string = sidecarSocketPath(), timeoutMs = 400
  * waits up to `waitMs` for its socket.
  */
 export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null> {
+  if (isWindows()) {
+    // The sidecar has no Windows transport yet, so there is nothing to spawn.
+    return null
+  }
   if (await probeSidecar()) return null
   mkdirSecure(stateDir())
   const logFd = openSync(join(stateDir(), "sidecar.log"), "a", 0o600)
