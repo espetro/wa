@@ -2,14 +2,14 @@
 import { existsSync, mkdtempSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { OUT, ROOT, execute, isolatedEnv, removeTree, writeJson } from "./release-diagnostics/common.mjs"
-import { buildHost, captureWarnings, copySemantics } from "./release-diagnostics/compiler.mjs"
+import { buildHost, captureWarnings, copySemantics, keyOrder } from "./release-diagnostics/compiler.mjs"
 import { capabilityContract } from "./release-diagnostics/contracts.mjs"
 import { pidValidation, unknownCommandTrace } from "./release-diagnostics/processes.mjs"
 import { nativeTui } from "./release-diagnostics/native-tui.mjs"
 
 const args = process.argv.slice(2)
 const selected = args.includes("--step") ? args[args.indexOf("--step") + 1] : "all"
-const available = ["build", "warnings", "copy", "capabilities", "pid", "unknown", "tui"]
+const available = ["build", "warnings", "copy", "key-order", "capabilities", "pid", "unknown", "tui"]
 const steps = selected === "all" ? available : selected.split(",")
 if (steps.some((step) => !available.includes(step)) || steps.length === 0) {
   console.error(`usage: node scripts/release-diagnostics.mjs [--step all|${available.join("|")}|comma,separated]`)
@@ -33,6 +33,7 @@ try {
       if (step === "build") value = await buildHost()
       else if (step === "warnings") value = await captureWarnings()
       else if (step === "copy") value = await copySemantics()
+      else if (step === "key-order") value = await keyOrder()
       else if (step === "capabilities") value = await capabilityContract()
       else if (step === "pid") value = await pidValidation()
       else if (step === "unknown") value = await unknownCommandTrace()

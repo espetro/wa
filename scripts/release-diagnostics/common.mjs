@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -10,6 +10,7 @@ export const OUT = resolve(process.env.WA_RELEASE_EVIDENCE ?? join(ROOT, ".relea
 export const BINARY = resolve(process.env.WA_RELEASE_BINARY ?? join(ROOT, "dist", "wa-observability"))
 export const SCRIPTC = process.env.SCRIPTC ?? (existsSync("/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.5.2/bin/scriptc") ? "/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.5.2/bin/scriptc" : "scriptc")
 export const FLOCK = process.env.FLOCK ?? (existsSync("/opt/homebrew/bin/flock") ? "/opt/homebrew/bin/flock" : "flock")
+export const COMPILE_TIMEOUT_MS = Number(process.env.WA_RELEASE_COMPILE_TIMEOUT_MS ?? 600000)
 
 mkdirSync(OUT, { recursive: true })
 
@@ -52,8 +53,20 @@ export function tempDir(prefix) {
   return mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix))
 }
 
+function makeWritable(path) {
+  let stat
+  try { stat = lstatSync(path) } catch { return }
+  if (stat.isSymbolicLink()) return
+  try { chmodSync(path, stat.isDirectory() ? 0o700 : 0o600) } catch {}
+  if (stat.isDirectory()) {
+    let entries = []
+    try { entries = readdirSync(path, { withFileTypes: true }) } catch {}
+    for (const entry of entries) makeWritable(join(path, entry.name))
+  }
+}
+
 export function removeTree(path) {
-  try { chmodSync(path, 0o700) } catch {}
+  makeWritable(path)
   rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
 
@@ -130,21 +143,6 @@ export function fileTree(root, base = root) {
     if (item.isDirectory()) out.push(...fileTree(path, base))
   }
   return out
-}
-
-export async function stopOwnedProcess(pid, expectedCommand, signal = "SIGTERM") {
-  if (!pid || !expectedCommand) return false
-  const current = processSnapshot(0)
-  void current
-  let command = null
-  try {
-    command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
-  } catch {
-    return false
-  }
-  if (command !== expectedCommand) return false
-  try { process.kill(pid, signal) } catch { return false }
-  return true
 }
 
 export const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))

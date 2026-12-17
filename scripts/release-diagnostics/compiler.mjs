@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { BINARY, FIXTURES, FLOCK, OUT, ROOT, SCRIPTC, execute, tempDir, removeTree, writeJson, writeText } from "./common.mjs"
+import { BINARY, COMPILE_TIMEOUT_MS, FIXTURES, FLOCK, OUT, ROOT, SCRIPTC, execute, tempDir, removeTree, writeJson, writeText } from "./common.mjs"
 
 export function parseScriptcWarnings(raw) {
   const warnings = []
@@ -44,7 +44,7 @@ export function parseScriptcWarnings(raw) {
 
 export async function buildHost() {
   const result = await execute(FLOCK, ["/tmp/tsc.lock", join(ROOT, "scripts", "build.sh"), "-o", BINARY], {
-    timeoutMs: 120000,
+    timeoutMs: COMPILE_TIMEOUT_MS,
     allowFailure: true,
     env: { ...process.env, SCRIPTC, SCRIPTC_VERSION: "0.5.2", WA_VERSION: "0.1.0-observability" },
   })
@@ -78,6 +78,56 @@ export async function captureWarnings() {
   })
 }
 
+export async function keyOrder() {
+  const work = tempDir("wa-key-order-")
+  try {
+    const source = join(FIXTURES, "key-order.ts")
+    const daemonSource = readFileSync(join(ROOT, "hub", "src", "daemon", "main.ts"), "utf8")
+    const extracted = /export function sendPolicyFromEnv[\s\S]*?\n}/.exec(daemonSource)?.[0]
+    if (!extracted) throw new Error("could not extract sendPolicyFromEnv")
+    const policySourceText = `import type { SendPolicy } from ${JSON.stringify(join(ROOT, "hub", "src", "daemon", "sendguard.ts"))}\n\n${extracted}\n\nconst policy = sendPolicyFromEnv({\n  WA_MAX_PER_MINUTE: "9",\n  WA_MIN_INTERVAL_S: "2",\n  WA_ALLOWLIST_FILE: "allowlist.txt",\n  WA_JITTER_S: "1",\n  WA_QUIET_HOURS: "22-06",\n})\nconsole.log(JSON.stringify({ policy, policyKeys: Object.keys(policy) }))\n`
+    writeText("policy-key-order-source.ts", policySourceText)
+    const policySource = join(work, "policy-key-order.ts")
+    writeFileSync(policySource, policySourceText)
+    const compile = async (input, output, log) => {
+      const compiled = await execute(FLOCK, ["/tmp/tsc.lock", SCRIPTC, "build", input, "-o", output, "--no-keep-llvm"], { timeoutMs: COMPILE_TIMEOUT_MS, allowFailure: true })
+      writeText(log, compiled.combined)
+      if (compiled.code !== 0) throw new Error(`${log}: code=${compiled.code} signal=${compiled.signal} timedOut=${compiled.timedOut}\n${compiled.combined}`)
+      return compiled
+    }
+    const [nodeResult, policyNodeResult] = await Promise.all([
+      execute(process.execPath, [source]),
+      execute(process.execPath, [policySource]),
+    ])
+    const compiled = await compile(source, join(work, "key-order"), "key-order-build.raw.log")
+    const policyCompiled = await compile(policySource, join(work, "policy-key-order"), "policy-key-order-build.raw.log")
+    const [nativeResult, policyNativeResult] = await Promise.all([
+      execute(join(work, "key-order"), []),
+      execute(join(work, "policy-key-order"), []),
+    ])
+    const node = { ...JSON.parse(nodeResult.stdout), ...JSON.parse(policyNodeResult.stdout) }
+    const nativeValue = { ...JSON.parse(nativeResult.stdout), ...JSON.parse(policyNativeResult.stdout) }
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+    return writeJson("key-order.json", {
+      sources: {
+        draftAndProjection: source,
+        sendPolicyExtractedFrom: join(ROOT, "hub", "src", "daemon", "main.ts"),
+        sendPolicyEvidence: join(OUT, "policy-key-order-source.ts"),
+      },
+      compiler: SCRIPTC,
+      buildLogs: [join(OUT, "key-order-build.raw.log"), join(OUT, "policy-key-order-build.raw.log")],
+      buildWarnings: [...parseScriptcWarnings(compiled.combined), ...parseScriptcWarnings(policyCompiled.combined)],
+      node,
+      native: nativeValue,
+      policyKeyOrderMatches: same(node.policyKeys, nativeValue.policyKeys),
+      draftKeyOrderDiffers: !same(node.draftKeys, nativeValue.draftKeys),
+      projectionKeyOrderDiffers: !same(node.projectionKeys, nativeValue.projectionKeys),
+    })
+  } finally {
+    removeTree(work)
+  }
+}
+
 export async function copySemantics() {
   const work = tempDir("wa-copy-semantics-")
   try {
@@ -85,7 +135,7 @@ export async function copySemantics() {
     const native = join(work, "copy-semantics")
     const nodeResult = await execute(process.execPath, [source])
     const compiled = await execute(FLOCK, ["/tmp/tsc.lock", SCRIPTC, "build", source, "-o", native, "--no-keep-llvm"], {
-      timeoutMs: 120000,
+      timeoutMs: COMPILE_TIMEOUT_MS,
       allowFailure: true,
     })
     writeText("copy-semantics-build.raw.log", compiled.combined)

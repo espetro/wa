@@ -8,21 +8,47 @@ async function daemonModule() {
   return import(join(ROOT, "hub", "src", "cli", "daemon.ts"))
 }
 
+function commandOf(pid) {
+  try { return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return null }
+}
+
+function remainingRecorded(rows) {
+  return rows.filter((row) => {
+    const command = commandOf(row.pid)
+    return command !== null && command === row.command
+  })
+}
+
+async function stopRecorded(rows) {
+  for (const row of [...rows].reverse()) {
+    if (commandOf(row.pid) === row.command) {
+      try { process.kill(row.pid, "SIGTERM") } catch {}
+    }
+  }
+  const deadline = Date.now() + 4000
+  while (Date.now() < deadline && remainingRecorded(rows).length > 0) await sleep(50)
+  for (const row of [...rows].reverse()) {
+    if (commandOf(row.pid) === row.command) {
+      try { process.kill(row.pid, "SIGKILL") } catch {}
+    }
+  }
+  await sleep(50)
+  return remainingRecorded(rows)
+}
+
 function exited(child) {
   return new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal })))
 }
 
 async function stopChild(child, expectedCommand) {
   if (child.exitCode !== null || child.signalCode !== null) return
-  let current = null
-  try { current = execFileSync("ps", ["-o", "command=", "-p", String(child.pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch {}
+  const current = commandOf(child.pid)
   if (current !== expectedCommand) throw new Error(`owned process command changed for pid ${child.pid}: ${JSON.stringify(current)} != ${JSON.stringify(expectedCommand)}`)
   const done = exited(child)
   child.kill("SIGTERM")
   const result = await Promise.race([done, sleep(6000).then(() => null)])
   if (result === null) {
-    let beforeKill = null
-    try { beforeKill = execFileSync("ps", ["-o", "command=", "-p", String(child.pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch {}
+    const beforeKill = commandOf(child.pid)
     if (beforeKill === expectedCommand) child.kill("SIGKILL")
     await done
   }
@@ -65,21 +91,26 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
   child.stderr.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { stdout += chunk })
   child.stderr.on("data", (chunk) => { stderr += chunk })
-  let observedCommand = null
+  const observedCommand = processCommand(child.pid)
+  let ownedRows = [{ pid: child.pid, ppid: null, command: observedCommand }]
+  let remainingAfterStop = []
   try {
     const socketReady = await waitForSocket(env.WA_SOCKET, child)
-    observedCommand = processCommand(child.pid)
     const accepted = looksLikeWaDaemon(child.pid, observedCommand)
     const children = processSnapshot(child.pid)
+    ownedRows = [...ownedRows, ...children]
     await stopChild(child, observedCommand)
     await done
-    return { label, spawned: [command, ...args], pid: child.pid, socketReady, observedCommand, accepted, children, stdout, stderr }
+    remainingAfterStop = remainingRecorded(ownedRows)
+    const remainingAfterCleanup = remainingAfterStop.length ? await stopRecorded(remainingAfterStop) : []
+    return { label, spawned: [command, ...args], pid: child.pid, socketReady, observedCommand, accepted, children, remainingAfterStop, remainingAfterCleanup, stdout, stderr }
   } finally {
-    if (child.exitCode === null && child.signalCode === null) {
-      if (observedCommand) await stopChild(child, observedCommand)
-      else child.kill("SIGKILL")
+    if (child.exitCode === null && child.signalCode === null && observedCommand) {
+      await stopChild(child, observedCommand)
       await done
     }
+    const remaining = remainingRecorded(ownedRows)
+    if (remaining.length) await stopRecorded(remaining)
     removeTree(work)
   }
 }
@@ -92,18 +123,23 @@ export async function pidValidation() {
   rows.push(await observeSimple("non-wa-daemon-run-argv", process.execPath, [join(FIXTURES, "pid-fixture.mjs"), "daemon", "run"], looksLikeWaDaemon, processCommand))
   rows.push(await observeDaemon("compiled-wa-daemon", BINARY, ["daemon", "run"], looksLikeWaDaemon, processCommand))
   rows.push(await observeDaemon("node-development-daemon", process.execPath, [join(ROOT, "hub", "src", "cli", "main.ts"), "daemon", "run"], looksLikeWaDaemon, processCommand))
-  return writeJson("pid-validation.json", {
+  const artifact = {
     rows,
     weakNonWaAcceptanceConfirmed: rows.find((row) => row.label === "non-wa-daemon-run-argv")?.accepted === true,
     compiledShapeAccepted: rows.find((row) => row.label === "compiled-wa-daemon")?.accepted === true,
     nodeDevelopmentShapeAccepted: rows.find((row) => row.label === "node-development-daemon")?.accepted === true,
-  })
+  }
+  const path = writeJson("pid-validation.json", artifact)
+  const remaining = rows.flatMap((row) => row.remainingAfterCleanup ?? [])
+  if (remaining.length) throw new Error(`pid matrix processes remain: ${JSON.stringify(remaining)}`)
+  return path
 }
 
 function stateSnapshot(root, env) {
   const pidPath = join(env.XDG_STATE_HOME, "wa", "hub.pid")
   let daemonPid = null
   try { daemonPid = Number(readFileSync(pidPath, "utf8").trim()) || null } catch {}
+  const daemonCommand = daemonPid ? commandOf(daemonPid) : null
   return {
     rootExists: existsSync(root),
     stateHomeExists: existsSync(env.XDG_STATE_HOME),
@@ -115,7 +151,7 @@ function stateSnapshot(root, env) {
     pidFileExists: existsSync(pidPath),
     daemonPid,
     files: fileTree(root),
-    daemonProcesses: daemonPid ? [{ pid: daemonPid, ppid: null, command: execFileSync("ps", ["-o", "command=", "-p", String(daemonPid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() }, ...processSnapshot(daemonPid)] : [],
+    daemonProcesses: daemonPid && daemonCommand ? [{ pid: daemonPid, ppid: null, command: daemonCommand }, ...processSnapshot(daemonPid)] : [],
   }
 }
 
@@ -127,6 +163,8 @@ export async function unknownCommandTrace() {
   let result
   let cleanup = null
   let after
+  let remainingBeforeForcedCleanup = []
+  let remaining = []
   try {
     result = await execute(BINARY, ["release-unknown-command"], { env, timeoutMs: 20000, allowFailure: true })
     after = stateSnapshot(work, env)
@@ -135,8 +173,10 @@ export async function unknownCommandTrace() {
     if (existsSync(join(env.XDG_STATE_HOME, "wa", "hub.pid"))) {
       await execute(BINARY, ["daemon", "stop"], { env, timeoutMs: 15000, allowFailure: true }).catch(() => {})
     }
+    remainingBeforeForcedCleanup = remainingRecorded(after?.daemonProcesses ?? [])
+    remaining = remainingBeforeForcedCleanup.length ? await stopRecorded(remainingBeforeForcedCleanup) : []
+    removeTree(work)
   }
-  const remaining = after?.daemonPid ? processSnapshot(after.daemonPid) : []
   const artifact = {
     argv: ["release-unknown-command"],
     exitCode: result?.code,
@@ -145,11 +185,11 @@ export async function unknownCommandTrace() {
     before,
     after,
     cleanup: cleanup ? { exitCode: cleanup.code, stdout: cleanup.stdout, stderr: cleanup.stderr } : null,
-    remainingDescendants: remaining,
+    remainingProcessesBeforeForcedCleanup: remainingBeforeForcedCleanup,
+    remainingProcesses: remaining,
     rejectionAfterEnsureHubSideEffects: after?.daemonProcesses.length > 0 && /unknown command/.test(result?.stderr ?? ""),
   }
   const path = writeJson("unknown-command.json", artifact)
-  if (remaining.length > 0) throw new Error(`unknown-command daemon descendants remain: ${JSON.stringify(remaining)}`)
-  removeTree(work)
+  if (remaining.length > 0) throw new Error(`unknown-command daemon processes remain: ${JSON.stringify(remaining)}`)
   return path
 }
