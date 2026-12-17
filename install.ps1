@@ -145,10 +145,16 @@ try {
     throw "Could not map $tarPath into WSL2 with wslpath"
   }
 
+  # Resolve WSL home directory once so $targetDir can be built from it.
+  $wslHome = (& wsl.exe @wslArgs -- sh -c 'printf %s "$HOME"').Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $wslHome) {
+    throw "Could not resolve the WSL2 home directory"
+  }
+
   if (-not $InstallDir) {
-    $targetDir = '$HOME/.local/bin'
+    $targetDir = "$wslHome/.local/bin"
   } elseif ($InstallDir.StartsWith("~/")) {
-    $targetDir = '$HOME/' + $InstallDir.Substring(2)
+    $targetDir = "$wslHome/" + $InstallDir.Substring(2)
   } else {
     $targetDir = $InstallDir
   }

@@ -55,6 +55,84 @@ jobs:
         working-directory: sidecar
         run: go test ./...
 
+  # The installers are the public entry point of a release, so they get their
+  # own gate on every push: both scripts run against a local release fixture
+  # with real checksum verification. install.ps1 is exercised on its download
+  # and verify path; its WSL2 extraction path needs a Windows host.
+  installers:
+    name: installers (install.sh, install.ps1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build a fixture release
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          fixture="$RUNNER_TEMP/release"
+          mkdir -p "$fixture"
+          printf '#!/bin/sh\necho "wa - WhatsApp hub client"\n' > "$RUNNER_TEMP/wa"
+          chmod 0755 "$RUNNER_TEMP/wa"
+          tar -czf "$fixture/wa-$version-linux-x64-gnu.tar.gz" -C "$RUNNER_TEMP" wa
+          cp "$fixture/wa-$version-linux-x64-gnu.tar.gz" "$fixture/wa-$version-linux-x64-musl.tar.gz"
+          cd "$fixture"
+          sha256sum wa-*.tar.gz > SHA256SUMS
+          for f in wa-*.tar.gz; do sha256sum "$f" > "$f.sha256"; done
+
+      - name: Serve the fixture
+        run: |
+          set -euo pipefail
+          python3 -m http.server 18766 --bind 127.0.0.1 --directory "$RUNNER_TEMP/release" > "$RUNNER_TEMP/http.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/http.pid"
+          sleep 2
+
+      - name: install.sh
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          base=http://127.0.0.1:18766
+          sh install.sh --version "$version" --base-url "$base" --download-only --install-dir "$RUNNER_TEMP/sh-download"
+          test -f "$RUNNER_TEMP/sh-download/wa-$version-linux-x64-gnu.tar.gz"
+          sh install.sh --version "$version" --base-url "$base" --install-dir "$RUNNER_TEMP/sh-install"
+          test -x "$RUNNER_TEMP/sh-install/wa"
+          WA_AUTOSTART=0 "$RUNNER_TEMP/sh-install/wa" --help
+          sh install.sh --version "$version" --base-url "$base" --libc musl --download-only --install-dir "$RUNNER_TEMP/sh-musl"
+          test -f "$RUNNER_TEMP/sh-musl/wa-$version-linux-x64-musl.tar.gz"
+
+      - name: install.sh rejects a tampered archive
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          tampered="$RUNNER_TEMP/release-tampered"
+          mkdir -p "$tampered"
+          cp "$RUNNER_TEMP/release/wa-$version-linux-x64-gnu.tar.gz" "$tampered/"
+          # the checksum file stays the original one, so the archive no longer matches it
+          cp "$RUNNER_TEMP/release/wa-$version-linux-x64-gnu.tar.gz.sha256" "$tampered/"
+          printf 'tampered' >> "$tampered/wa-$version-linux-x64-gnu.tar.gz"
+          python3 -m http.server 18767 --bind 127.0.0.1 --directory "$tampered" > "$RUNNER_TEMP/http-tampered.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/http-tampered.pid"
+          sleep 2
+          if sh install.sh --version "$version" --base-url http://127.0.0.1:18767 --download-only --install-dir "$RUNNER_TEMP/sh-tampered"; then
+            echo "::error::install.sh accepted a tampered archive"
+            exit 1
+          fi
+
+      - name: install.ps1 (syntax and download path)
+        run: |
+          set -euo pipefail
+          command -v pwsh
+          pwsh -NoProfile -NonInteractive -Command "\$errors = \$null; [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]\$null, [ref]\$errors) | Out-Null; if (\$errors.Count -gt 0) { \$errors | ForEach-Object { Write-Host \$_.Message }; exit 1 }"
+          pwsh -NoProfile -NonInteractive -File install.ps1 -Version 0.1.0 -BaseUrl http://127.0.0.1:18766 -DownloadOnly -OutDir "$RUNNER_TEMP/ps"
+          test -f "$RUNNER_TEMP/ps/wa-0.1.0-linux-x64-musl.tar.gz"
+
+      - name: Stop the fixture servers
+        if: always()
+        run: |
+          for pidfile in "$RUNNER_TEMP/http.pid" "$RUNNER_TEMP/http-tampered.pid"; do
+            if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+          done
+
   # The Node suite never runs the compiled binary, but the native executable is
   # what ships: scriptc's type claims reject values Node accepts. This job
   # builds the linux-x64 binary and runs the same command paths the Node tests

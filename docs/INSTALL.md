@@ -70,7 +70,7 @@ Parameters:
 | `-DownloadOnly` | off | Download and verify the tarball on Windows without touching WSL2. |
 | `-OutDir <dir>` | Current directory | Where `-DownloadOnly` saves the verified archive. |
 
-The script checks that `wsl.exe` and a ready Linux distribution exist, maps the downloaded tarball into WSL2 with `wslpath`, verifies its SHA-256 with `Get-FileHash`, extracts `wa`, and checks `WA_AUTOSTART=0 wa --help`. If WSL2 is not installed, run `wsl --install -d Ubuntu` from an elevated PowerShell window, restart if prompted, open Ubuntu once to create your user, and re-run the script. Run `wa` from inside your WSL2 shell (`wsl -d Ubuntu`).
+The script checks that `wsl.exe` and a ready Linux distribution exist, maps the downloaded tarball into WSL2 with `wslpath`, verifies its SHA-256 with `Get-FileHash`, extracts `wa` into the distribution's home directory (`$HOME/.local/bin` by default, resolved from WSL itself), and checks `WA_AUTOSTART=0 wa --help`. If WSL2 is not installed, run `wsl --install -d Ubuntu` from an elevated PowerShell window, restart if prompted, open Ubuntu once to create your user, and re-run the script. Run `wa` from inside your WSL2 shell (`wsl -d Ubuntu`).
 
 ## Manual install and checksum verification
 

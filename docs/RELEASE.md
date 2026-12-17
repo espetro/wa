@@ -33,6 +33,8 @@ git push origin v0.1.0
    - Copies `install.sh` and `install.ps1` into `dist/` and validates `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture (`--download-only` plus rejection of an invalid `--libc`).
    - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, and every `wa-*` file to the GitHub Release using `GITHUB_TOKEN`.
 
+The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and its download-and-verify path under `pwsh`.
+
 A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it does not become the `latest` download used by the installers.
 
 ## Installer and mise contract
