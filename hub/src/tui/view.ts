@@ -269,18 +269,18 @@ export function drawSeparator(frame: Frame, rect: Rect): void {
   }
 }
 
-export type Hint = [action: ActionId | "", label: string]
+export type Hint = [action: ActionId, label: string]
 
 /** Footer hints for a focus context; a key shown is the first one bound, so remaps show. */
-export function hintsFor(keymap: Keymap, hints: readonly (readonly [string, string])[]): string {
+export function hintsFor(keymap: Keymap, hints: readonly Hint[]): string {
   return hintParts(keymap, hints).join(" · ")
 }
 
-export function hintParts(keymap: { bindings: Partial<Record<ActionId, string[]>> }, hints: readonly (readonly [string, string])[]): string[] {
+export function hintParts(keymap: Keymap, hints: readonly Hint[]): string[] {
   const parts: string[] = []
-  for (const [key, label] of hints) {
-    const bound = keymap.bindings[key as ActionId]
-    const shown = bound && bound[0] ? bound[0] : key
+  for (const [action, label] of hints) {
+    const bound = keymap.bindings[action]
+    const shown = bound && bound[0] ? bound[0] : action
     parts.push(`${shown} ${label}`)
   }
   return parts
@@ -313,7 +313,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   const box = boxOf(rect)
   const t = state.i18n.t
   const room = box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3)
-  const hint = (key: string, label: string): [string, string] => [key, t(label)]
+  const hint = (action: ActionId, label: string): Hint => [action, t(label)]
   let line: string
   if (state.mode === "help") line = t("footer.helpClose")
   else if (state.mode === "confirm") line = t("footer.confirm")
@@ -322,7 +322,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
   else if (state.pane === "composer") {
     line = fitHints(
-      [t("footer.send"), t("footer.newline"), t("footer.emojiHint"), ...hintParts(keymap, [hint("tab", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
+      [t("footer.send"), t("footer.newline"), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
       room,
     )
   } else if (state.pane === "thread") {
@@ -337,7 +337,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
           hint("auth", "hint.auth"),
           hint("auto_compose", "hint.compose"),
           hint("copy_name", "hint.copyName"),
-          hint("tab", "hint.pane"),
+          hint("next_pane", "hint.pane"),
           hint("cancel", picked > 0 ? "hint.clear" : "hint.back"),
           hint("toggle_help", "hint.help"),
         ]),
@@ -356,7 +356,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
         hint("copy_name", "hint.copyName"),
         hint("mark_read", "hint.read"),
         hint("next_unread", "hint.unread"),
-        hint("tab", "hint.pane"),
+        hint("next_pane", "hint.pane"),
         hint("quit", "hint.quit"),
         hint("toggle_help", "hint.help"),
       ]),

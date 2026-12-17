@@ -50,6 +50,7 @@ import {
   drawTranscriptRows,
   helpLines,
   transcriptRows,
+  type TranscriptRow,
 } from "./view.ts"
 
 export interface RunTuiOptions {
@@ -75,16 +76,8 @@ export interface RunTuiOptions {
 /** The focus: the chat list, the transcript, or the composer. */
 export type Pane = "list" | "thread" | "composer"
 
-/** The transcript's ScrollArea handle, plus the flag the key interception sets. */
-export interface TranscriptScrollApi {
-  scrollTo: (offset: number) => boolean
-  scrollToEnd: () => boolean
-  scrollToStart: () => boolean
-  isAtStart: () => boolean
-  offset: () => number
-  scroll: (key: Key) => boolean
-  wrapped?: boolean
-}
+/** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
+export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
 export type Mode = "normal" | "filter" | "help" | "confirm" | "auth"
 
@@ -380,11 +373,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   /** Where the focus should go on the next frame; set by anything that changes the pane. */
   let focusDirty = true
-  let transcriptLines: { msgId?: string | undefined }[] = []
+  let transcriptLines: TranscriptRow[] = []
   let scrollToEnd = true
   /** Set when the composer's text was replaced from outside, so the cursor goes to its end. */
   let composerReplaced = false
   let transcriptApi: TranscriptScrollApi | null = null
+  let wrappedTranscriptApi: TranscriptScrollApi | null = null
   let lastColumns = 80
   let lastRows = 24
 
@@ -1418,13 +1412,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    * keys the app leaves.
    */
   function interceptTranscriptKeys(api: TranscriptScrollApi): void {
-    if (api.wrapped) return
+    if (wrappedTranscriptApi === api) return
+    wrappedTranscriptApi = api
     const original = api.scroll.bind(api)
     api.scroll = (key: Key) => {
       if (state.pane === "thread" && state.mode === "normal" && keys(key, () => opts.quit?.())) return true
       return original(key)
     }
-    api.wrapped = true
   }
 
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {

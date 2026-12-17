@@ -14,7 +14,7 @@ The runner creates an isolated temporary HOME, XDG state/runtime/config director
 
 The TUI step uses `pty-driver.py` to allocate a real pseudo-terminal, interprets synchronized ANSI frames, and aligns the visible transcript against the synthetic fixture's known rows. A native-only Tab focuses the transcript after Enter. Vim `k` and `j` are controls for the application cursor path before Up and Down probe the ScrollArea interception path. A development-optimization binary can be selected with `WA_RELEASE_BINARY` when a native stack trace is needed.
 
-The `hintParts` parameter in `hub/src/tui/view.ts` intentionally accepts partial bindings. This type-only diagnostic enabler reflects the existing display-key fallback: the footer probes `tab`, which is not an `ActionId`. Node already returned `undefined`; native compilation otherwise threw before the first frame.
+`hintParts` in `hub/src/tui/view.ts` takes the full `Keymap` and real `ActionId` hints (including `next_pane`), so remapped pane keys render correctly and no partial-binding diagnostic enabler is needed. The product build has no SC6001 or SC6014 warnings.
 
 Artifacts default to `.release-evidence/`, which is gitignored:
 
