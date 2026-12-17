@@ -15,3 +15,6 @@ hub/src/sidecar/payload.ts
 # intl-ai incremental caches (the lock shards under hub/.intl-ai/locks are committed)
 hub/.intl-ai/cache.json
 hub/.intl-ai/check-cache.json
+
+# Local release diagnostic artifacts (scripts/release-diagnostics.mjs).
+/.release-evidence/
