@@ -65,8 +65,9 @@ re-run this script. Or pass -DownloadOnly to fetch and verify the tarball only.
   & wsl.exe @wslArgs -- uname -s 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) {
     $target = if ($Distro) { $Distro } else { "Ubuntu" }
+    $detail = if ($Distro) { " (distro '$Distro' not found)" } else { "" }
     Write-Error @"
-WSL2 is installed, but no Linux distribution is ready${$(if ($Distro) { " (distro '$Distro' not found)" } else { "" })}.
+WSL2 is installed, but no Linux distribution is ready$detail.
 Install and initialize one from PowerShell:
   wsl --install -d $target
 Open $target once to finish creating your user, then re-run this script.
@@ -174,13 +175,13 @@ printf '%s\n' "$dest"
   }
 
   $distroLabel = if ($Distro) { $Distro } else { (& wsl.exe -l -q | Select-Object -First 1).Trim() }
-  $onPath = (& wsl.exe @wslArgs -- sh -lc "case `":`$PATH:`" in *`":$resolvedDir:`"*) echo yes ;; *) echo no ;; esac").Trim()
+  $onPath = (& wsl.exe @wslArgs -- sh -lc "case `":`$PATH:`" in *`":${resolvedDir}:`"*) echo yes ;; *) echo no ;; esac").Trim()
   Write-Step ""
   Write-Step "Installed wa $Version inside WSL2 ($distroLabel) at $resolvedDir/wa"
   if ($onPath -ne "yes") {
     Write-Step ""
     Write-Step "$resolvedDir is not on your WSL PATH. Add it inside WSL with:"
-    Write-Step "  echo 'export PATH=`"$resolvedDir:\$PATH`"' >> ~/.bashrc"
+    Write-Step "  echo 'export PATH=`"${resolvedDir}:\$PATH`"' >> ~/.bashrc"
     Write-Step "  source ~/.bashrc"
   }
   Write-Step ""
