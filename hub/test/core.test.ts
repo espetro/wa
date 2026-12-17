@@ -13,7 +13,7 @@ const boss = { id: "2@s.whatsapp.net", name: "boss" }
 const NOW = 1_800_000_000
 const alias = makeAliaser("install-secret")
 const msg = (over: Partial<Message> = {}): Message => ({
-  id: "m1", chat: fam, sender: "34699122190@s.whatsapp.net", text: "hi", time: NOW - 60, ...over,
+  id: "m1", chat: fam, sender: "15550000001@s.whatsapp.net", text: "hi", time: NOW - 60, ...over,
 })
 
 test("deny by default", () => {
@@ -35,7 +35,7 @@ test("window and field filtering, senders aliased not raw", () => {
   const out = projectMessage(p, msg(), alias, NOW)!
   assert.equal(out.text, "hi")
   assert.match(out.sender!, /^p_[0-9a-f]{8}$/)
-  assert.ok(!JSON.stringify(out).includes("34699122190"))
+  assert.ok(!JSON.stringify(out).includes("15550000001"))
   assert.equal(alias("a"), alias("a"))
   assert.notEqual(alias("a"), alias("b"))
 })

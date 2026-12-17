@@ -36,12 +36,12 @@ func TestSidecarProtocolOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := srv.upsertConversation(tx, Chat{
-		Chat: "34600000001@s.whatsapp.net", Name: "Synthetic Ana", LastTime: 1700000100, Preview: "hello", Unread: 1,
+		Chat: "15550000001@s.whatsapp.net", Name: "Synthetic Ana", LastTime: 1700000100, Preview: "hello", Unread: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.upsertMessage(tx, storedMessage{
-		id: "m1", chatID: "34600000001@s.whatsapp.net", contactID: "34600000001@s.whatsapp.net",
+		id: "m1", chatID: "15550000001@s.whatsapp.net", contactID: "15550000001@s.whatsapp.net",
 		contactName: "Synthetic Ana", contactShort: "Synthetic Ana", timestamp: 1700000100, text: "hello world",
 	}); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestSidecarProtocolOffline(t *testing.T) {
 		t.Fatalf("unexpected chats: %+v", chats)
 	}
 
-	ms := call(3, "messages", map[string]any{"chat": "34600000001@s.whatsapp.net"})
+	ms := call(3, "messages", map[string]any{"chat": "15550000001@s.whatsapp.net"})
 	msBytes, _ := json.Marshal(ms.Result)
 	var msgs []Message
 	if err := json.Unmarshal(msBytes, &msgs); err != nil {
@@ -117,7 +117,7 @@ func TestSidecarProtocolOffline(t *testing.T) {
 		t.Fatalf("unexpected search hits: %+v", hits)
 	}
 
-	snd := call(5, "send", map[string]any{"chat": "34600000001@s.whatsapp.net", "text": "nope"})
+	snd := call(5, "send", map[string]any{"chat": "15550000001@s.whatsapp.net", "text": "nope"})
 	if snd.Error == "" {
 		t.Fatal("expected send to be refused when allow_send is false")
 	}

@@ -6,7 +6,7 @@
 // Usage:
 //
 //	wa-sidecar serve [--socket path] [--session-db path] [--allow-send] [--debug]
-//	wa-sidecar pair --phone +346XXXXXXXXX [--session-db path] [--qr]
+//	wa-sidecar pair --phone +15550000001 [--session-db path] [--qr]
 //	wa-sidecar version
 package main
 
@@ -50,7 +50,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `wa-sidecar: wa's WhatsApp backend (whatsmeow)
 
   wa-sidecar serve   [--socket path] [--session-db path] [--allow-send] [--debug]
-  wa-sidecar pair    --phone +346XXXXXXXXX [--session-db path] [--qr]
+  wa-sidecar pair    --phone +15550000001 [--session-db path] [--qr]
   wa-sidecar version
 `)
 }
@@ -99,7 +99,7 @@ func pair(args []string) int {
 	_ = fs.Parse(args)
 
 	if *phone == "" && !*qr {
-		fmt.Fprintln(os.Stderr, "wa-sidecar pair: --phone +346XXXXXXXXX (or --qr) is required")
+		fmt.Fprintln(os.Stderr, "wa-sidecar pair: --phone +15550000001 (or --qr) is required")
 		return 2
 	}
 

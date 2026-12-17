@@ -69,7 +69,7 @@ test("scope filtering: agent chats hide out-of-scope chats and alias jids", asyn
     assert.equal(msgs.length, 1)
     assert.equal(msgs[0].text, "family secret text")
     assert.match(String(msgs[0].sender), /^p_[0-9a-f]{8}$/)
-    assert.ok(!JSON.stringify(msgs).includes("34699122190"))
+    assert.ok(!JSON.stringify(msgs).includes("15550000001"))
 
     // read on an out-of-scope chat is denied
     await expectCode(c.request("read", { chat: BOSS.id }, token), "denied")
@@ -254,5 +254,5 @@ test("audit log contains no message text and no raw jids", async () => {
   assert.ok(!blob.includes("draft body xyz"), "audit leaks draft text")
   assert.ok(!blob.includes("secret outbound body"), "audit leaks sent text")
   assert.ok(!blob.includes(FAMILY.id), "audit leaks raw jid")
-  assert.ok(!blob.includes("34699122190"), "audit leaks raw sender")
+  assert.ok(!blob.includes("15550000001"), "audit leaks raw sender")
 })

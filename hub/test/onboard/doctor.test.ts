@@ -11,8 +11,8 @@ function tmp(): string {
   return mkdtempSync(join(tmpdir(), "wa-doctor-"))
 }
 
-const JID = "5215512345678@s.whatsapp.net"
-const PHONE = "+52 155 1234 5678"
+const JID = "15550000003@s.whatsapp.net"
+const PHONE = "+1 555 000 0003"
 const SECRET = "wa_tok_9f8e7d6c5b4a39281706f5e4d3c2b1a0"
 
 function seedState(dir: string): { sessionDb: string; audit: string } {
@@ -108,8 +108,8 @@ test("writeBundle scrubs phones, jids, secrets and message text", async () => {
 
     const auditOut = readFileSync(join(bundle, "audit.jsonl"), "utf8")
     assert.ok(!auditOut.includes(JID), "jid leaked")
-    assert.ok(!auditOut.includes("15512345678"), "phone leaked")
-    assert.ok(!auditOut.includes("+52"), "phone prefix leaked")
+    assert.ok(!auditOut.includes("15550000003"), "phone leaked")
+    assert.ok(!auditOut.includes("+1 555"), "phone prefix leaked")
     assert.ok(!auditOut.includes(SECRET), "secret leaked")
     assert.ok(!auditOut.includes("hello secret body"), "message text leaked")
     assert.ok(auditOut.includes(hashId(JID)), "jid not hashed consistently")
