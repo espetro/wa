@@ -18,8 +18,21 @@ interface RunResult {
 
 function runCli(args: string[], env: Record<string, string | undefined> = {}): Promise<RunResult> {
   return new Promise((resolveRun) => {
+    // Every CLI run gets its own state, runtime and config dirs, so no test
+    // can write to the host's default wa directories (and no run can start a
+    // hub daemon against a live socket).
+    const iso = mkdtempSync(join(tmpdir(), "wa-cli-"))
     const child = spawn(process.execPath, [MAIN, ...args], {
-      env: { ...process.env, ...env },
+      env: {
+        ...process.env,
+        XDG_STATE_HOME: join(iso, "state"),
+        XDG_RUNTIME_DIR: join(iso, "run"),
+        XDG_CONFIG_HOME: join(iso, "cfg"),
+        WA_SIDECAR_SOCKET: join(iso, "run", "sidecar.sock"),
+        WA_SESSION_DB: join(iso, "state", "session.db"),
+        WA_AUTOSTART: "0",
+        ...env,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     })
     let stdout = ""
@@ -30,7 +43,10 @@ function runCli(args: string[], env: Record<string, string | undefined> = {}): P
     child.stderr.on("data", (d: Buffer) => {
       stderr += d.toString("utf8")
     })
-    child.on("close", (code) => resolveRun({ code: code ?? -1, stdout, stderr }))
+    child.on("close", (code) => {
+      rmSync(iso, { recursive: true, force: true })
+      resolveRun({ code: code ?? -1, stdout, stderr })
+    })
   })
 }
 
@@ -199,8 +215,17 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
       ],
     },
     async (hub) => {
+      const iso = mkdtempSync(join(tmpdir(), "wa-cli-"))
       const child = spawn(process.execPath, [MAIN, "watch", "--events", "message,draft.put"], {
-        env: { ...process.env, WA_SOCKET: hub.path, WA_TOKEN: TOKEN, WA_AUTOSTART: "0" },
+        env: {
+          ...process.env,
+          XDG_STATE_HOME: join(iso, "state"),
+          XDG_RUNTIME_DIR: join(iso, "run"),
+          XDG_CONFIG_HOME: join(iso, "cfg"),
+          WA_SOCKET: hub.path,
+          WA_TOKEN: TOKEN,
+          WA_AUTOSTART: "0",
+        },
         stdio: ["ignore", "pipe", "pipe"],
       })
       let stdout = ""
@@ -234,6 +259,7 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
       })
       child.kill("SIGINT")
       const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? -1)))
+      rmSync(iso, { recursive: true, force: true })
       assert.equal(code, 0)
       const lines = stdout.trim().split("\n").map((l) => JSON.parse(l))
       assert.deepEqual(lines.map((e) => e.type), ["message", "draft.put", "reaction"])
