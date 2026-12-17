@@ -9,7 +9,8 @@
 
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { sidecarSocketPath, stateDir } from "../cli/paths.ts"
@@ -53,14 +54,14 @@ export async function extractSidecar(state: string = stateDir()): Promise<string
   if (digest !== SIDECAR_SHA256) {
     throw new Error(`embedded sidecar checksum mismatch: expected ${SIDECAR_SHA256}, got ${digest}`)
   }
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  mkdirSecure(dir)
   try {
-    chmodSync(dir, 0o700)
+    chmodSecure(dir, 0o700)
   } catch {}
   const tmp = `${dest}.tmp-${process.pid}`
   writeFileSync(tmp, bytes, { mode: 0o700 })
   try {
-    chmodSync(tmp, 0o700)
+    chmodSecure(tmp, 0o700)
   } catch {}
   renameSync(tmp, dest)
   return dest

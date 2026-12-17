@@ -35,6 +35,40 @@ function seedState(dir: string): { sessionDb: string; audit: string } {
   return { sessionDb, audit }
 }
 
+test("runDoctor does not report a mode failure on Windows", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    // Windows reports 0666 and 0777 for everything: there are no POSIX modes
+    // there, and the per-user directory ACL is the access control.
+    chmodSync(dir, 0o777)
+    chmodSync(join(dir, "human.token"), 0o666)
+    const opts = {
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubSocket: "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\hub.sock",
+      sidecarSocket: "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\sidecar.sock",
+      hubProbe: async () => ({ connected: true, send_allowed: true }),
+      sidecarProbe: async () => ({ connected: true }),
+      now: () => Date.parse("2026-01-02T00:00:00Z"),
+    }
+    // The same files are a real failure on a POSIX system.
+    const unix = await runDoctor({ ...opts, platform: "linux" })
+    const unixByName = new Map(unix.checks.map((c) => [c.name, c]))
+    assert.equal(unixByName.get("state_dir")?.status, "fail")
+    assert.equal(unixByName.get("token_file")?.status, "fail")
+    // On Windows the modes do not exist, so there is nothing to fail.
+    const win = await runDoctor({ ...opts, platform: "win32" })
+    const winByName = new Map(win.checks.map((c) => [c.name, c]))
+    assert.equal(winByName.get("state_dir")?.status, "pass")
+    assert.equal(winByName.get("token_file")?.status, "pass")
+    assert.equal(winByName.get("session_db")?.status, "pass")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("runDoctor reports pass/warn/fail with injected probes", async () => {
   const dir = tmp()
   try {

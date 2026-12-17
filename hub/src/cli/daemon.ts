@@ -1,10 +1,11 @@
 // `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its socket is down.
 
 import { spawn, execFileSync } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { isAbsolute, join, resolve } from "node:path"
 import { socketPath, sidecarSocketPath, stateDir } from "./paths.ts"
+import { mkdirSecure } from "../platform.ts"
 
 const pidFile = () => join(stateDir(), "hub.pid")
 const logFile = () => join(stateDir(), "hub.log")
@@ -214,7 +215,7 @@ export function looksLikeWaDaemon(
 /** Start the hub detached and wait (up to waitMs) for its socket. */
 export async function startDetached(waitMs = 6000): Promise<boolean> {
   if (await probe()) return true
-  mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
+  mkdirSecure(stateDir())
   const out = openSync(logFile(), "a", 0o600)
   const [cmd, ...rest] = selfArgv(["daemon", "run"])
   const child = spawn(cmd, rest, { detached: true, stdio: ["ignore", out, out] })

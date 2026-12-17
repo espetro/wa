@@ -8,7 +8,8 @@
 // printable char, `0x..` hex, `\NNN` octal byte escapes (ESC-prefixed = alt),
 // or comma-separated lists of those sequences.
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { chmodSecure } from "../platform.ts"
 import { homedir, platform } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -610,11 +611,11 @@ export function importNchat(opts: ImportOptions = {}): ImportResult {
       const stamp = now.toISOString().replace(/[:.]/g, "-")
       result.backup = `${out}.bak-${stamp}`
       writeFileSync(result.backup, readFileSync(out))
-      chmodSync(result.backup, 0o600)
+      chmodSecure(result.backup, 0o600)
     }
     mkdirSync(dirname(out), { recursive: true })
     writeFileSync(out, JSON.stringify(merged, null, 2) + "\n")
-    chmodSync(out, 0o600)
+    chmodSecure(out, 0o600)
     result.wrote = true
   }
 
@@ -638,7 +639,7 @@ export function importNchat(opts: ImportOptions = {}): ImportResult {
       } else {
         mkdirSync(dirname(target), { recursive: true })
         copyFileSync(first.source, target)
-        chmodSync(target, 0o600)
+        chmodSecure(target, 0o600)
         first.action = `adopted -> ${target}`
         result.session.adopted.push({ profile: first.profile, target })
       }

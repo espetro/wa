@@ -89,8 +89,17 @@ export function profilesPath(ctx: PathContext = pathContext()): string {
   return joinFor(ctx, configDir(ctx), "profiles.json")
 }
 
-/** `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>`. */
+/**
+ * `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>`.
+ *
+ * On Windows there is no uid: `process.getuid` is missing and Go's
+ * `os.Getuid` returns -1, so every account would share one `wa-0` or
+ * `wa--1` directory. The user name is what tells them apart.
+ */
 export function runtimeDir(ctx: PathContext = pathContext()): string {
+  if (isWindows(ctx)) {
+    return joinFor(ctx, stateDir(ctx), "runtime", userName(ctx))
+  }
   const runtime = ctx.env.XDG_RUNTIME_DIR
   if (runtime) return joinFor(ctx, runtime, "wa")
   return joinFor(ctx, ctx.tmp, `wa-${uid()}`)

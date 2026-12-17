@@ -2,7 +2,8 @@
 // bundle (--bundle). Checks never read message bodies; the bundle contains
 // hashed ids only (see scrub.ts).
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSecure, currentPlatform, isWindows } from "../platform.ts"
 import { join } from "node:path"
 import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
@@ -54,6 +55,8 @@ export interface DoctorOptions {
   auditPath?: string
   version?: string
   now?: () => number
+  /** The platform the checks run for; defaults to the host's. */
+  platform?: string
   /** Injectable probes; tests substitute fakes. */
   hubProbe?: (socket: string, token: string | null) => Promise<Record<string, unknown>>
   sidecarProbe?: (socket: string) => Promise<{ connected: boolean }>
@@ -127,6 +130,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const sessionDb = opts.sessionDb ?? sessionDbPath()
   const auditPath = opts.auditPath ?? join(stateDir, "audit.jsonl")
   const now = opts.now ?? (() => Date.now())
+  const windows = isWindows(opts.platform ?? currentPlatform())
   const tokenFile = join(stateDir, `${profile}.token`)
   const envToken = process.env.WA_TOKEN?.trim() || null
   const token = opts.token ?? envToken
@@ -138,6 +142,10 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const dirMode = modeOf(stateDir)
   if (dirMode === null) {
     push("state_dir", "warn", `${stateDir} does not exist yet`)
+  } else if (windows) {
+    // Windows has no POSIX modes: the per-user directory ACL is the access
+    // control, so a mode check would report a false failure there.
+    push("state_dir", "pass", `${stateDir} exists; access is controlled by the per-user directory ACL`)
   } else if ((dirMode & 0o077) !== 0) {
     push("state_dir", "fail", `${stateDir} mode ${dirMode.toString(8)}; expected 0700`)
   } else {
@@ -149,6 +157,8 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const tokExists = existsSync(tokenFile)
   if (!tokExists) {
     push("token_file", envToken ? "pass" : "warn", envToken ? `${tokenFile} absent; WA_TOKEN set` : `${tokenFile} absent; no WA_TOKEN`)
+  } else if (windows) {
+    push("token_file", "pass", `${tokenFile} present; access is controlled by the per-user directory ACL`)
   } else if (tokMode !== 0o600) {
     push("token_file", "fail", `${tokenFile} mode ${(tokMode ?? 0).toString(8)}; expected 600`)
   } else {
@@ -197,6 +207,8 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const onboarded = loadOnboard(stateDir) !== null
   if (!dbExists) {
     push("session_db", onboarded ? "fail" : "warn", onboarded ? `${sessionDb} missing but onboard.json exists` : `${sessionDb} missing; not paired yet`)
+  } else if (windows) {
+    push("session_db", "pass", `${sessionDb} present`)
   } else {
     const open = dbMode !== null && (dbMode & 0o077) !== 0
     push("session_db", open ? "warn" : "pass", `${sessionDb} present, mode ${(dbMode ?? 0).toString(8)}${open ? " (group/other accessible)" : ""}`)
@@ -267,7 +279,7 @@ export function writeBundle(dir: string, report: DoctorReport, stateDir: string,
     }
   }
   try {
-    chmodSync(dir, 0o700)
+    chmodSecure(dir, 0o700)
   } catch {
     // best effort
   }

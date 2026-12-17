@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { configDir, pathContext, profilesPath, stateDir, tokenPath, type PathContext } from "../../src/cli/paths.ts"
+import { configDir, pathContext, profilesPath, runtimeDir, sidecarSocketPath, socketPath, stateDir, tokenPath, type PathContext } from "../../src/cli/paths.ts"
 
 function windows(env: Record<string, string | undefined> = {}): PathContext {
   return pathContext({
@@ -39,6 +39,24 @@ test("paths: Windows puts the config dir under %APPDATA%\\wa", () => {
 test("paths: Windows falls back to the home directory when %APPDATA% is unset", () => {
   const ctx = windows({ APPDATA: undefined })
   assert.equal(configDir(ctx), "C:\\Users\\u\\AppData\\Roaming\\wa")
+})
+
+test("paths: Windows keys the runtime dir on the user name, never on a uid", () => {
+  const ctx = windows()
+  assert.equal(runtimeDir(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u")
+  assert.equal(socketPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\hub.sock")
+  assert.equal(sidecarSocketPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\sidecar.sock")
+  // `wa-0` and `wa--1` are the uid based names every Windows account would
+  // have shared.
+  for (const path of [runtimeDir(ctx), socketPath(ctx), sidecarSocketPath(ctx)]) {
+    assert.equal(path.includes("wa-0"), false)
+    assert.equal(path.includes("wa--1"), false)
+  }
+})
+
+test("paths: Windows falls back to USER when USERNAME is unset", () => {
+  const ctx = windows({ USERNAME: undefined, USER: "someone" })
+  assert.equal(runtimeDir(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\someone")
 })
 
 test("paths: the unix mapping is unchanged", () => {

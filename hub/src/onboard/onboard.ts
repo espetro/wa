@@ -3,7 +3,8 @@
 // write and never rewritten (ARCHITECTURE.md: "a stable per-install identity,
 // never regenerated on reconnect").
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync, copyFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync, rmSync } from "node:fs"
+import { chmodSecure } from "../platform.ts"
 import { platform } from "node:os"
 import { join } from "node:path"
 import { joinFor, pathContext, stateDir, type PathContext } from "../cli/paths.ts"
@@ -69,7 +70,7 @@ export function recordOnboard(
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   writeFileSync(onboardPath(stateDir), JSON.stringify(state, null, 2) + "\n")
   try {
-    chmodSync(onboardPath(stateDir), 0o600)
+    chmodSecure(onboardPath(stateDir), 0o600)
   } catch {
     // best effort
   }
@@ -141,7 +142,7 @@ export function backupSessionDb(stateDir: string, src: string = sessionDbPath(),
   }
   copyFileSync(src, dest)
   try {
-    chmodSync(dest, 0o600)
+    chmodSecure(dest, 0o600)
   } catch {
     // best effort
   }

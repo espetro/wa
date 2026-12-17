@@ -5,9 +5,10 @@
 // already answering, the hub attaches to it and never kills or replaces it.
 
 import { connect } from "node:net"
-import { closeSync, mkdirSync, openSync } from "node:fs"
+import { closeSync, openSync } from "node:fs"
 import { join } from "node:path"
 import { sidecarSocketPath, stateDir } from "./paths.ts"
+import { mkdirSecure } from "../platform.ts"
 import { spawnSidecar, type SidecarHandle } from "../sidecar/supervisor.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 
@@ -36,7 +37,7 @@ export function probeSidecar(path: string = sidecarSocketPath(), timeoutMs = 400
  */
 export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null> {
   if (await probeSidecar()) return null
-  mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
+  mkdirSecure(stateDir())
   const logFd = openSync(join(stateDir(), "sidecar.log"), "a", 0o600)
   let handle: SidecarHandle
   try {

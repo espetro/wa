@@ -2,7 +2,8 @@
 // All network access goes through an injected NetworkPort factory; all state
 // (tokens, audit, alias secret) lives under stateDir.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 import {
@@ -137,9 +138,9 @@ export class Daemon {
   }
 
   private init(): void {
-    mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
+    mkdirSecure(this.stateDir)
     try {
-      chmodSync(this.stateDir, 0o700)
+      chmodSecure(this.stateDir, 0o700)
     } catch {
       // best effort
     }
@@ -153,7 +154,7 @@ export class Daemon {
         secret = randomBytes(32).toString("hex")
         writeFileSync(secretPath, secret + "\n")
         try {
-          chmodSync(secretPath, 0o600)
+          chmodSecure(secretPath, 0o600)
         } catch {
           // best effort
         }

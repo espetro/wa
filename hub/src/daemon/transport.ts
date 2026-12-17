@@ -1,7 +1,8 @@
 // Transport: the daemon's only I/O edge. Unix socket NDJSON today; a named
 // pipe or loopback transport can implement the same interface later.
 
-import { chmodSync, mkdirSync, rmSync } from "node:fs"
+import { mkdirSync, rmSync } from "node:fs"
+import { chmodSecure } from "../platform.ts"
 import { dirname } from "node:path"
 import { createServer } from "node:net"
 import type { Server, Socket } from "node:net"
@@ -82,7 +83,7 @@ export class UnixSocketTransport implements Transport {
     return new Promise<void>((resolve, reject) => {
       mkdirSync(dirname(sockPath), { recursive: true, mode: 0o700 })
       try {
-        chmodSync(dirname(sockPath), 0o700)
+        chmodSecure(dirname(sockPath), 0o700)
       } catch {
         // best effort
       }
@@ -100,7 +101,7 @@ export class UnixSocketTransport implements Transport {
       server.once("error", reject)
       server.listen(sockPath, () => {
         try {
-          chmodSync(sockPath, 0o600)
+          chmodSecure(sockPath, 0o600)
         } catch {
           // best effort
         }

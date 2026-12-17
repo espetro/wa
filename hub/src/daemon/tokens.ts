@@ -3,7 +3,8 @@
 // and is created on first start.
 
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
 
 export interface AgentToken {
@@ -60,20 +61,20 @@ export class TokenStore {
   }
 
   private save(): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    mkdirSecure(this.dir)
     writeFileSync(this.tokensPath(), JSON.stringify(this.load(), null, 2) + "\n")
     try {
-      chmodSync(this.tokensPath(), 0o600)
+      chmodSecure(this.tokensPath(), 0o600)
     } catch {
       // best effort
     }
   }
 
   private writeSecret(path: string, value: string): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    mkdirSecure(this.dir)
     writeFileSync(path, value + "\n")
     try {
-      chmodSync(path, 0o600)
+      chmodSecure(path, 0o600)
     } catch {
       // best effort
     }
