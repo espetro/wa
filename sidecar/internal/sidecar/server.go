@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -179,7 +180,12 @@ func (s *Server) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_ = os.Chmod(s.cfg.SocketPath, 0o600)
+	if runtime.GOOS != "windows" {
+		// Windows has no POSIX modes: a 0600 chmod there only toggles the
+		// read-only attribute, and the per-user directory ACL is the access
+		// control.
+		_ = os.Chmod(s.cfg.SocketPath, 0o600)
+	}
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
