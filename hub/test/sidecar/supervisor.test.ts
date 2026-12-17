@@ -16,7 +16,7 @@ test("extractSidecar writes the payload with 0700 and verifies the checksum", { 
   const { SIDECAR_SHA256 } = (await import("../../src/sidecar/payload.ts")) as { SIDECAR_SHA256: string }
   const dir = mkdtempSync(join(tmpdir(), "wa-sidecar-bin-"))
   try {
-    const path = extractSidecar(dir)
+    const path = await extractSidecar(dir)
     assert.ok(existsSync(path))
     assert.equal(statSync(path).mode & 0o777, 0o700)
     assert.equal(statSync(join(dir, "bin")).mode & 0o777, 0o700)
@@ -31,9 +31,9 @@ test("extractSidecar is idempotent and reuses the cached binary", { skip }, asyn
   const { extractSidecar } = await import("../../src/sidecar/supervisor.ts")
   const dir = mkdtempSync(join(tmpdir(), "wa-sidecar-bin-"))
   try {
-    const first = extractSidecar(dir)
+    const first = await extractSidecar(dir)
     const stamp = statSync(first).mtimeMs
-    const second = extractSidecar(dir)
+    const second = await extractSidecar(dir)
     assert.equal(first, second)
     assert.equal(statSync(second).mtimeMs, stamp)
   } finally {

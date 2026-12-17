@@ -40,7 +40,7 @@ export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null
   const logFd = openSync(join(stateDir(), "sidecar.log"), "a", 0o600)
   let handle: SidecarHandle
   try {
-    handle = spawnSidecar({ logFd })
+    handle = await spawnSidecar({ logFd })
   } finally {
     closeSync(logFd)
   }
