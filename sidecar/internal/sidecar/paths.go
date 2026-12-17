@@ -3,7 +3,7 @@ package sidecar
 import (
 	"fmt"
 	"os"
-	"path/filepath"
+	"path"
 	"runtime"
 	"strings"
 )
@@ -47,6 +47,29 @@ func (p Paths) isWindows() bool {
 	return p.Platform == "windows"
 }
 
+// joinPath joins path segments the way the stated platform does.
+//
+// filepath.Join follows the host's separator, so a test that states a
+// platform would get the host's separator instead of the stated one. The
+// Windows mapping has to be the same string on every host, the way the hub's
+// path layer joins with the Windows separator.
+func joinPath(platform string, parts ...string) string {
+	if platform != "windows" {
+		return path.Join(parts...)
+	}
+	cleaned := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		cleaned = append(cleaned, strings.TrimRight(part, `\/`))
+	}
+	if len(cleaned) == 0 {
+		return ""
+	}
+	return strings.Join(cleaned, `\`)
+}
+
 // UserName is the per-user name Windows uses for its per-user directories.
 func (p Paths) UserName() string {
 	for _, key := range []string{"USERNAME", "USER"} {
@@ -62,14 +85,14 @@ func (p Paths) UserName() string {
 func (p Paths) StateDir() string {
 	if p.isWindows() {
 		if base := p.get("LOCALAPPDATA"); base != "" {
-			return filepath.Join(base, "wa")
+			return joinPath(p.Platform, base, "wa")
 		}
-		return filepath.Join(p.Home, "AppData", "Local", "wa")
+		return joinPath(p.Platform, p.Home, "AppData", "Local", "wa")
 	}
 	if base := p.get("XDG_STATE_HOME"); base != "" {
-		return filepath.Join(base, "wa")
+		return joinPath(p.Platform, base, "wa")
 	}
-	return filepath.Join(p.Home, ".local", "state", "wa")
+	return joinPath(p.Platform, p.Home, ".local", "state", "wa")
 }
 
 // RuntimeDir returns the per-user runtime directory that holds the socket.
@@ -78,12 +101,12 @@ func (p Paths) StateDir() string {
 // would share one directory. The user name is what tells them apart.
 func (p Paths) RuntimeDir() string {
 	if p.isWindows() {
-		return filepath.Join(p.StateDir(), "runtime", p.UserName())
+		return joinPath(p.Platform, p.StateDir(), "runtime", p.UserName())
 	}
 	if dir := p.get("XDG_RUNTIME_DIR"); dir != "" {
-		return filepath.Join(dir, "wa")
+		return joinPath(p.Platform, dir, "wa")
 	}
-	return filepath.Join(p.Temp, fmt.Sprintf("wa-%d", os.Getuid()))
+	return joinPath(p.Platform, p.Temp, fmt.Sprintf("wa-%d", os.Getuid()))
 }
 
 // SocketPath returns the sidecar socket path. WA_SIDECAR_SOCKET wins; else
@@ -92,7 +115,7 @@ func (p Paths) SocketPath() string {
 	if s := p.get("WA_SIDECAR_SOCKET"); s != "" {
 		return s
 	}
-	return filepath.Join(p.RuntimeDir(), "sidecar.sock")
+	return joinPath(p.Platform, p.RuntimeDir(), "sidecar.sock")
 }
 
 // SessionDB returns the wa-owned whatsmeow session.db path.
@@ -101,7 +124,7 @@ func (p Paths) SessionDB() string {
 		return s
 	}
 	if p.Platform == "darwin" {
-		return filepath.Join(p.Home, "Library", "Application Support", "wa", "session.db")
+		return joinPath(p.Platform, p.Home, "Library", "Application Support", "wa", "session.db")
 	}
-	return filepath.Join(p.StateDir(), "session.db")
+	return joinPath(p.Platform, p.StateDir(), "session.db")
 }

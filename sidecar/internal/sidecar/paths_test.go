@@ -1,13 +1,14 @@
 package sidecar
 
 import (
-	"path/filepath"
 	"testing"
 )
 
 // The Windows path mapping, asserted on any host. The platform and the
 // environment are stated explicitly, so these tests say what Windows would
-// produce without needing a Windows host.
+// produce without needing a Windows host. The expected paths are written out
+// as strings: the separator belongs to the stated platform, not to the host
+// the test happens to run on.
 
 func windowsPaths() Paths {
 	return Paths{
@@ -23,7 +24,7 @@ func windowsPaths() Paths {
 
 func TestWindowsStateDir(t *testing.T) {
 	p := windowsPaths()
-	want := filepath.Join(`C:\Users\u\AppData\Local`, "wa")
+	want := `C:\Users\u\AppData\Local\wa`
 	if got := p.StateDir(); got != want {
 		t.Fatalf("StateDir() = %q, want %q", got, want)
 	}
@@ -32,7 +33,7 @@ func TestWindowsStateDir(t *testing.T) {
 func TestWindowsStateDirWithoutLocalAppData(t *testing.T) {
 	p := windowsPaths()
 	p.Env = map[string]string{}
-	want := filepath.Join(`C:\Users\u`, "AppData", "Local", "wa")
+	want := `C:\Users\u\AppData\Local\wa`
 	if got := p.StateDir(); got != want {
 		t.Fatalf("StateDir() = %q, want %q", got, want)
 	}
@@ -40,7 +41,7 @@ func TestWindowsStateDirWithoutLocalAppData(t *testing.T) {
 
 func TestWindowsSessionDB(t *testing.T) {
 	p := windowsPaths()
-	want := filepath.Join(p.StateDir(), "session.db")
+	want := `C:\Users\u\AppData\Local\wa\session.db`
 	if got := p.SessionDB(); got != want {
 		t.Fatalf("SessionDB() = %q, want %q", got, want)
 	}
@@ -54,11 +55,11 @@ func TestWindowsRuntimeDirHasNoUid(t *testing.T) {
 	}
 	// The uid based name would be wa--1 on Windows and wa-0 in the hub.
 	for _, bad := range []string{"wa--1", "wa-0"} {
-		if filepath.Base(got) == bad {
+		if got == bad {
 			t.Fatalf("RuntimeDir() = %q, it must not be keyed on a uid", got)
 		}
 	}
-	want := filepath.Join(p.StateDir(), "runtime", "u")
+	want := `C:\Users\u\AppData\Local\wa\runtime\u`
 	if got != want {
 		t.Fatalf("RuntimeDir() = %q, want %q", got, want)
 	}
@@ -103,8 +104,8 @@ func TestUnixPathsAreUnchanged(t *testing.T) {
 
 func TestSocketPathOverrideWins(t *testing.T) {
 	p := windowsPaths()
-	p.Env["WA_SIDECAR_SOCKET"] = filepath.Join("C:", "custom", "sidecar.sock")
-	if got, want := p.SocketPath(), p.Env["WA_SIDECAR_SOCKET"]; got != want {
+	p.Env["WA_SIDECAR_SOCKET"] = `C:\custom\sidecar.sock`
+	if got, want := p.SocketPath(), `C:\custom\sidecar.sock`; got != want {
 		t.Fatalf("SocketPath() = %q, want %q", got, want)
 	}
 }
