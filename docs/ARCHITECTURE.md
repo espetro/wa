@@ -45,6 +45,8 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 
 `WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
 
+On Windows the layout and the hub endpoint are different: the state lives in `%LOCALAPPDATA%\wa`, the config in `%APPDATA%\wa`, and the hub serves a loopback TCP endpoint published in an address file instead of a unix socket. See [WINDOWS.md](WINDOWS.md).
+
 ## Socket ownership
 
 Two rules, both enforced in code:
