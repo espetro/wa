@@ -1,6 +1,3 @@
----
-page-id: 199
----
 # wa
 
 WhatsApp from the terminal. One native binary holds a TUI for you, a CLI and an MCP server for agents, and a Go sidecar that speaks to WhatsApp.
@@ -8,9 +5,10 @@ WhatsApp from the terminal. One native binary holds a TUI for you, a CLI and an 
 ## Install
 
 ```
-wa pair            # one-time: link this device (pair code preferred)
-wa tui             # the interface (starts the hub if it is not running)
-wa chats --limit 5 # NDJSON when piped
+wa pair --phone +15550000001   # one-time: link with an 8-character pair code
+# or: wa pair --qr             # link by scanning a terminal QR code
+wa tui                         # the interface (starts the hub if it is not running)
+wa chats --limit 5             # NDJSON when piped
 wa daemon status
 ```
 
@@ -39,18 +37,18 @@ wa tui   wa <cmd>   wa mcp
 
 The hub owns the session and the only store. Every surface is a client of it, so there is no logic in the CLI or the TUI that the hub does not also enforce.
 
-The Go sidecar is embedded in the `wa` binary as a gzip payload. On first use it is extracted to `$XDG_STATE_HOME/wa/bin/<sha256>/wa-sidecar`, verified against the checksum baked into the binary, and spawned on wa's own socket.
+The Go sidecar is embedded in the `wa` binary as a gzip payload. On first use it is extracted to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (the first 16 hex characters of its SHA-256), verified against the checksum baked into the binary, and spawned on wa's own socket.
 
 ## Where things live
 
-| What | Where |
-|---|---|
-| Session (`session.db`) | `$XDG_STATE_HOME/wa/session.db`, else `~/Library/Application Support/wa/session.db` |
-| Metadata DB | next to the session, as `session.db_meta.db` |
-| Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
-| Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
-| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json` |
-| Audit log | `$XDG_STATE_HOME/wa/audit.jsonl` |
+| What | macOS | Linux / XDG |
+|---|---|---|
+| Session (`session.db`) | `~/Library/Application Support/wa/session.db` | `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
+| Metadata DB | `session.db_meta.db` next to the session | `session.db_meta.db` next to the session |
+| Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
+| Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
+| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json` (default `~/.config/wa/profiles.json`) | `$XDG_CONFIG_HOME/wa/profiles.json` (default `~/.config/wa/profiles.json`) |
+| State dir (tokens, audit, backups, extracted sidecar) | `$XDG_STATE_HOME/wa`, else `~/.local/state/wa` | `$XDG_STATE_HOME/wa`, else `~/.local/state/wa` |
 
 `WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the paths. `wa migrate` copies a legacy whatsapp-tui session into wa's own directory, but only when you ask it to.
 
@@ -71,14 +69,18 @@ Only the built-in `human` profile can send or approve drafts. Chat ids and phone
 ## Development
 
 ```
-cd hub && pnpm install && node --test test/
-cd sidecar && go test ./...
-scriptc coverage hub/src/cli/main.ts
+cd hub && pnpm install --frozen-lockfile && node --test test/
+cd sidecar && go test ./... && go vet ./...
+node scripts/scriptc-gate.mjs
 scripts/build.sh            # dist/wa with the sidecar embedded
 bash scripts/native-smoke.sh ./dist/wa
 ```
 
-Every test and smoke command runs against a temporary `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, and socket path, so nothing touches a live session.
+Every test and smoke command runs against a temporary `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, and socket path, so nothing touches a live session. `scripts/build.sh` and `scripts/scriptc-gate.mjs` generate `hub/src/sidecar/payload.ts` with Node (no Python needed).
+
+## License
+
+MIT. See `LICENSE` and `NOTICE` (includes attribution for `whatsapp-tui`, Copyright (c) 2026 Srindot).
 
 ## Documentation
 

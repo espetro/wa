@@ -25,7 +25,7 @@ So the sidecar keeps `whatsmeow` and speaks NDJSON over a unix socket. The sidec
 
 ## The sidecar is embedded
 
-The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module. At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` with mode 0700, and spawns it on wa's own socket.
+The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module (`scripts/embed-sidecar.mjs`). At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (first 16 hex characters of the SHA-256) with mode 0700, and spawns it on wa's own socket.
 
 The result is one file to download and one file to install. The checksum check means a corrupted extraction fails loudly instead of running something unexpected.
 
@@ -35,13 +35,13 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 
 | What | Where |
 |---|---|
-| Session | `$XDG_STATE_HOME/wa/session.db`, else `~/Library/Application Support/wa/session.db` |
+| Session | `~/Library/Application Support/wa/session.db` on macOS, else `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
 | Metadata | `session.db_meta.db` next to the session |
 | Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
 | Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
-| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json` |
-| Audit log | `$XDG_STATE_HOME/wa/audit.jsonl` |
-| Extracted sidecar | `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` |
+| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json`, else `~/.config/wa/profiles.json` |
+| Audit log | `$XDG_STATE_HOME/wa/audit.jsonl`, else `~/.local/state/wa/audit.jsonl` |
+| Extracted sidecar | `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar`, else `~/.local/state/wa/bin/<sha16>/wa-sidecar` |
 
 `WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
 

@@ -17,13 +17,12 @@ git push origin v0.1.0
 ## What the workflow does
 
 1. `gate`: checks that the tag is on `main`.
-2. `binaries`: builds five binaries on Ubuntu with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2, and zig 0.14.1:
+2. `linux-binaries`: builds three Linux binaries on Ubuntu with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2, and zig 0.14.1:
    - `linux-x64-gnu`
    - `linux-x64-musl` (static)
    - `linux-arm64-gnu`
-   - `darwin-arm64` (cross-compiled)
-   - `darwin-x64` (cross-compiled)
-3. `darwin-smoke`: builds `darwin-arm64` natively on a macOS runner and runs `scripts/native-smoke.sh` against it. A Mach-O that passes `file` but crashes on launch fails the release.
+   The `linux-x64-gnu` and `linux-x64-musl` binaries are exercised with `scripts/native-smoke.sh` on the build runner.
+3. `darwin-binaries`: builds `darwin-arm64` natively on a `macos-14` (Apple Silicon) runner, runs `scripts/native-smoke.sh` against it, and cross-compiles `darwin-x64` (Intel) from the same runner with a `file` format check. A Mach-O that passes `file` but crashes on launch fails the release, and the `darwin-arm64` asset attached to the release is the exact native binary that passed the smoke battery.
 4. `release`: verifies the SHA-256 checksums and attaches the binaries, tarballs, and `SHA256SUMS` to the GitHub Release using `GITHUB_TOKEN`.
 
 A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease.
