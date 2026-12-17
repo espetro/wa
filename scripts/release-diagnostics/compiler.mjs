@@ -9,6 +9,7 @@ export function parseScriptcWarnings(raw) {
     const [, file, line, column, code, message, body] = match
     const hint = /(?:^|\n)\s*hint: ([^\n]+)/.exec(body)?.[1] ?? null
     const conversion = /^converting this '([\s\S]*?)' to '([\s\S]*?)' copies it/.exec(message)
+      ?? /^this conversion copies the '([\s\S]*?)' inside the value into a '([\s\S]*?)' \(/.exec(message)
     const nativeKeyOrder = /keys as '([^']+)'/.exec(message)?.[1]?.split(", ") ?? null
     warnings.push({
       code,

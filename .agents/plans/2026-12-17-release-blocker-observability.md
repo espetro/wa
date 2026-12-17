@@ -6,6 +6,8 @@ This pass adds evidence and diagnosis only. It does not change transcript naviga
 
 One type-only diagnostic enabler was necessary in `hub/src/tui/view.ts`: `hintParts` now accepts `Partial<Record<ActionId, string[]>>`. The footer intentionally probes the display key `tab`, which is not an `ActionId`; Node returned `undefined` and used the existing fallback, while native compilation threw `record has no key` before the first frame. No lookup, fallback, keymap, or action logic changed.
 
+The final host build records 12 warnings: four SC6014, seven SC6001, and one SC6101. The three original SC6014 sites and three SC6001 transcript sites are the release-blocker warnings. The partial `hintParts` parameter adds four SC6001 conversion warnings and one SC6014 warning at its call sites in `view.ts`. These five enabler warnings are included in the raw log and parsed artifact, and the corrective plan removes their cause with the footer lookup cleanup.
+
 ## Evidence index
 
 All generated evidence is under the gitignored `.release-evidence/` directory.
@@ -30,7 +32,7 @@ The reusable entry point is `node scripts/release-diagnostics.mjs`. Individual p
 
 The independent probe in `scripts/release-diagnostics/copy-semantics.ts` proves the compiler mechanism without wa code. Under Node, the wide and narrowed names are identical and intercepting `scroll` changes both observations to `application`. Under native scriptc, the names are not identical and both retain the original `viewport` handler. The two SC6001 warnings identify both narrowing conversions and the detached `scroll` write.
 
-The product build has three SC6001 sites in `hub/src/tui/main.ts`: assignment of `TranscriptRow[]` to the narrower `transcriptLines`, assignment of the real ScrollArea API to `TranscriptScrollApi`, and passing that API to `interceptTranscriptKeys`. The compiler explicitly reports that the `scroll` write reaches only one object.
+The product build has three original SC6001 sites in `hub/src/tui/main.ts`: assignment of `TranscriptRow[]` to the narrower `transcriptLines`, assignment of the real ScrollArea API to `TranscriptScrollApi`, and passing that API to `interceptTranscriptKeys`. The compiler explicitly reports that the `scroll` write reaches only one object. The four additional SC6001 sites in `view.ts` come from the diagnostic partial-bindings conversion described above.
 
 The compiled interactive trace proves the user-visible result. After Enter and a native-only Tab to focus the transcript, Vim `k` and `j` match the Node oracle exactly and establish that application cursor movement works. The first Up leaves cursor `c_team-m46` unchanged and moves the viewport from offset 123 to 122; Node moves to `c_team-m45` at offset 123. The second Up moves native to offset 121 and the cursor marker leaves the viewport; Node moves to `c_team-m44` at offset 123. Down scrolls the native viewport rather than performing the Node cursor movement. `nativeViewportOnlyScrollConfirmed` is `true` and `vimControlMatchesNode` is `true`.
 
@@ -38,7 +40,7 @@ This proves both the copy-semantics mechanism and the resulting focused-componen
 
 ### SC6014 key-order warnings
 
-The host build records three SC6014 warnings: conditional send-policy assignment in `hub/src/daemon/main.ts`, draft spread/update construction in `hub/src/drafts.ts`, and conditional message projection in `hub/src/profile.ts`.
+The host build records the three original SC6014 warnings: conditional send-policy assignment in `hub/src/daemon/main.ts`, draft spread/update construction in `hub/src/drafts.ts`, and conditional message projection in `hub/src/profile.ts`. A fourth SC6014 at `hub/src/tui/view.ts:325` comes from the diagnostic partial-bindings conversion and is not an additional product state-construction site.
 
 The runtime key-order probe separates the conservative compiler warning from two observed divergences. The exercised full-field send-policy shape has identical Node/native keys: `minIntervalS, jitterS, maxPerMinute, quietHours, allowlistFile`. No policy key-order divergence was observed, consistent with its assignments already following declaration order.
 

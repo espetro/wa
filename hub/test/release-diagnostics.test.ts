@@ -30,6 +30,20 @@ test("release diagnostics preserve semantic warning locations, types, order, and
   assert.match(warnings[1].hint, /create every property in one object literal/)
 })
 
+test("release diagnostics extract types from nested conversion warnings", () => {
+  const raw = `/repo/c.ts:40:12 - warning SC6001: this conversion copies the '{ wide: string; scroll: () => void }' inside the value into a '{ scroll: (() => void) | undefined }' (a conversion to another layout builds a new object), while under Node both names refer to one object
+
+  hint: keep the value at its own type where it is passed or stored
+
+1 warning: the program compiled, but these sites can behave differently from Node.
+`
+  const [warning] = parseScriptcWarnings(raw)
+  assert.equal(warning.code, "SC6001")
+  assert.equal(warning.sourceType, "{ wide: string; scroll: () => void }")
+  assert.equal(warning.targetType, "{ scroll: (() => void) | undefined }")
+  assert.match(warning.hint, /keep the value/)
+})
+
 test("release diagnostics retain non-semantic scriptc warnings", () => {
   const warnings = parseScriptcWarnings("warning SC6101: 1 function that likely runs often uses untyped values, which runs slower than typed code.\n  hint: add types to compile these statically; see scriptc coverage --explain-dynamic\n\nThe program compiled.\n")
   assert.equal(warnings.length, 1)
