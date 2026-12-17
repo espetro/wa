@@ -15,6 +15,8 @@ export interface FakeHubOptions {
   events?: Record<string, unknown>[]
   /** Destroy the subscriber socket immediately after the subscribe ack (close race). */
   closeAfterSubscribe?: boolean
+  /** Write the subscribe ack and the first events in one socket write. */
+  coalesceSubscribeEvents?: boolean
   /** Require this token; a wrong one answers `denied`. */
   token?: string
 }
@@ -137,10 +139,20 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
         sock.write(JSON.stringify({ id: req.id, result: { id: "tok_1", profile: req.params?.profile, token: "new-token" } }) + "\n")
         return
       case "subscribe": {
+        const ack = JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n"
+        if (opts.coalesceSubscribeEvents) {
+          // One write: the client reads the ack and the events in a single
+          // chunk, before the subscribe promise settles.
+          subscribers.add(sock)
+          let payload = ack
+          for (const ev of events) payload += JSON.stringify(ev) + "\n"
+          sock.write(payload)
+          return
+        }
         // Flush the ack before pushing initial events. Writing them in the
         // same tick coalesces them into one TCP chunk, which the client reads
         // before `subscribe()` has registered its event handler.
-        sock.write(JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n", () => {
+        sock.write(ack, () => {
           if (opts.closeAfterSubscribe) {
             sock.destroy()
             return

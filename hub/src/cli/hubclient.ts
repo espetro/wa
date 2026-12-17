@@ -145,7 +145,7 @@ export class HubClient {
       return
     }
     const ev = msg as unknown as Record<string, unknown>
-    for (const fn of this.eventHandlers) fn(ev)
+    for (const fn of [...this.eventHandlers]) fn(ev)
   }
 
   private handleClose(err: Error) {
@@ -183,15 +183,25 @@ export class HubClient {
     await this.connect()
     const id = ++this.nextId
     const params: Record<string, unknown> = events && events.length > 0 ? { events } : {}
-    await new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new HubError("unavailable", "timeout calling subscribe"))
-      }, this.timeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
-      this.sock?.write(JSON.stringify({ id, method: "subscribe", params, auth: this.token }) + "\n")
-    })
+    // Register the handler before the request goes out. A hub may answer the
+    // ack and push events in the same write, and one socket read then delivers
+    // both lines before the ack promise settles. Registering afterwards loses
+    // those events.
     this.eventHandlers.push(onEvent)
+    try {
+      await new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id)
+          reject(new HubError("unavailable", "timeout calling subscribe"))
+        }, this.timeoutMs)
+        this.pending.set(id, { resolve, reject, timer })
+        this.sock?.write(JSON.stringify({ id, method: "subscribe", params, auth: this.token }) + "\n")
+      })
+    } catch (err) {
+      const index = this.eventHandlers.indexOf(onEvent)
+      if (index >= 0) this.eventHandlers.splice(index, 1)
+      throw err
+    }
   }
 
   onClose(fn: (err: Error) => void): void {

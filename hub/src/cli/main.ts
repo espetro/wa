@@ -114,25 +114,36 @@ function clientFor(flags: Flags): HubClient {
 }
 
 async function runWatch(client: HubClient, flags: Flags): Promise<void> {
-  await client.subscribe(flags.events, (ev) => {
-    emitJson(ev)
-  })
   await new Promise<void>((resolve, reject) => {
+    let settled = false
+    const finish = (err?: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (err) reject(err)
+      else resolve()
+    }
     const onSignal = () => {
       client.close()
-      resolve()
+      finish()
     }
     const cleanup = () => {
       process.off("SIGINT", onSignal)
       process.off("SIGTERM", onSignal)
     }
+    // Install the handlers before the subscribe round-trip. A hub can push
+    // events in the same chunk as the subscribe ack, and an interrupt that
+    // arrives while those first events are still being written must still
+    // exit cleanly instead of killing the process.
     process.on("SIGINT", onSignal)
     process.on("SIGTERM", onSignal)
     client.onClose((err) => {
-      cleanup()
-      if (process.exitCode === 0 || (err instanceof Error && err.message === "client closed")) resolve()
-      else reject(err)
+      if (process.exitCode === 0 || (err instanceof Error && err.message === "client closed")) finish()
+      else finish(err)
     })
+    client.subscribe(flags.events, (ev) => {
+      emitJson(ev)
+    }).catch((err: unknown) => finish(err instanceof Error ? err : new Error(String(err))))
   })
 }
 

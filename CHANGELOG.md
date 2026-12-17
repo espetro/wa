@@ -21,6 +21,7 @@ First public release. `wa` ships as one native executable with the Go `whatsmeow
 
 ### Fixed
 
+- `wa watch` no longer drops hub events that arrive in the same chunk as the subscribe ack, and an interrupt during the first events now exits cleanly instead of killing the process.
 - CLI tests now bound and unconditionally tear down spawned `wa` child processes, and the fake hub destroys open sockets on close, fixing a hang in the Node 24 CI suite.
 - The compiled TUI keeps the library-derived `ScrollArea` API identity so Up and Down move the message cursor instead of only scrolling the viewport.
 - Policy, draft, and projection JSON keys are canonicalized so Node and native builds produce identical key order.

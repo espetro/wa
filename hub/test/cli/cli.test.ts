@@ -194,6 +194,54 @@ test("watch streams NDJSON events to stdout until interrupted", async () => {
   )
 })
 
+test("subscribe: events that arrive in the same chunk as the ack are not lost", async () => {
+  await withHub(
+    {
+      coalesceSubscribeEvents: true,
+      events: [{ type: "message", message: { id: "m9", text: "hi" } }],
+    },
+    async (hub) => {
+      const client = new HubClient({ socket: hub.path, token: TOKEN, timeoutMs: 5000 })
+      const seen: Record<string, unknown>[] = []
+      try {
+        await client.subscribe(undefined, (ev) => seen.push(ev))
+        const deadline = Date.now() + 5000
+        while (seen.length === 0 && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 20))
+        }
+        assert.equal(seen.length, 1, "the coalesced event was dropped")
+        assert.equal((seen[0]?.message as { id?: string } | undefined)?.id, "m9")
+      } finally {
+        client.close()
+      }
+    },
+  )
+})
+
+test("watch: events coalesced with the subscribe ack still reach stdout", async () => {
+  await withHub(
+    {
+      coalesceSubscribeEvents: true,
+      events: [
+        { type: "message", message: { id: "m3", text: "hi" } },
+        { type: "draft.put", draft: { id: "d2" } },
+      ],
+    },
+    async (hub) => {
+      const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+      try {
+        await proc.waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "initial events")
+        const exit = await proc.stop("SIGINT")
+        assert.equal(exit.code, 0, proc.stderr())
+        const lines = proc.stdout().trim().split("\n").map((l) => JSON.parse(l))
+        assert.deepEqual(lines.map((e) => e.type), ["message", "draft.put"])
+      } finally {
+        await proc.dispose()
+      }
+    },
+  )
+})
+
 test("watch exits when the hub closes right after the subscribe ack", async () => {
   await withHub({ closeAfterSubscribe: true }, async (hub) => {
     const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
