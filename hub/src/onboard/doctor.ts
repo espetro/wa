@@ -8,6 +8,7 @@ import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidec
 import { HubClient, isHubError } from "../cli/hubclient.ts"
 import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli/paths.ts"
 import { loadOnboard, onboardPath, sessionDbPath } from "./onboard.ts"
+import { LOGGED_OUT_MESSAGE } from "../status.ts"
 import { scrubJsonl, scrubString, scrubValue } from "./scrub.ts"
 import { warmupStatus, type WarmupStatus } from "./warmup.ts"
 
@@ -30,6 +31,8 @@ export interface DoctorFacts {
   hub_reachable: boolean
   connected: boolean
   send_allowed: boolean
+  /** True when WhatsApp logged this device out. */
+  logged_out: boolean
   hub_error?: string
 }
 
@@ -54,6 +57,36 @@ export interface DoctorOptions {
   /** Injectable probes; tests substitute fakes. */
   hubProbe?: (socket: string, token: string | null) => Promise<Record<string, unknown>>
   sidecarProbe?: (socket: string) => Promise<{ connected: boolean }>
+}
+
+/** What the doctor knows about the linked device. */
+export interface DeviceState {
+  /** The hub reported a logged-out device. */
+  loggedOut: boolean
+  /** The hub answered, so the device state is known. */
+  hubReachable: boolean
+  /** The device was paired at least once (onboard.json exists). */
+  paired: boolean
+}
+
+/**
+ * The device check.
+ *
+ * A logged-out device fails: WhatsApp dropped the link and wa never re-pairs
+ * on its own, so only the user can fix it. A device that was never paired
+ * warns. Everything else passes.
+ */
+export function deviceCheck(state: DeviceState): DoctorCheck {
+  if (state.loggedOut) {
+    return { name: "device", status: "fail", detail: LOGGED_OUT_MESSAGE }
+  }
+  if (!state.paired) {
+    return { name: "device", status: "warn", detail: "not paired yet; run wa pair" }
+  }
+  if (!state.hubReachable) {
+    return { name: "device", status: "warn", detail: "device state unknown; the hub is unreachable" }
+  }
+  return { name: "device", status: "pass", detail: "linked and not logged out" }
 }
 
 const AUDIT_WARN_BYTES = 20 * 1024 * 1024
@@ -134,6 +167,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     hub_reachable: false,
     connected: false,
     send_allowed: false,
+    logged_out: false,
   }
   const hubProbe = opts.hubProbe ?? defaultHubProbe
   try {
@@ -141,6 +175,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     facts.hub_reachable = true
     facts.connected = status.connected === true
     facts.send_allowed = status.send_allowed === true
+    facts.logged_out = status.logged_out === true
     push("hub", "pass", `reachable; connected=${facts.connected} send_allowed=${facts.send_allowed}`)
   } catch (e) {
     facts.hub_error = isHubError(e) ? e.code : e instanceof Error ? e.message : String(e)
@@ -174,6 +209,10 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   } else {
     push("onboard", "warn", "no onboard.json; run wa pair")
   }
+
+  // device state
+  const dc = deviceCheck({ loggedOut: facts.logged_out, hubReachable: facts.hub_reachable, paired: onboarded })
+  push(dc.name, dc.status, dc.detail)
 
   // warmup
   const warm = warmupStatus(stateDir, now())

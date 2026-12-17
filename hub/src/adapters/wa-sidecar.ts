@@ -11,6 +11,7 @@ import type {
   NetMessage,
   NetworkCapabilities,
   NetworkPort,
+  NetworkStatus,
 } from "../ports.ts"
 
 /** The sidecar socket path: WA_SIDECAR_SOCKET wins, else wa's runtime dir. */
@@ -334,10 +335,11 @@ export class WaSidecar implements NetworkPort {
     return this.req.call(method, params)
   }
 
-  async status(): Promise<{ connected: boolean; capabilities: NetworkCapabilities }> {
+  async status(): Promise<NetworkStatus> {
     const r = (await this.request("status")) as {
       connected?: boolean
       send_allowed?: boolean
+      logged_out?: boolean
     }
     const allowed = r.send_allowed === true
     return {
@@ -347,6 +349,9 @@ export class WaSidecar implements NetworkPort {
         reply: allowed,
         markRead: true,
       },
+      // The sidecar knows when WhatsApp logged the device out; wa never
+      // re-pairs on its own, so the state has to reach the surfaces.
+      loggedOut: r.logged_out === true,
     }
   }
 

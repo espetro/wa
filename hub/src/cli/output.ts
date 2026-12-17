@@ -1,6 +1,8 @@
 // Output shaping: JSON lines when stdout is not a TTY (or --json), compact
 // human text otherwise.
 
+import { LOGGED_OUT_MESSAGE } from "../status.ts"
+
 export interface OutputOptions {
   json: boolean
   tty: boolean
@@ -43,6 +45,9 @@ export function renderStatus(status: Record<string, unknown>): void {
   write(`connected: ${status.connected ? "yes" : "no"}`)
   write(`send_allowed: ${status.send_allowed ? "yes" : "no"}`)
   write(`profile: ${text(status.profile)}`)
+  // A logged-out device is not a transient glitch: wa never re-pairs on its
+  // own, so the user has to unlink it and pair again.
+  if (status.loggedOut === true || status.logged_out === true) write(LOGGED_OUT_MESSAGE)
 }
 
 export function renderChats(chats: Record<string, unknown>[]): void {

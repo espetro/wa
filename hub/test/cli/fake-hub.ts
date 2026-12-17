@@ -19,6 +19,8 @@ export interface FakeHubOptions {
   coalesceSubscribeEvents?: boolean
   /** Require this token; a wrong one answers `denied`. */
   token?: string
+  /** Override the `status` result. */
+  status?: Record<string, unknown>
 }
 
 export interface FakeHub {
@@ -112,7 +114,7 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
 
     switch (method) {
       case "status":
-        sock.write(JSON.stringify({ id: req.id, result: { connected: true, send_allowed: true, profile: "reader" } }) + "\n")
+        sock.write(JSON.stringify({ id: req.id, result: opts.status ?? { connected: true, send_allowed: true, profile: "reader" } }) + "\n")
         return
       case "chats":
         sock.write(JSON.stringify({ id: req.id, result: CHATS }) + "\n")

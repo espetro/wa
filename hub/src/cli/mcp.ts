@@ -6,6 +6,7 @@
 
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
+import { shapeStatus } from "../status.ts"
 
 const PROTOCOL_VERSION = "2025-03-26"
 const SERVER_INFO = { name: "wa", version: "0.1.0" }
@@ -136,8 +137,13 @@ export async function callTool(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   switch (name) {
-    case "wa_status":
-      return client.call("status")
+    case "wa_status": {
+      // Agents get the same device state the CLI shows, including the action
+      // a logged-out device needs: wa never re-pairs on its own.
+      const raw = await client.call("status")
+      const status = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+      return shapeStatus(status)
+    }
     case "wa_chats": {
       const limit = numArg(args.limit, 20)
       return client.call("chats", { limit })

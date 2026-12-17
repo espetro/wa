@@ -547,13 +547,16 @@ export class Daemon {
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
-      return { connected: false, send_allowed: false, profile: profile.name }
+      return { connected: false, send_allowed: false, profile: profile.name, logged_out: false }
     }
     const st = await this.netCall(() => this.requireNet().status())
     return {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
+      // WhatsApp can log the device out on its own. The CLI, the MCP server
+      // and the doctor need to say so: wa never re-pairs on its own.
+      logged_out: st.loggedOut === true,
     }
   }
 

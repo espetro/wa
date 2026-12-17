@@ -26,6 +26,7 @@ export const TEST_PROFILES: Record<string, RawProfile> = {
 export class FakeNet implements NetworkPort {
   id = "wa"
   connected = true
+  loggedOut = false
   capabilities: NetworkCapabilities = { send: true, reply: true, markRead: true }
   chatsList: ChatSummary[] = []
   messagesList: NetMessage[] = []
@@ -38,7 +39,7 @@ export class FakeNet implements NetworkPort {
   private genDone = false
 
   status() {
-    return Promise.resolve({ connected: this.connected, capabilities: this.capabilities })
+    return Promise.resolve({ connected: this.connected, capabilities: this.capabilities, loggedOut: this.loggedOut })
   }
   chats(opts?: { limit?: number }) {
     const list = opts?.limit !== undefined ? this.chatsList.slice(0, opts.limit) : this.chatsList

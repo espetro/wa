@@ -98,6 +98,7 @@ test(
     assert.deepEqual(s, {
       connected: true,
       capabilities: { send: true, reply: true, markRead: true },
+      loggedOut: false,
     })
     assert.equal("schedule" in s.capabilities, false)
   }),
@@ -114,7 +115,19 @@ test(
       reply: false,
       markRead: true,
     })
+    assert.equal(s.loggedOut, false)
     assert.equal("schedule" in s.capabilities, false)
+  }),
+)
+
+test(
+  "status propagates logged_out from the sidecar",
+  withCtx(async ({ fake, adapter }) => {
+    fake.on("status", () => ({ connected: false, send_allowed: false, logged_out: true }))
+    const s = await adapter.status()
+    assert.equal(s.connected, false)
+    assert.equal(s.capabilities.send, false)
+    assert.equal(s.loggedOut, true)
   }),
 )
 

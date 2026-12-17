@@ -132,3 +132,58 @@ test("writeBundle scrubs phones, jids, secrets and message text", async () => {
     rmSync(bundle, { recursive: true, force: true })
   }
 })
+
+test("runDoctor device check: fail when logged out, warn when never paired, pass when linked and not logged out", async () => {
+  const dir = tmp()
+  try {
+    // Case 1: logged out
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    recordOnboard(dir, defaultIdentity(), "test")
+    writeFileSync(join(dir, "session.db"), "fake", { mode: 0o600 })
+    let report = await runDoctor({
+      stateDir: dir,
+      sessionDb: join(dir, "session.db"),
+      auditPath: join(dir, "audit.jsonl"),
+      hubProbe: async () => ({ connected: false, send_allowed: false, logged_out: true }),
+      sidecarProbe: async () => ({ connected: false }),
+    })
+    let byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("device")?.status, "fail")
+    assert.equal(byName.get("device")?.detail, "WhatsApp logged this device out. wa never re-pairs on its own: unlink the device on your phone, then run `wa pair` again.")
+    assert.equal(report.facts.logged_out, true)
+
+    // Case 2: never paired (no onboard.json)
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb: join(dir, "session.db"),
+      auditPath: join(dir, "audit.jsonl"),
+      hubProbe: async () => ({ connected: true, send_allowed: true, logged_out: false }),
+      sidecarProbe: async () => ({ connected: true }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("device")?.status, "warn")
+    assert.equal(byName.get("device")?.detail, "not paired yet; run wa pair")
+    assert.equal(report.facts.logged_out, false)
+
+    // Case 3: linked and not logged out
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    recordOnboard(dir, defaultIdentity(), "test")
+    writeFileSync(join(dir, "session.db"), "fake", { mode: 0o600 })
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb: join(dir, "session.db"),
+      auditPath: join(dir, "audit.jsonl"),
+      hubProbe: async () => ({ connected: true, send_allowed: true, logged_out: false }),
+      sidecarProbe: async () => ({ connected: true }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("device")?.status, "pass")
+    assert.equal(byName.get("device")?.detail, "linked and not logged out")
+    assert.equal(report.facts.logged_out, false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -37,10 +37,18 @@ export interface NetworkCapabilities {
   markRead: boolean
 }
 
+/** The state of the network as the hub sees it. */
+export interface NetworkStatus {
+  connected: boolean
+  capabilities: NetworkCapabilities
+  /** True when WhatsApp logged this device out; wa never re-pairs on its own. */
+  loggedOut?: boolean
+}
+
 /** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */
 export interface NetworkPort {
   readonly id: string // "wa"
-  status(): Promise<{ connected: boolean; capabilities: NetworkCapabilities }>
+  status(): Promise<NetworkStatus>
   chats(opts?: { limit?: number }): Promise<ChatSummary[]>
   messages(chat: string, opts?: { limit?: number; before?: string /* unix seconds as a string; the adapter drops non-numeric values */ }): Promise<NetMessage[]>
   search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>

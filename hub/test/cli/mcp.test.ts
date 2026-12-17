@@ -59,7 +59,7 @@ test("MCP handshake, tools/list and tools/call over handleRequest", async () => 
       })
       const statusResult = status?.result as { content: { type: string; text: string }[]; isError: boolean }
       assert.equal(statusResult.isError, false)
-      assert.deepEqual(JSON.parse(statusResult.content[0]!.text), { connected: true, send_allowed: true, profile: "reader" })
+      assert.deepEqual(JSON.parse(statusResult.content[0]!.text), { connected: true, send_allowed: true, profile: "reader", loggedOut: false })
 
       const put = await handleRequest(client, {
         jsonrpc: "2.0",
@@ -78,6 +78,34 @@ test("MCP handshake, tools/list and tools/call over handleRequest", async () => 
       })
       assert.equal((sendAttempt?.result as { isError: boolean }).isError, true)
       assert.ok(!hub.requests.some((r) => r.method === "send"))
+    } finally {
+      client.close()
+    }
+  })
+})
+
+test("MCP wa_status exposes loggedOut and action when the device was logged out", async () => {
+  await withHub({
+    status: { connected: false, send_allowed: false, profile: "default", logged_out: true },
+  }, async (hub) => {
+    const client = new HubClient({ socket: hub.path, token: TOKEN })
+    try {
+      const status = await handleRequest(client, {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "wa_status", arguments: {} },
+      })
+      const statusResult = status?.result as { content: { type: string; text: string }[]; isError: boolean }
+      assert.equal(statusResult.isError, false)
+      const payload = JSON.parse(statusResult.content[0]!.text)
+      assert.deepEqual(payload, {
+        connected: false,
+        send_allowed: false,
+        profile: "default",
+        loggedOut: true,
+        action: "unlink the device on your phone, then run `wa pair` again",
+      })
     } finally {
       client.close()
     }
