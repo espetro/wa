@@ -390,7 +390,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $zip = "zig-windows-x86_64-$env:ZIG_VERSION.zip"
+          $zip = "zig-x86_64-windows-$env:ZIG_VERSION.zip"
           $url = "https://ziglang.org/download/$env:ZIG_VERSION/$zip"
           Invoke-WebRequest -Uri $url -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
@@ -398,7 +398,7 @@ jobs:
             throw "zig checksum mismatch: $hash"
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
-          "$env:RUNNER_TEMP\zig-windows-x86_64-$env:ZIG_VERSION" | Out-File -FilePath $env:GITHUB_PATH -Append
+          "$env:RUNNER_TEMP\zig-x86_64-windows-$env:ZIG_VERSION" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Install dependencies
         working-directory: hub
         run: pnpm install --frozen-lockfile
