@@ -1,0 +1,229 @@
+#!/bin/sh
+# Install wa (macOS and Linux) from a GitHub release archive.
+#
+# Usage:
+#   curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
+#   sh install.sh [--version 0.1.0] [--install-dir ~/.local/bin] [--base-url URL]
+#
+# The installer verifies the SHA-256 checksum before installing anything and
+# never uses sudo. Windows users: run install.ps1 from PowerShell to install
+# the static Linux build inside WSL2.
+
+set -eu
+
+REPO="espetro/wa"
+VERSION="${WA_VERSION:-0.1.0}"
+INSTALL_DIR="${WA_INSTALL_DIR:-}"
+BASE_URL="${WA_BASE_URL:-}"
+LIBC="${WA_LIBC:-}"
+DOWNLOAD_ONLY=0
+
+usage() {
+  cat <<'EOF'
+Usage: install.sh [options]
+
+Options:
+  -v, --version VERSION     Release version without the leading v (default: 0.1.0)
+  -d, --install-dir DIR     Directory for the wa binary (default: ~/.local/bin,
+                            or WA_INSTALL_DIR)
+      --base-url URL        Release download base URL
+                            (default: https://github.com/espetro/wa/releases/download/vVERSION)
+      --libc gnu|musl       Override Linux libc detection (or WA_LIBC)
+      --download-only       Download and verify the archive, then print its path
+  -h, --help                Show this help
+
+Environment:
+  WA_VERSION, WA_INSTALL_DIR, WA_BASE_URL, WA_LIBC
+EOF
+}
+
+say() {
+  printf '%s\n' "$*"
+}
+
+fail() {
+  printf 'install.sh: %s\n' "$*" >&2
+  exit 1
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -v|--version)
+      [ "$#" -ge 2 ] || fail "--version needs a value"
+      VERSION="$2"
+      shift 2
+      ;;
+    -d|--install-dir)
+      [ "$#" -ge 2 ] || fail "--install-dir needs a value"
+      INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --base-url)
+      [ "$#" -ge 2 ] || fail "--base-url needs a value"
+      BASE_URL="$2"
+      shift 2
+      ;;
+    --libc)
+      [ "$#" -ge 2 ] || fail "--libc needs a value"
+      LIBC="$2"
+      shift 2
+      ;;
+    --download-only)
+      DOWNLOAD_ONLY=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      fail "unknown option: $1 (run install.sh --help)"
+      ;;
+  esac
+done
+
+[ -n "${HOME:-}" ] || [ -n "$INSTALL_DIR" ] || fail "HOME is not set; pass --install-dir"
+if [ -z "$INSTALL_DIR" ]; then
+  INSTALL_DIR="$HOME/.local/bin"
+fi
+case "$VERSION" in
+  v*) VERSION="${VERSION#v}" ;;
+esac
+if [ -z "$BASE_URL" ]; then
+  if [ "$VERSION" = "latest" ]; then
+    BASE_URL="https://github.com/$REPO/releases/latest/download"
+  else
+    BASE_URL="https://github.com/$REPO/releases/download/v$VERSION"
+  fi
+fi
+BASE_URL="${BASE_URL%/}"
+
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+case "$OS" in
+  Darwin) OS="darwin" ;;
+  Linux) OS="linux" ;;
+  *) fail "unsupported operating system: $OS (Windows: run install.ps1 inside PowerShell for WSL2)" ;;
+esac
+case "$ARCH" in
+  arm64|aarch64) ARCH="arm64" ;;
+  x86_64|amd64) ARCH="x64" ;;
+  *) fail "unsupported architecture: $ARCH" ;;
+esac
+
+if [ "$OS" = "linux" ]; then
+  if [ -z "$LIBC" ]; then
+    if [ -n "$(find /lib /usr/lib -maxdepth 1 -name 'ld-musl-*.so.1' 2>/dev/null | head -n 1)" ] \
+      || ldd --version 2>&1 | grep -qi musl; then
+      LIBC="musl"
+    else
+      LIBC="gnu"
+    fi
+  fi
+  case "$LIBC" in
+    gnu|musl) ;;
+    *) fail "WA_LIBC/--libc must be 'gnu' or 'musl'" ;;
+  esac
+  if [ "$ARCH" = "arm64" ] && [ "$LIBC" = "musl" ]; then
+    fail "v$VERSION has no linux-arm64-musl build; use a glibc distribution or pass --libc gnu"
+  fi
+  TARGET="$OS-$ARCH-$LIBC"
+else
+  [ -z "$LIBC" ] || fail "--libc only applies to Linux"
+  TARGET="$OS-$ARCH"
+fi
+
+ASSET="wa-$VERSION-$TARGET.tar.gz"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wa-install.XXXXXX")" || fail "could not create a temporary directory"
+cleanup() {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT INT TERM HUP
+
+download() {
+  url="$1"
+  dest="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 -o "$dest" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$dest" "$url"
+  else
+    fail "neither curl nor wget is installed"
+  fi
+}
+
+sha256_of() {
+  file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$file" | awk '{print $NF}'
+  else
+    fail "no SHA-256 tool found (need sha256sum, shasum, or openssl)"
+  fi
+}
+
+say "Downloading $ASSET from $BASE_URL"
+download "$BASE_URL/$ASSET" "$TMP_DIR/$ASSET" || fail "download failed: $BASE_URL/$ASSET"
+
+EXPECTED=""
+if download "$BASE_URL/$ASSET.sha256" "$TMP_DIR/$ASSET.sha256" 2>/dev/null; then
+  EXPECTED="$(awk 'NF {print $1; exit}' "$TMP_DIR/$ASSET.sha256")"
+else
+  say "Per-asset checksum not found; trying SHA256SUMS"
+  if download "$BASE_URL/SHA256SUMS" "$TMP_DIR/SHA256SUMS" 2>/dev/null; then
+    EXPECTED="$(awk -v name="$ASSET" '{n=$2; sub(/^\*/, "", n); if (n == name) {print $1; exit}}' "$TMP_DIR/SHA256SUMS")"
+  fi
+fi
+
+[ -n "$EXPECTED" ] || fail "could not fetch a checksum for $ASSET from $BASE_URL"
+printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-fA-F]{64}$' || fail "invalid checksum format for $ASSET: $EXPECTED"
+ACTUAL="$(sha256_of "$TMP_DIR/$ASSET")"
+if [ "$(printf '%s' "$ACTUAL" | tr 'A-F' 'a-f')" != "$(printf '%s' "$EXPECTED" | tr 'A-F' 'a-f')" ]; then
+  fail "checksum mismatch for $ASSET (expected $EXPECTED, got $ACTUAL)"
+fi
+say "Verified SHA-256: $ACTUAL"
+
+if [ "$DOWNLOAD_ONLY" -eq 1 ]; then
+  KEEP="${WA_KEEP_ARCHIVE:-$INSTALL_DIR/$ASSET}"
+  mkdir -p "$(dirname "$KEEP")"
+  cp "$TMP_DIR/$ASSET" "$KEEP"
+  say "Verified archive saved to $KEEP"
+  exit 0
+fi
+
+tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR" || fail "could not extract $ASSET"
+if [ ! -f "$TMP_DIR/wa" ] && [ -f "$TMP_DIR/wa-$VERSION-$TARGET/wa" ]; then
+  mv "$TMP_DIR/wa-$VERSION-$TARGET/wa" "$TMP_DIR/wa"
+fi
+[ -f "$TMP_DIR/wa" ] || fail "archive $ASSET did not contain the wa binary"
+chmod 0755 "$TMP_DIR/wa"
+WA_AUTOSTART=0 "$TMP_DIR/wa" --help >/dev/null 2>&1 || fail "the downloaded wa binary could not run on this machine"
+
+mkdir -p "$INSTALL_DIR" || fail "could not create $INSTALL_DIR"
+if [ ! -w "$INSTALL_DIR" ]; then
+  fail "$INSTALL_DIR is not writable; choose a user-writable --install-dir (no sudo is used)"
+fi
+rm -f "$INSTALL_DIR/wa.tmp.$$"
+cp "$TMP_DIR/wa" "$INSTALL_DIR/wa.tmp.$$"
+chmod 0755 "$INSTALL_DIR/wa.tmp.$$"
+mv -f "$INSTALL_DIR/wa.tmp.$$" "$INSTALL_DIR/wa"
+
+say ""
+say "Installed wa $VERSION to $INSTALL_DIR/wa"
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*) ON_PATH=1 ;;
+  *) ON_PATH=0 ;;
+esac
+if [ "$ON_PATH" -eq 0 ]; then
+  say ""
+  say "$INSTALL_DIR is not on your PATH. Add it with:"
+  say "  export PATH=\"$INSTALL_DIR:\$PATH\""
+  say "Add that line to your shell profile (~/.zshrc, ~/.bashrc, or ~/.profile), then restart your shell."
+fi
+say ""
+say "Next steps:"
+say "  wa pair --phone +15550000001   # link with an 8-character pair code (or: wa pair --qr)"
+say "  wa tui                         # open the terminal interface"

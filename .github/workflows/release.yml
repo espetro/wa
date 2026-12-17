@@ -271,11 +271,13 @@ jobs:
             tar -czf "${f}.tar.gz" wa
             rm wa
           done
-          sha256sum -- ./* > SHA256SUMS
+          packages=("wa-${VERSION}-"*)
+          sha256sum -- "${packages[@]}" > SHA256SUMS
           # per-asset .sha256 files so an installer can verify one download
-          for f in "${assets[@]}"; do
+          for f in "${packages[@]}"; do
             sha256sum "$f" > "$f.sha256"
           done
+          cp ../install.sh ../install.ps1 .
           cat SHA256SUMS
 
       - name: Verify binary checksums
@@ -283,6 +285,28 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum -c -- ./SHA256SUMS
+
+      - name: Validate install.sh against staged release artifacts
+        run: |
+          set -euo pipefail
+          sh -n install.sh
+          shellcheck install.sh
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory dist >/tmp/wa-http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          work="$(mktemp -d)"
+          PATH="/usr/bin:/bin" sh install.sh \
+            --base-url "http://127.0.0.1:18765" \
+            --download-only \
+            --install-dir "$work/bin"
+          grep -q "wa-${VERSION}-linux-x64-gnu.tar.gz" <(ls "$work/bin")
+          if PATH="/usr/bin:/bin" sh install.sh \
+            --base-url "http://127.0.0.1:18765" \
+            --libc bogus \
+            --install-dir "$work/bin" 2>/dev/null; then
+            echo "::error::install.sh accepted an invalid libc"
+            exit 1
+          fi
 
       - name: Attach to the GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
@@ -292,5 +316,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/SHA256SUMS
+            dist/install.sh
+            dist/install.ps1
             dist/wa-*
           generate_release_notes: true
