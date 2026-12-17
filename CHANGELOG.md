@@ -18,6 +18,7 @@ First public release. `wa` ships as one native executable with the Go `whatsmeow
 - A CI job that serves a fixture release over local HTTP and exercises both installers against it on every push, including checksum verification, a tampered-archive rejection, and a PowerShell syntax and download check of `install.ps1`.
 - Release packaging for five targets (`linux-x64-gnu`, `linux-x64-musl`, `linux-arm64-gnu`, `darwin-arm64`, `darwin-x64`). A release publishes exactly eight assets: the five `.tar.gz` archives, one `SHA256SUMS` manifest covering them, and the two installers. Raw binaries and per-asset `.sha256` files are internal build artifacts and are not published.
 - Release gates in CI and locally: `scripts/native-smoke.sh` exercises the compiled binary on an isolated state root, and `scripts/release-diagnostics.mjs` checks compiler warnings, type-boundary copy semantics, JSON key order, capability truthfulness, daemon PID validation, unknown-command handling, and compiled TUI behavior against the Node oracle.
+- `wa status` (human output and `--json`), `wa doctor` (new `device` check), and the MCP `wa_status` tool now report when WhatsApp has logged the device out, and they say what to do about it (unlink the device on your phone, then run `wa pair` again). `wa` never re-pairs on its own.
 
 ### Fixed
 
