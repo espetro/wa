@@ -1,0 +1,61 @@
+wa
+Copyright (c) 2026 espetro
+Licensed under the MIT License (see LICENSE).
+
+Third-party attribution
+=======================
+
+whatsapp-tui
+https://github.com/espetro/whatsapp-tui
+Copyright (c) 2026 Srindot
+Licensed under the MIT License.
+
+wa's TypeScript hub, CLI, and TUI derive from whatsapp-tui. The Go sidecar
+under sidecar/ is a clean Go implementation on go.mau.fi/whatsmeow whose
+metadata store schema mirrors whatsapp-tui's table and column names so that
+`wa migrate` and `wa import nchat` can adopt existing sessions.
+
+MIT License
+
+Copyright (c) 2026 Srindot
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Go module dependencies
+======================
+
+The embedded wa-sidecar links the following Go modules (see sidecar/go.mod
+and sidecar/go.sum for exact versions):
+
+- go.mau.fi/whatsmeow (MPL-2.0)
+- go.mau.fi/libsignal, go.mau.fi/util (MPL-2.0)
+- modernc.org/sqlite, modernc.org/libc (BSD-3-Clause)
+- github.com/google/uuid (BSD-3-Clause)
+- github.com/rs/zerolog (MIT)
+- google.golang.org/protobuf (BSD-3-Clause)
+- golang.org/x/net, golang.org/x/crypto, golang.org/x/sync (BSD-3-Clause)
+
+JavaScript dependencies
+=======================
+
+The hub and TUI are compiled into the wa binary by scriptc (see
+hub/package.json and hub/pnpm-lock.yaml for exact versions):
+
+- tui (MIT)
+- uqr (MIT)
