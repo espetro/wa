@@ -1,12 +1,9 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { resolve } from "node:path"
 import { test } from "node:test"
 import { HubClient } from "../../src/cli/hubclient.ts"
 import { handleRequest, TOOLS } from "../../src/cli/mcp.ts"
+import { spawnCli } from "./child-process.ts"
 import { startFakeHub, TOKEN, type FakeHub } from "./fake-hub.ts"
-
-const MAIN = resolve(import.meta.dirname, "../../src/cli/main.ts")
 
 async function withHub<T>(opts: Parameters<typeof startFakeHub>[0], fn: (hub: FakeHub) => Promise<T>): Promise<T> {
   const hub = await startFakeHub(opts)
@@ -108,44 +105,47 @@ test("MCP tools/call maps hub denied errors to isError", async () => {
 
 test("MCP stdio end-to-end: `wa mcp` over pipes", async () => {
   await withHub({}, async (hub) => {
-    const child = spawn(process.execPath, [MAIN, "mcp", "--profile", "reader"], {
-      env: { ...process.env, WA_SOCKET: hub.path, WA_TOKEN: TOKEN },
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-    const responses = new Map<number, Record<string, unknown>>()
-    let buf = ""
-    child.stdout.on("data", (d: Buffer) => {
-      buf += d.toString("utf8")
-      let nl = buf.indexOf("\n")
-      while (nl >= 0) {
-        const line = buf.slice(0, nl)
-        buf = buf.slice(nl + 1)
-        if (line.trim()) {
-          const msg = JSON.parse(line)
-          responses.set(msg.id, msg)
+    const proc = spawnCli(["mcp", "--profile", "reader"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }, { stdin: "pipe" })
+    const { child } = proc
+    try {
+      const responses = new Map<number, Record<string, unknown>>()
+      let buf = ""
+      child.stdout!.setEncoding("utf8")
+      child.stdout!.on("data", (chunk: string) => {
+        buf += chunk
+        let nl = buf.indexOf("\n")
+        while (nl >= 0) {
+          const line = buf.slice(0, nl)
+          buf = buf.slice(nl + 1)
+          if (line.trim()) {
+            const msg = JSON.parse(line)
+            responses.set(msg.id, msg)
+          }
+          nl = buf.indexOf("\n")
         }
-        nl = buf.indexOf("\n")
-      }
-    })
-    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) + "\n")
-    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n")
-    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + "\n")
-    child.stdin.write(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 3,
-        method: "tools/call",
-        params: { name: "wa_draft_list", arguments: {} },
-      }) + "\n",
-    )
-    child.stdin.end()
+      })
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) + "\n")
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n")
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + "\n")
+      child.stdin!.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "wa_draft_list", arguments: {} },
+        }) + "\n",
+      )
+      child.stdin!.end()
 
-    const exitCode = await new Promise<number>((r) => child.on("close", (c) => r(c ?? -1)))
-    assert.equal(exitCode, 0)
-    assert.equal((responses.get(1)?.result as { protocolVersion: string }).protocolVersion, "2025-03-26")
-    const tools = (responses.get(2)?.result as { tools: { name: string }[] }).tools
-    assert.ok(!tools.some((t) => t.name.includes("send")))
-    const drafts = (responses.get(3)?.result as { content: { text: string }[] }).content
-    assert.equal(JSON.parse(drafts[0]!.text)[0].id, "d1")
+      const exit = await proc.done
+      assert.equal(exit.code, 0, proc.stderr())
+      assert.equal((responses.get(1)?.result as { protocolVersion: string }).protocolVersion, "2025-03-26")
+      const tools = (responses.get(2)?.result as { tools: { name: string }[] }).tools
+      assert.ok(!tools.some((t) => t.name.includes("send")))
+      const drafts = (responses.get(3)?.result as { content: { text: string }[] }).content
+      assert.equal(JSON.parse(drafts[0]!.text)[0].id, "d1")
+    } finally {
+      await proc.dispose()
+    }
   })
 })

@@ -13,6 +13,8 @@ export interface FakeHubOptions {
   errors?: Record<string, { code: string; message: string }>
   /** The events pushed after a `subscribe` ack. */
   events?: Record<string, unknown>[]
+  /** Destroy the subscriber socket immediately after the subscribe ack (close race). */
+  closeAfterSubscribe?: boolean
   /** Require this token; a wrong one answers `denied`. */
   token?: string
 }
@@ -24,7 +26,10 @@ export interface FakeHub {
   requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
   /** Push an event to every subscribed client. */
   push(event: Record<string, unknown>): void
-  close(): void
+  /** Destroy every client connection; the listener stays up. */
+  dropConnections(): void
+  /** Destroy client connections, stop listening, and remove the socket dir. */
+  close(): Promise<void>
 }
 
 const CHATS = [
@@ -60,7 +65,9 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
   const events = opts.events ?? []
   const expectedToken = opts.token ?? TOKEN
 
+  const sockets = new Set<Socket>()
   const server: Server = createServer((sock) => {
+    sockets.add(sock)
     let buf = ""
     sock.setEncoding("utf8")
     sock.on("data", (chunk: string) => {
@@ -72,6 +79,10 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
         if (line.trim()) handle(sock, line)
         nl = buf.indexOf("\n")
       }
+    })
+    sock.on("close", () => {
+      sockets.delete(sock)
+      subscribers.delete(sock)
     })
     sock.on("error", () => {})
   })
@@ -130,6 +141,10 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
         // same tick coalesces them into one TCP chunk, which the client reads
         // before `subscribe()` has registered its event handler.
         sock.write(JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n", () => {
+          if (opts.closeAfterSubscribe) {
+            sock.destroy()
+            return
+          }
           subscribers.add(sock)
           for (const ev of events) sock.write(JSON.stringify(ev) + "\n")
         })
@@ -149,9 +164,22 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
     push(event: Record<string, unknown>) {
       for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")
     },
+    dropConnections() {
+      for (const sock of sockets) sock.destroy()
+      subscribers.clear()
+    },
     close() {
-      server.close()
-      rmSync(dir, { recursive: true, force: true })
+      // server.close() alone waits for open client sockets forever, which
+      // used to deadlock teardown when a spawned CLI was still connected.
+      for (const sock of sockets) sock.destroy()
+      subscribers.clear()
+      sockets.clear()
+      return new Promise<void>((resolve) => {
+        server.close(() => {
+          rmSync(dir, { recursive: true, force: true })
+          resolve()
+        })
+      })
     },
   }
 }

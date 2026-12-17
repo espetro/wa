@@ -1,54 +1,14 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { join, relative, resolve } from "node:path"
+import { join, relative } from "node:path"
 import { test } from "node:test"
 import { HubClient, HubError, readToken } from "../../src/cli/hubclient.ts"
 import { socketPath, tokenPath } from "../../src/cli/paths.ts"
+import { makeIsoDir, runCli, spawnCli, stopChild } from "./child-process.ts"
 import { startFakeHub, TOKEN, type FakeHub } from "./fake-hub.ts"
-
-const MAIN = resolve(import.meta.dirname, "../../src/cli/main.ts")
-
-interface RunResult {
-  code: number
-  stdout: string
-  stderr: string
-}
-
-function runCli(args: string[], env: Record<string, string | undefined> = {}): Promise<RunResult> {
-  return new Promise((resolveRun) => {
-    // Every CLI run gets its own state, runtime and config dirs, so no test
-    // can write to the host's default wa directories (and no run can start a
-    // hub daemon against a live socket).
-    const iso = mkdtempSync(join(tmpdir(), "wa-cli-"))
-    const child = spawn(process.execPath, [MAIN, ...args], {
-      env: {
-        ...process.env,
-        XDG_STATE_HOME: join(iso, "state"),
-        XDG_RUNTIME_DIR: join(iso, "run"),
-        XDG_CONFIG_HOME: join(iso, "cfg"),
-        WA_SIDECAR_SOCKET: join(iso, "run", "sidecar.sock"),
-        WA_SESSION_DB: join(iso, "state", "session.db"),
-        WA_AUTOSTART: "0",
-        ...env,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-    let stdout = ""
-    let stderr = ""
-    child.stdout.on("data", (d: Buffer) => {
-      stdout += d.toString("utf8")
-    })
-    child.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString("utf8")
-    })
-    child.on("close", (code) => {
-      rmSync(iso, { recursive: true, force: true })
-      resolveRun({ code: code ?? -1, stdout, stderr })
-    })
-  })
-}
 
 async function withHub<T>(opts: Parameters<typeof startFakeHub>[0], fn: (hub: FakeHub) => Promise<T>): Promise<T> {
   const hub = await startFakeHub(opts)
@@ -206,7 +166,7 @@ test("doctor reports hub reachability without PII", async () => {
   })
 })
 
-test("watch streams NDJSON events to stdout until the hub closes", async () => {
+test("watch streams NDJSON events to stdout until interrupted", async () => {
   await withHub(
     {
       events: [
@@ -215,63 +175,101 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
       ],
     },
     async (hub) => {
-      const iso = mkdtempSync(join(tmpdir(), "wa-cli-"))
-      const child = spawn(process.execPath, [MAIN, "watch", "--events", "message,draft.put"], {
-        env: {
-          ...process.env,
-          XDG_STATE_HOME: join(iso, "state"),
-          XDG_RUNTIME_DIR: join(iso, "run"),
-          XDG_CONFIG_HOME: join(iso, "cfg"),
-          WA_SOCKET: hub.path,
-          WA_TOKEN: TOKEN,
-          WA_AUTOSTART: "0",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      })
-      let stdout = ""
-      let stderr = ""
-      child.stderr.on("data", (d: Buffer) => {
-        stderr += d.toString("utf8")
-      })
-      const waiters: { match: (s: string) => boolean; resolve: () => void }[] = []
-      // Event-driven rather than polled: a setTimeout loop starves under
-      // Node 24's test runner and times out the whole file.
-      const waitFor = (match: (s: string) => boolean, what: string) =>
-        new Promise<void>((resolve, reject) => {
-          if (match(stdout)) {
-            resolve()
-            return
-          }
-          const timer = setTimeout(() => reject(new Error(`timeout waiting for ${what}: ${stdout} ${stderr}`)), 5000)
-          waiters.push({
-            match,
-            resolve: () => {
-              clearTimeout(timer)
-              resolve()
-            },
-          })
-        })
-      child.stdout.on("data", (d: Buffer) => {
-        stdout += d.toString("utf8")
-        for (const w of waiters.slice()) {
-          if (w.match(stdout)) {
-            waiters.splice(waiters.indexOf(w), 1)
-            w.resolve()
-          }
-        }
-      })
-      await waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "events")
-      hub.push({ type: "reaction", chat: "p_1", messageId: "m3", emoji: "ok", from: "p_a" })
-      await waitFor((s) => s.includes("reaction"), "reaction")
-      child.kill("SIGINT")
-      const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? -1)))
-      rmSync(iso, { recursive: true, force: true })
-      assert.equal(code, 0)
-      const lines = stdout.trim().split("\n").map((l) => JSON.parse(l))
-      assert.deepEqual(lines.map((e) => e.type), ["message", "draft.put", "reaction"])
-      assert.deepEqual(hub.requests[0]?.params, { events: ["message", "draft.put"] })
+      const proc = spawnCli(["watch", "--events", "message,draft.put"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+      try {
+        await proc.waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "initial events")
+        hub.push({ type: "reaction", chat: "p_1", messageId: "m3", emoji: "ok", from: "p_a" })
+        await proc.waitFor((s) => s.includes("reaction"), "reaction")
+        const exit = await proc.stop("SIGINT")
+        assert.equal(exit.code, 0, proc.stderr())
+        const lines = proc.stdout().trim().split("\n").map((l) => JSON.parse(l))
+        assert.deepEqual(lines.map((e) => e.type), ["message", "draft.put", "reaction"])
+        assert.deepEqual(hub.requests[0]?.params, { events: ["message", "draft.put"] })
+      } finally {
+        // Unconditional: a timeout or failed assertion above must never leave
+        // `wa watch` alive or keep fake-hub's server.close() waiting on it.
+        await proc.dispose()
+      }
     },
   )
+})
+
+test("watch exits when the hub closes right after the subscribe ack", async () => {
+  await withHub({ closeAfterSubscribe: true }, async (hub) => {
+    const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    try {
+      const exit = await proc.done
+      assert.equal(exit.code, 3)
+      assert.match(proc.stderr(), /hub closed the connection/)
+    } finally {
+      await proc.dispose()
+    }
+  })
+})
+
+test("a timed-out watch wait still reaps the child and closes the fake hub", async () => {
+  const hub = await startFakeHub({})
+  const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+  const pid = proc.child.pid
+  assert.ok(pid)
+  await assert.rejects(proc.waitFor(() => false, "events that never arrive", 200), /timeout after 200ms/)
+  await proc.dispose()
+  await hub.close()
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+})
+
+test("stopChild escalates to SIGKILL when a child ignores SIGINT", async () => {
+  const child = spawn(process.execPath, ["-e", 'process.on("SIGINT", () => {}); process.stdout.write("ready\\n"); setInterval(() => {}, 1000)'], {
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  const pid = child.pid
+  assert.ok(pid)
+  try {
+    await new Promise<void>((resolveReady, rejectReady) => {
+      let buf = ""
+      const timer = setTimeout(() => rejectReady(new Error("stubborn child did not become ready")), 5000)
+      child.stdout!.on("data", (chunk: Buffer) => {
+        buf += chunk.toString("utf8")
+        if (buf.includes("ready\n")) {
+          clearTimeout(timer)
+          resolveReady()
+        }
+      })
+      child.once("error", rejectReady)
+      child.once("close", (code) => rejectReady(new Error(`stubborn child exited early: ${code}`)))
+    })
+    const exit = await stopChild(child, "SIGINT", 200)
+    assert.equal(exit.signal, "SIGKILL")
+    assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  } finally {
+    await stopChild(child, "SIGKILL", 1000)
+  }
+})
+
+test("fake hub close destroys open client sockets instead of hanging", async () => {
+  const hub = await startFakeHub({})
+  const sock = createConnection(hub.path)
+  try {
+    await new Promise<void>((resolveOpen, rejectOpen) => {
+      sock.once("connect", resolveOpen)
+      sock.once("error", rejectOpen)
+    })
+    sock.write(JSON.stringify({ id: 1, method: "subscribe", params: {}, auth: TOKEN }) + "\n")
+    await new Promise<void>((resolveSub, rejectSub) => {
+      const timer = setTimeout(() => rejectSub(new Error("no subscribe ack")), 2000)
+      sock.once("data", () => {
+        clearTimeout(timer)
+        resolveSub()
+      })
+    })
+    await Promise.race([
+      hub.close(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("hub.close hung on open socket")), 2000)),
+    ])
+  } finally {
+    sock.destroy()
+    await hub.close()
+  }
 })
 
 function fileTree(root: string, base = root): { path: string; type: string }[] {
@@ -289,14 +287,12 @@ function fileTree(root: string, base = root): { path: string; type: string }[] {
 }
 
 test("unknown command rejects before ensureHub or any filesystem side effect", async () => {
-  const iso = mkdtempSync(join(tmpdir(), "wa-cli-unknown-"))
-  for (const part of ["home", "state", "run", "config", "tmp"]) mkdirSync(join(iso, part), { recursive: true })
+  const iso = makeIsoDir("wa-cli-unknown-")
   const env: Record<string, string | undefined> = {
-    ...process.env,
     HOME: join(iso, "home"),
     XDG_STATE_HOME: join(iso, "state"),
     XDG_RUNTIME_DIR: join(iso, "run"),
-    XDG_CONFIG_HOME: join(iso, "config"),
+    XDG_CONFIG_HOME: join(iso, "cfg"),
     TMPDIR: join(iso, "tmp"),
     WA_SOCKET: join(iso, "run", "hub.sock"),
     WA_SIDECAR_SOCKET: join(iso, "run", "sidecar.sock"),
@@ -306,14 +302,7 @@ test("unknown command rejects before ensureHub or any filesystem side effect", a
   }
   try {
     const before = fileTree(iso)
-    const res = await new Promise<RunResult>((resolveRun) => {
-      const child = spawn(process.execPath, [MAIN, "release-unknown-command"], { env, stdio: ["ignore", "pipe", "pipe"] })
-      let stdout = ""
-      let stderr = ""
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")))
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")))
-      child.on("close", (code) => resolveRun({ code: code ?? -1, stdout, stderr }))
-    })
+    const res = await runCli(["release-unknown-command"], env)
     assert.equal(res.code, 1)
     assert.match(res.stderr, /unknown command "release-unknown-command"/)
     assert.deepEqual(fileTree(iso), before, "unknown command must not create daemons, sockets, pid files, tokens, logs, or session DBs")

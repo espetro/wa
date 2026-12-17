@@ -74,6 +74,7 @@ export class HubClient {
   private connecting: Promise<Socket> | null = null
   private eventHandlers: ((ev: Record<string, unknown>) => void)[] = []
   private closeHandlers: ((err: Error) => void)[] = []
+  private closeError: Error | null = null
   private closed = false
 
   constructor(opts: HubClientOptions = {}) {
@@ -148,6 +149,8 @@ export class HubClient {
   }
 
   private handleClose(err: Error) {
+    if (this.closeError) return
+    this.closeError = err
     const sock = this.sock
     this.sock = null
     this.buf = ""
@@ -157,7 +160,7 @@ export class HubClient {
       p.reject(err)
     }
     sock?.destroy()
-    for (const fn of this.closeHandlers) fn(err)
+    for (const fn of this.closeHandlers.splice(0)) fn(err)
   }
 
   call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
@@ -192,6 +195,12 @@ export class HubClient {
   }
 
   onClose(fn: (err: Error) => void): void {
+    // A hub can close the connection right after the subscribe ack, before
+    // the caller registers onClose; deliver the close instead of hanging.
+    if (this.closeError) {
+      fn(this.closeError)
+      return
+    }
     this.closeHandlers.push(fn)
   }
 

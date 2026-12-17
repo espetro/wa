@@ -18,7 +18,7 @@ jobs:
   test:
     name: node tests (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +35,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Test
         working-directory: hub
+        timeout-minutes: 5
         run: pnpm test
 
   go-test:

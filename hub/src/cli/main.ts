@@ -118,17 +118,20 @@ async function runWatch(client: HubClient, flags: Flags): Promise<void> {
     emitJson(ev)
   })
   await new Promise<void>((resolve, reject) => {
+    const onSignal = () => {
+      client.close()
+      resolve()
+    }
+    const cleanup = () => {
+      process.off("SIGINT", onSignal)
+      process.off("SIGTERM", onSignal)
+    }
+    process.on("SIGINT", onSignal)
+    process.on("SIGTERM", onSignal)
     client.onClose((err) => {
+      cleanup()
       if (process.exitCode === 0 || (err instanceof Error && err.message === "client closed")) resolve()
       else reject(err)
-    })
-    process.on("SIGINT", () => {
-      client.close()
-      resolve()
-    })
-    process.on("SIGTERM", () => {
-      client.close()
-      resolve()
     })
   })
 }
