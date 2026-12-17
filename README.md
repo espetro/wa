@@ -1,33 +1,132 @@
 # wa
 
-WhatsApp from the terminal. One native binary holds a TUI for you, a CLI and an MCP server for agents, and a Go sidecar that speaks to WhatsApp.
+WhatsApp from the terminal. One native binary holds a three-pane TUI for you, a CLI and MCP server for your agents, and an embedded Go sidecar built on `whatsmeow`.
+
+## What you get
+
+- `wa tui`: a three-pane chat interface with vim-like keys, mouse and trackpad scrolling, draft review, and translations for English, Spanish, German, French, Brazilian Portuguese, Hindi, and Simplified Chinese.
+- `wa <command>`: read chats and messages, search, stream live events as NDJSON, and manage drafts from a shell or script.
+- `wa mcp`: a stdio MCP server that lets an agent read chats and prepare drafts. Agents cannot send or approve; you review and send from the TUI.
+- One file to install: the Go sidecar is embedded in `wa`, checksum-verified, and extracted on first use. No Node or Go runtime is needed.
+
+## Platforms
+
+| Platform | Build | How it runs |
+|---|---|---|
+| macOS (Apple Silicon) | `darwin-arm64` | Native |
+| macOS (Intel) | `darwin-x64` | Native |
+| Linux x64 (glibc 2.34+) | `linux-x64-gnu` | Native |
+| Linux x64 (Alpine, musl, or static) | `linux-x64-musl` | Native |
+| Linux ARM64 (glibc 2.34+) | `linux-arm64-gnu` | Native |
+| Windows 10/11 | WSL2 (`linux-x64-musl` or `linux-arm64-gnu`) | Inside WSL2; no native Windows binary in v0.1.0 |
 
 ## Install
 
-```
-wa pair --phone +15550000001   # one-time: link with an 8-character pair code
-# or: wa pair --qr             # link by scanning a terminal QR code
-wa tui                         # the interface (starts the hub if it is not running)
-wa chats --limit 5             # NDJSON when piped
-wa daemon status
+### macOS and Linux (`install.sh`)
+
+```sh
+curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
 ```
 
-Download a release binary, or build it yourself with `scripts/build.sh`. See `docs/INSTALL.md` for the platform matrix, checksums, and the WSL story for Windows.
+The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, verifies its SHA-256 against the release checksum, checks that the binary runs, and installs it to `~/.local/bin/wa` without `sudo`. To pin a version or change the destination:
 
-## Commands
+```sh
+curl -fsSL https://github.com/espetro/wa/releases/download/v0.1.0/install.sh | sh -s -- --version 0.1.0 --install-dir ~/.local/bin
+```
 
-- `wa tui`: three-pane TUI, mouse and trackpad friendly, vim-like modes, `?` for help.
-- `wa status | chats | read | search | watch`: read-only commands, NDJSON when piped.
-- `wa draft put|list|discard`: agents write drafts, you approve them in the TUI.
-- `wa send`: human profile only, goes through SendGuard.
-- `wa mcp`: MCP server over stdio, read and draft tools only, never send.
-- `wa daemon run|start|stop|status`: the hub that owns the WhatsApp session.
-- `wa sidecar status|start|stop`: the embedded WhatsApp backend.
-- `wa pair`, `wa doctor [--bundle dir]`, `wa import nchat`, `wa migrate`.
+### mise
+
+```sh
+mise use -g github:espetro/wa@0.1.0
+```
+
+mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH.
+
+### Windows (PowerShell + WSL2)
+
+`wa` talks over Unix sockets, and v0.1.0 has no native Windows binary, so it runs inside WSL2. From PowerShell:
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM64), verifies it with `Get-FileHash`, and extracts `wa` into `$HOME/.local/bin` inside your default WSL2 distribution. If WSL2 is missing, the script prints the `wsl --install -d Ubuntu` command to run first. See [docs/INSTALL.md](docs/INSTALL.md) for `-Distro`, `-InstallDir`, manual installs, and building from source.
+
+## Quickstart
+
+Link your phone once with an 8-character pair code (recommended):
+
+```sh
+wa pair --phone +15550000001
+```
+
+Or link by scanning a QR code rendered in your terminal:
+
+```sh
+wa pair --qr
+```
+
+Enter the pair code in WhatsApp under Linked devices -> Link with phone number, or scan the QR code under Linked devices -> Link a device. `wa pair` waits for the device link and reports history sync progress (`pair: syncing history (N chats, M messages)`) before saving a session backup. If a session already exists, `wa pair` refuses to overwrite it unless you pass `--force`.
+
+Then open the TUI:
+
+```sh
+wa tui
+```
+
+`wa tui` starts the hub daemon and the embedded sidecar automatically. Right after linking, WhatsApp delivers history in the background; `wa status` and `wa sidecar status` show whether the session is connected.
+
+## CLI examples
+
+```sh
+wa status                              # connection and permission status
+wa chats --limit 5                     # recent chats
+wa read 12345@g.us --limit 20          # read one chat by id or name
+wa search "release notes"              # search message text
+wa draft put 12345@g.us "On my way" --note "check before sending"
+wa draft list                          # drafts waiting for your review
+wa daemon status                       # hub daemon state
+wa doctor --json                       # diagnostics for bug reports
+```
+
+When stdout is a pipe (or when you pass `--json`), commands emit JSON: one JSON object for `status` and `draft put`, and NDJSON (one JSON object per line) for lists like `chats`, `read`, `search`, and `draft list`. `wa watch` streams live message, mention, reaction, and draft events as NDJSON until you press Ctrl-C.
+
+## MCP setup for agents
+
+Define an agent profile in `~/.config/wa/profiles.json` (profiles deny everything by default):
+
+```json
+{
+  "assistant": {
+    "read": { "chats": ["Team"], "window": "30d", "fields": ["text", "time", "sender"] },
+    "draft": { "chats": ["Team"] }
+  }
+}
+```
+
+Restart the hub (`wa daemon stop && wa daemon start`), mint a token, and point your MCP client at `wa mcp`:
+
+```sh
+wa token create --profile assistant
+```
+
+```json
+{
+  "mcpServers": {
+    "wa": {
+      "command": "wa",
+      "args": ["mcp", "--profile", "assistant"]
+    }
+  }
+}
+```
+
+The server exposes `wa_status`, `wa_chats`, `wa_read`, `wa_search`, `wa_draft_put`, `wa_draft_list`, and `wa_draft_discard`. Chat ids and phone numbers are aliased for agents, and the audit log records request metadata without message bodies.
 
 ## How it fits together
 
-```
+```text
 wa tui   wa <cmd>   wa mcp
       \      |      /
        hub API (NDJSON over a unix socket, 0600, one token per client)
@@ -35,59 +134,35 @@ wa tui   wa <cmd>   wa mcp
               wa-sidecar (Go, whatsmeow, embedded in the binary)
 ```
 
-The hub owns the session and the only store. Every surface is a client of it, so there is no logic in the CLI or the TUI that the hub does not also enforce.
+The hub daemon owns the session, permissions, SendGuard, and the only store. The TUI, CLI, and MCP server are thin clients of the hub. State lives in `~/.local/state/wa` (or `$XDG_STATE_HOME/wa`), with the session database at `~/Library/Application Support/wa/session.db` on macOS and `~/.local/state/wa/session.db` on Linux. Run `wa migrate --dry-run` to preview copying a legacy `whatsapp-tui` session.
 
-The Go sidecar is embedded in the `wa` binary as a gzip payload. On first use it is extracted to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (the first 16 hex characters of its SHA-256), verified against the checksum baked into the binary, and spawned on wa's own socket.
+## Account safety
 
-## Where things live
-
-| What | macOS | Linux / XDG |
-|---|---|---|
-| Session (`session.db`) | `~/Library/Application Support/wa/session.db` | `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
-| Metadata DB | `session.db_meta.db` next to the session | `session.db_meta.db` next to the session |
-| Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
-| Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
-| Profiles | `$XDG_CONFIG_HOME/wa/profiles.json` (default `~/.config/wa/profiles.json`) | `$XDG_CONFIG_HOME/wa/profiles.json` (default `~/.config/wa/profiles.json`) |
-| State dir (tokens, audit, backups, extracted sidecar) | `$XDG_STATE_HOME/wa`, else `~/.local/state/wa` | `$XDG_STATE_HOME/wa`, else `~/.local/state/wa` |
-
-`WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the paths. `wa migrate` copies a legacy whatsapp-tui session into wa's own directory, but only when you ask it to.
-
-## Permissions for agents
-
-Agents get a token bound to a profile (`wa token create --profile <name>`), defined in `$XDG_CONFIG_HOME/wa/profiles.json`: chat globs, time window, fields. Deny by default.
-
-Only the built-in `human` profile can send or approve drafts. Chat ids and phone numbers are aliased for agents, and the audit log never holds message bodies. Run agents under an OS sandbox with only the hub socket reachable.
-
-## Safety against account blocks
-
-- Pair code first, pinned Chrome/macOS identity, never auto re-pair.
-- Two-day read-only warmup after linking (`WA_WARMUP_DAYS`).
-- SendGuard: spacing plus jitter, per-minute cap, quiet hours, allowlist (`WA_MIN_INTERVAL_S`, `WA_JITTER_S`, `WA_MAX_PER_MINUTE`, `WA_QUIET_HOURS`, `WA_ALLOWLIST_FILE`).
-- The sidecar refuses to send unless `WA_SIDECAR_ALLOW_SEND=1`, and rate limits to 20 sends a minute.
-- Unofficial clients always carry some ban risk.
-
-## Development
-
-```
-cd hub && pnpm install --frozen-lockfile && node --test test/
-cd sidecar && go test ./... && go vet ./...
-node scripts/scriptc-gate.mjs
-scripts/build.sh            # dist/wa with the sidecar embedded
-bash scripts/native-smoke.sh ./dist/wa
-```
-
-Every test and smoke command runs against a temporary `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, and socket path, so nothing touches a live session. `scripts/build.sh` and `scripts/scriptc-gate.mjs` generate `hub/src/sidecar/payload.ts` with Node (no Python needed).
-
-## License
-
-MIT. See `LICENSE` and `NOTICE` (includes attribution for `whatsapp-tui`, Copyright (c) 2026 Srindot).
+`wa` uses an unofficial WhatsApp client, so ban risk cannot be removed. Sending is read-only for two days after pairing (`WA_WARMUP_DAYS`), requires `WA_SIDECAR_ALLOW_SEND=1` on the sidecar, and passes through SendGuard spacing, jitter, per-minute caps, quiet hours, and an optional allowlist. `wa` never re-pairs automatically. Unlink and re-pair manually if WhatsApp logs the device out.
 
 ## Documentation
 
-- `docs/INSTALL.md`: install paths, checksums, Windows under WSL.
-- `docs/ARCHITECTURE.md`: how the pieces fit, and why.
-- `docs/PROTOCOL.md`: the hub API.
-- `docs/SIDECAR.md`: the sidecar API.
-- `docs/I18N.md`: the TUI translations.
-- `docs/PREVIEW.md`: the browser rig for looking at the TUI.
-- `docs/RELEASE.md`: how a release is cut.
+- [CHANGELOG.md](CHANGELOG.md): what shipped in v0.1.0 and known limits
+- [docs/INSTALL.md](docs/INSTALL.md): installers, manual checksum verification, WSL2, upgrades, and source builds
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): hub, sidecar, and state layout
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): hub socket protocol
+- [docs/SIDECAR.md](docs/SIDECAR.md): sidecar socket protocol
+- [docs/I18N.md](docs/I18N.md): TUI locales
+- [docs/PREVIEW.md](docs/PREVIEW.md): fixture-only browser preview of the TUI
+- [docs/RELEASE.md](docs/RELEASE.md): how releases are built and published
+
+## Development
+
+```sh
+cd hub && pnpm install --frozen-lockfile && node --test test/
+cd ../sidecar && go test -count=1 ./... && go vet ./...
+cd .. && node scripts/scriptc-gate.mjs
+scripts/build.sh
+bash scripts/native-smoke.sh ./dist/wa
+```
+
+Tests use temporary state directories and fake hubs and sidecars. They never touch your default `wa` state or a live WhatsApp session.
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE), which includes attribution for `whatsapp-tui` (Copyright (c) 2026 Srindot).
