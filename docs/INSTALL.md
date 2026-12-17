@@ -47,7 +47,7 @@ The installer verifies the archive against `<asset>.sha256` (falling back to `SH
 mise use -g github:espetro/wa@0.1.0
 ```
 
-mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. Use `mise ls-remote github:espetro/wa` to list published versions.
+mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
 
 ## Install on Windows with `install.ps1` (WSL2)
 
@@ -85,6 +85,8 @@ install -m 0755 wa ~/.local/bin/wa
 ```
 
 On macOS, use `shasum -a 256 -c --ignore-missing SHA256SUMS` in place of `sha256sum --check --ignore-missing SHA256SUMS`, and replace the asset name with `wa-0.1.0-darwin-arm64.tar.gz` (or `darwin-x64`). Make sure `~/.local/bin` is on your `PATH`.
+
+`install -m 0755` sets the mode itself, so a manual install works even if the extracted file lost its executable bit.
 
 ## First run
 

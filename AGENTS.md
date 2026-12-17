@@ -41,6 +41,7 @@ Every one of these has to pass, and the gate has to run in CI or from a command 
 - An unknown command is rejected before any state exists on disk. (release branch)
 - `go test ./...` and `go vet ./...` in `sidecar/`. (release branch)
 - `scripts/native-smoke.sh` on the host binary. (release branch)
+- Every release tarball stores `wa` with mode `0755` (`scripts/verify-release-tarball.sh`), the runnable ones are extracted and run on their platform runner, and `scripts/mise-install-check.sh` proves the mise install path yields an executable binary. (release branch)
 - The default state paths do not exist after the run: `~/.local/state/wa`, `~/Library/Application Support/wa`, `~/Library/Application Support/whatsapp-tui`, `/tmp/wa-<uid>`.
 - CI green on the pushed branch.
 

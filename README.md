@@ -40,7 +40,7 @@ curl -fsSL https://github.com/espetro/wa/releases/download/v0.1.0/install.sh | s
 mise use -g github:espetro/wa@0.1.0
 ```
 
-mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH.
+mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH. The archive stores `wa` with the executable bit set, because mise extracts it exactly as it is stored.
 
 ### Windows (PowerShell + WSL2)
 

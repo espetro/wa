@@ -27,6 +27,7 @@ First public release. `wa` ships as one native executable with the Go `whatsmeow
 - Policy, draft, and projection JSON keys are canonicalized so Node and native builds produce identical key order.
 - `wa daemon stop` refuses to signal PIDs that are not a `wa` binary or the Node development entrypoint, and unknown commands are rejected before any state is created on disk.
 - Capability reporting matches the sidecar protocol: `send` and `reply` reflect `send_allowed`, `markRead` is always available, and the unsupported `schedule` capability was removed.
+- Release archives store `wa` with mode `0755`. mise extracts an archive exactly as it is stored, so a tarball without the executable bit installs a binary that cannot run.
 
 ### Known limitations
 

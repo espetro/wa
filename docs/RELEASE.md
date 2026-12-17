@@ -28,12 +28,15 @@ git push origin v0.1.0
 4. `windows-note`: records that v0.1.0 ships no native Windows binary and points Windows users at WSL2.
 5. `release`: runs once all build jobs pass:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.
-   - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file.
+   - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`).
    - Writes a per-asset `.sha256` file for all five raw binaries and all five tarballs, plus a combined `SHA256SUMS` manifest, and verifies `SHA256SUMS` with `sha256sum -c`.
+   - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
    - Copies `install.sh` and `install.ps1` into `dist/` and validates `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture (`--download-only` plus rejection of an invalid `--libc`).
    - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, and every `wa-*` file to the GitHub Release using `GITHUB_TOKEN`.
 
 The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and its download-and-verify path under `pwsh`.
+
+The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
 
 A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it does not become the `latest` download used by the installers.
 
@@ -46,6 +49,8 @@ The release asset names are part of the public interface:
 - `mise use -g github:espetro/wa@<version>` discovers releases through the GitHub API and selects the matching `wa-<version>-<target>.tar.gz` asset for the host OS, architecture, and libc.
 
 Renaming an asset or changing the tarball layout (each tarball must extract to a bare `wa` binary) breaks all three install paths.
+
+The stored mode is part of that contract. `install.sh` runs `chmod 0755` on the extracted file, but mise extracts the archive as it is stored and does not add the executable bit, so every tarball has to store `wa` with mode `0755`. A `0644` entry is the defect v0.1.0 shipped: `mise use -g github:espetro/wa@0.1.0` installed a file that could not be executed. `scripts/verify-release-tarball.sh` is the gate that fails on it.
 
 ## Local dry run
 

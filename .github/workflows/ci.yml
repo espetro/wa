@@ -133,6 +133,107 @@ jobs:
             if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
           done
 
+  # The release tarballs are what every installer consumes, and the mode
+  # stored in the archive decides whether the extracted binary can run:
+  # `mise` extracts the archive as it is stored and does not add an
+  # executable bit, so a 0644 entry ships a binary nobody can run. This job
+  # packages a fixture release with the real packaging script, asserts every
+  # tarball stores an executable `wa`, proves the gate fails when the mode is
+  # wrong, and checks the mise install path end to end.
+  release-packaging:
+    name: release packaging (tarball modes, mise)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install mise
+        run: |
+          set -euo pipefail
+          # mise comes from its own release with a pinned SHA-256, the same
+          # way scriptc and zig are installed, so no third-party action sits
+          # between the packaging gate and the network.
+          tarball="mise-v2026.11.9-linux-x64.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/jdx/mise/releases/download/v2026.11.9/${tarball}"
+          echo "23ba592fcbc61f057e2b82c1eafd085832712ba0c759b714ca16cd06babca378  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 mise "$RUNNER_TEMP/bin/mise"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          mise --version
+
+      - name: Package a fixture release
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
+          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+            printf '#!/bin/sh\necho "wa - WhatsApp hub client"\n' > "$dist/wa-$version-$target"
+            # the staged binary arrives without an executable bit, exactly
+            # like the artifact the release job downloads
+            chmod 0644 "$dist/wa-$version-$target"
+          done
+          scripts/package-release-assets.sh "$dist" "$version"
+
+      - name: Every tarball stores an executable wa
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+            scripts/verify-release-tarball.sh "$RUNNER_TEMP/dist/wa-$version-$target.tar.gz"
+          done
+
+      - name: The runnable tarballs extract to a working binary
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          for target in linux-x64-gnu linux-x64-musl; do
+            scripts/verify-release-tarball.sh "$RUNNER_TEMP/dist/wa-$version-$target.tar.gz" --run
+          done
+
+      - name: The gate rejects a tarball without the executable bit
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          bad="$RUNNER_TEMP/bad"
+          mkdir -p "$bad"
+          printf '#!/bin/sh\necho hi\n' > "$bad/wa"
+          chmod 0644 "$bad/wa"
+          tar -czf "$RUNNER_TEMP/wa-$version-linux-x64-gnu.tar.gz" -C "$bad" wa
+          if scripts/verify-release-tarball.sh "$RUNNER_TEMP/wa-$version-linux-x64-gnu.tar.gz"; then
+            echo "::error::the packaging gate accepted a tarball that stores wa without the executable bit"
+            exit 1
+          fi
+
+      - name: mise installs an executable wa
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          python3 -m http.server 18770 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/http.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/http.pid"
+          ready=0
+          deadline=$((SECONDS + 30))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:18770/SHA256SUMS" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::the fixture server never came up on port 18770"
+            cat "$RUNNER_TEMP/http.log" || true
+            exit 1
+          fi
+          scripts/mise-install-check.sh http://127.0.0.1:18770 "$version" linux-x64-gnu
+
+      - name: Stop the fixture server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/http.pid" ]; then kill "$(cat "$RUNNER_TEMP/http.pid")" 2>/dev/null || true; fi
+
   # The Node suite never runs the compiled binary, but the native executable is
   # what ships: scriptc's type claims reject values Node accepts. This job
   # builds the linux-x64 binary and runs the same command paths the Node tests
