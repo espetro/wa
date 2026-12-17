@@ -168,17 +168,11 @@ sha256_of() {
 say "Downloading $ASSET from $BASE_URL"
 download "$BASE_URL/$ASSET" "$TMP_DIR/$ASSET" || fail "download failed: $BASE_URL/$ASSET"
 
-EXPECTED=""
-if download "$BASE_URL/$ASSET.sha256" "$TMP_DIR/$ASSET.sha256" 2>/dev/null; then
-  EXPECTED="$(awk 'NF {print $1; exit}' "$TMP_DIR/$ASSET.sha256")"
-else
-  say "Per-asset checksum not found; trying SHA256SUMS"
-  if download "$BASE_URL/SHA256SUMS" "$TMP_DIR/SHA256SUMS" 2>/dev/null; then
-    EXPECTED="$(awk -v name="$ASSET" '{n=$2; sub(/^\*/, "", n); if (n == name) {print $1; exit}}' "$TMP_DIR/SHA256SUMS")"
-  fi
-fi
-
-[ -n "$EXPECTED" ] || fail "could not fetch a checksum for $ASSET from $BASE_URL"
+# The release ships one SHA256SUMS manifest for all the tarballs, so the
+# checksum of the asset we downloaded has to be in it.
+download "$BASE_URL/SHA256SUMS" "$TMP_DIR/SHA256SUMS" || fail "could not fetch SHA256SUMS from $BASE_URL"
+EXPECTED="$(awk -v name="$ASSET" '{n=$2; sub(/^\*/, "", n); if (n == name) {print $1; exit}}' "$TMP_DIR/SHA256SUMS")"
+[ -n "$EXPECTED" ] || fail "SHA256SUMS has no entry for $ASSET"
 printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-fA-F]{64}$' || fail "invalid checksum format for $ASSET: $EXPECTED"
 ACTUAL="$(sha256_of "$TMP_DIR/$ASSET")"
 if [ "$(printf '%s' "$ACTUAL" | tr 'A-F' 'a-f')" != "$(printf '%s' "$EXPECTED" | tr 'A-F' 'a-f')" ]; then

@@ -80,24 +80,20 @@ function Save-VerifiedFile([string]$Url, [string]$Dest) {
 }
 
 function Get-ExpectedHash([string]$AssetName, [string]$TempDir) {
-  $shaFile = Join-Path $TempDir "$AssetName.sha256"
-  try {
-    Save-VerifiedFile "$BaseUrl/$AssetName.sha256" $shaFile
-    $line = Get-Content $shaFile | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -First 1
-    if ($line -match '^\s*([0-9a-fA-F]{64})') { return $Matches[1].ToLowerInvariant() }
-  } catch {
-    Write-Step "Per-asset checksum not found; trying SHA256SUMS"
-  }
+  # The release ships one SHA256SUMS manifest for all the tarballs, so the
+  # checksum of the asset we downloaded has to be in it.
   $sumsFile = Join-Path $TempDir "SHA256SUMS"
   try {
     Save-VerifiedFile "$BaseUrl/SHA256SUMS" $sumsFile
-    foreach ($line in Get-Content $sumsFile) {
-      if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(\S+)\s*$' -and $Matches[2] -eq $AssetName) {
-        return $Matches[1].ToLowerInvariant()
-      }
+  } catch {
+    throw "Could not fetch SHA256SUMS from $BaseUrl"
+  }
+  foreach ($line in Get-Content $sumsFile) {
+    if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(\S+)\s*$' -and $Matches[2] -eq $AssetName) {
+      return $Matches[1].ToLowerInvariant()
     }
-  } catch {}
-  throw "Could not fetch a valid SHA-256 checksum for $AssetName from $BaseUrl"
+  }
+  throw "SHA256SUMS has no entry for $AssetName"
 }
 
 $wslArgs = @()

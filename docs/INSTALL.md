@@ -39,7 +39,7 @@ To install a pinned version non-interactively:
 curl -fsSL https://github.com/espetro/wa/releases/download/v0.1.0/install.sh | sh -s -- --version 0.1.0
 ```
 
-The installer verifies the archive against `<asset>.sha256` (falling back to `SHA256SUMS`) using `sha256sum`, `shasum`, or `openssl`, extracts `wa`, runs `WA_AUTOSTART=0 wa --help` to confirm the binary executes on the host, and atomically moves it into place. If `~/.local/bin` is not on your `PATH`, the script prints the `export PATH=...` line to add to your shell profile.
+The installer downloads the release `SHA256SUMS` manifest and verifies the archive against it using `sha256sum`, `shasum`, or `openssl`, extracts `wa`, runs `WA_AUTOSTART=0 wa --help` to confirm the binary executes on the host, and atomically moves it into place. If `~/.local/bin` is not on your `PATH`, the script prints the `export PATH=...` line to add to your shell profile.
 
 ## Install with mise
 
@@ -74,7 +74,7 @@ The script checks that `wsl.exe` and a ready Linux distribution exist, maps the 
 
 ## Manual install and checksum verification
 
-Every release carries `SHA256SUMS` plus a `.sha256` file for each binary and tarball.
+Every release carries one `SHA256SUMS` manifest covering the five published tarballs. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
 
 ```sh
 curl -fsSLO https://github.com/espetro/wa/releases/download/v0.1.0/wa-0.1.0-linux-x64-musl.tar.gz

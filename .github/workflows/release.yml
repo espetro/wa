@@ -290,6 +290,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Compute the release version
+        run: |
+          set -euo pipefail
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: Download the binaries
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -297,22 +302,42 @@ jobs:
           pattern: wa-binaries-*
           merge-multiple: true
 
-      - name: Package tarballs and checksums
+      - name: Package the release assets
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          # The script stores every tarball with a single `wa` at mode 0755.
-          # The staged binaries come out of download-artifact without an
+          # The script stores every tarball with a single `wa` at mode 0755
+          # and stages exactly the eight published assets in release/. The
+          # staged binaries come out of download-artifact without an
           # executable bit, and mise extracts the stored mode as it is, so
-          # the mode has to be set before tarring.
-          scripts/package-release-assets.sh dist "$VERSION"
+          # the mode has to be set before tarring. The raw binaries stay in
+          # dist/ and are never attached.
+          scripts/package-release-assets.sh dist release "$VERSION"
+
+      - name: Assert the published asset set
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          expected="SHA256SUMS install.sh install.ps1"
+          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+            expected="$expected wa-${VERSION}-${target}.tar.gz"
+          done
+          actual="$(cd release && ls -1 | sort | tr '\n' ' ')"
+          want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
+          if [ "$actual" != "$want" ]; then
+            echo "::error::the staged release set is not the expected eight assets"
+            echo "expected: $want"
+            echo "actual:   $actual"
+            exit 1
+          fi
+          echo "::notice::release assets: $actual"
 
       - name: Verify the tarballs store an executable wa
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
-            scripts/verify-release-tarball.sh "dist/wa-${VERSION}-${target}.tar.gz"
+            scripts/verify-release-tarball.sh "release/wa-${VERSION}-${target}.tar.gz"
           done
 
       - name: Run the linux-x64 tarballs
@@ -320,13 +345,13 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           for target in linux-x64-gnu linux-x64-musl; do
-            scripts/verify-release-tarball.sh "dist/wa-${VERSION}-${target}.tar.gz" --run
+            scripts/verify-release-tarball.sh "release/wa-${VERSION}-${target}.tar.gz" --run
           done
 
-      - name: Verify binary checksums
+      - name: Verify the release checksums
         run: |
           set -euo pipefail
-          cd dist
+          cd release
           sha256sum -c -- ./SHA256SUMS
 
       - name: Validate install.sh against staged release artifacts
@@ -338,11 +363,11 @@ jobs:
             exit 1
           fi
           # Validate the bytes we attach, and prove they are the reviewed ones.
-          cmp -s install.sh dist/install.sh || { echo "::error::dist/install.sh differs from install.sh"; exit 1; }
-          cmp -s install.ps1 dist/install.ps1 || { echo "::error::dist/install.ps1 differs from install.ps1"; exit 1; }
-          sh -n dist/install.sh
-          shellcheck dist/install.sh
-          python3 -m http.server 18765 --bind 127.0.0.1 --directory dist >/tmp/wa-http.log 2>&1 &
+          cmp -s install.sh release/install.sh || { echo "::error::release/install.sh differs from install.sh"; exit 1; }
+          cmp -s install.ps1 release/install.ps1 || { echo "::error::release/install.ps1 differs from install.ps1"; exit 1; }
+          sh -n release/install.sh
+          shellcheck release/install.sh
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory release >/tmp/wa-http.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           # The server needs a moment to bind the port; a refused connection
@@ -362,7 +387,7 @@ jobs:
             exit 1
           fi
           work="$(mktemp -d)"
-          if ! PATH="/usr/bin:/bin" sh dist/install.sh \
+          if ! PATH="/usr/bin:/bin" sh release/install.sh \
             --version "$VERSION" \
             --base-url "http://127.0.0.1:18765" \
             --download-only \
@@ -381,7 +406,7 @@ jobs:
           # dir, so the check proves a download happened instead of matching a
           # path the installer only printed. The asset name depends on the
           # runner arch, so assert on what was actually downloaded and that it
-          # still matches the staged checksum.
+          # still matches the staged manifest entry.
           archives=()
           for f in "$work/bin"/wa-*.tar.gz; do
             [ -f "$f" ] && archives+=("$f")
@@ -392,22 +417,18 @@ jobs:
             exit 1
           fi
           name="$(basename "${archives[0]}")"
-          if [ ! -f "dist/${name}.sha256" ]; then
-            echo "::error::the downloaded archive $name has no staged checksum"
+          expected="$(awk -v name="$name" '{n=$2; sub(/^\*/, "", n); if (n == name) {print $1; exit}}' release/SHA256SUMS)"
+          if [ -z "$expected" ]; then
+            echo "::error::the staged SHA256SUMS has no entry for $name"
             exit 1
           fi
-          if ! (cd dist && sha256sum -c -- "${name}.sha256") >"$work/sums.log" 2>&1; then
+          actual="$(sha256sum "${archives[0]}" | awk '{print $1}')"
+          if [ "$actual" != "$expected" ]; then
             echo "::error::the downloaded archive $name does not match its staged checksum"
-            cat "$work/sums.log"
             exit 1
           fi
-          grep -q ': OK$' "$work/sums.log" || {
-            echo "::error::the staged checksum for $name was not verified"
-            cat "$work/sums.log"
-            exit 1
-          }
           echo "::notice::downloaded and verified $name"
-          if PATH="/usr/bin:/bin" sh dist/install.sh \
+          if PATH="/usr/bin:/bin" sh release/install.sh \
             --version "$VERSION" \
             --base-url "http://127.0.0.1:18765" \
             --libc bogus \
@@ -432,8 +453,12 @@ jobs:
           # it never hijacks the installer's "latest" lookup
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            dist/SHA256SUMS
-            dist/install.sh
-            dist/install.ps1
-            dist/wa-*
+            release/SHA256SUMS
+            release/install.sh
+            release/install.ps1
+            release/wa-${{ env.VERSION }}-darwin-arm64.tar.gz
+            release/wa-${{ env.VERSION }}-darwin-x64.tar.gz
+            release/wa-${{ env.VERSION }}-linux-arm64-gnu.tar.gz
+            release/wa-${{ env.VERSION }}-linux-x64-gnu.tar.gz
+            release/wa-${{ env.VERSION }}-linux-x64-musl.tar.gz
           generate_release_notes: true

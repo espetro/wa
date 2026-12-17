@@ -28,15 +28,15 @@ git push origin v0.1.0
 4. `windows-note`: records that v0.1.0 ships no native Windows binary and points Windows users at WSL2.
 5. `release`: runs once all build jobs pass:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.
-   - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`).
-   - Writes a per-asset `.sha256` file for all five raw binaries and all five tarballs, plus a combined `SHA256SUMS` manifest, and verifies `SHA256SUMS` with `sha256sum -c`.
+   - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`). The raw binaries stay in `dist/` and are never attached.
+   - Stages exactly eight published assets in `release/`: the five tarballs, a `SHA256SUMS` manifest that covers exactly those five tarballs, `install.sh`, and `install.ps1`. The job asserts the staged set is exactly those eight files and verifies `SHA256SUMS` with `sha256sum -c`.
    - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
-   - Copies `install.sh` and `install.ps1` into `dist/` and validates `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture (`--download-only` plus rejection of an invalid `--libc`).
-   - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, and every `wa-*` file to the GitHub Release using `GITHUB_TOKEN`.
+   - Validates the attached `install.sh` and `install.ps1` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`).
+   - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, and the five `wa-*.tar.gz` tarballs to the GitHub Release using `GITHUB_TOKEN`. No raw binary and no per-asset `.sha256` file is published.
 
 The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and its download-and-verify path under `pwsh`.
 
-The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
+The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts the staged set is exactly the eight published assets with a `SHA256SUMS` manifest over the five tarballs, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
 
 A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it does not become the `latest` download used by the installers.
 
@@ -44,7 +44,7 @@ A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it do
 
 The release asset names are part of the public interface:
 
-- `install.sh` downloads `wa-<version>-<os>-<arch>[-<libc>].tar.gz` and verifies `<asset>.sha256` (falling back to `SHA256SUMS`).
+- `install.sh` downloads `wa-<version>-<os>-<arch>[-<libc>].tar.gz` and verifies it against the `SHA256SUMS` manifest published with the release.
 - `install.ps1` downloads `wa-<version>-linux-x64-musl.tar.gz` on x64 WSL2, or `wa-<version>-linux-arm64-gnu.tar.gz` on ARM64 WSL2, and verifies it with `Get-FileHash`.
 - `mise use -g github:espetro/wa@<version>` discovers releases through the GitHub API and selects the matching `wa-<version>-<target>.tar.gz` asset for the host OS, architecture, and libc.
 
@@ -64,7 +64,7 @@ scripts/build.sh --target x86_64-apple-macosx14.0.0 --goos darwin --goarch amd64
 
 On macOS, run `bash scripts/native-smoke.sh ./dist/wa-darwin-arm64` to exercise the binary you just built. Before pushing a release branch, also run `node scripts/release-diagnostics.mjs` and `node scripts/scriptc-gate.mjs`; both fail on compiler warnings (SC6001/SC6014), type-boundary copy regressions, key-order drift, untruthful capabilities, unsafe daemon PID handling, or compiled TUI divergence from the Node oracle.
 
-To test `install.sh` against staged artifacts without publishing, serve a directory containing the tarballs and `.sha256` files over local HTTP and pass `--base-url http://127.0.0.1:<port> --download-only --install-dir <tmp>`.
+To test `install.sh` against staged artifacts without publishing, serve the staged `release/` directory (the tarballs plus `SHA256SUMS`) over local HTTP and pass `--base-url http://127.0.0.1:<port> --download-only --install-dir <tmp>`.
 
 ## What is not shipped
 

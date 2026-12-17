@@ -28,11 +28,13 @@ WhatsApp from the terminal. One native binary holds a three-pane TUI for you, a 
 curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
 ```
 
-The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, verifies its SHA-256 against the release checksum, checks that the binary runs, and installs it to `~/.local/bin/wa` without `sudo`. To pin a version or change the destination:
+The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, verifies its SHA-256 against the release `SHA256SUMS` manifest, checks that the binary runs, and installs it to `~/.local/bin/wa` without `sudo`. To pin a version or change the destination:
 
 ```sh
 curl -fsSL https://github.com/espetro/wa/releases/download/v0.1.0/install.sh | sh -s -- --version 0.1.0 --install-dir ~/.local/bin
 ```
+
+Every release publishes exactly eight assets: the five `.tar.gz` archives for the supported targets, one `SHA256SUMS` manifest covering them, and the two installers (`install.sh`, `install.ps1`).
 
 ### mise
 

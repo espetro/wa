@@ -77,8 +77,10 @@ jobs:
           tar -czf "$fixture/wa-$version-linux-x64-gnu.tar.gz" -C "$RUNNER_TEMP" wa
           cp "$fixture/wa-$version-linux-x64-gnu.tar.gz" "$fixture/wa-$version-linux-x64-musl.tar.gz"
           cd "$fixture"
+          # the release publishes one manifest for all the tarballs, and no
+          # per-asset checksum file
           sha256sum wa-*.tar.gz > SHA256SUMS
-          for f in wa-*.tar.gz; do sha256sum "$f" > "$f.sha256"; done
+          ls -1 | sort
 
       - name: Serve the fixture
         run: |
@@ -108,7 +110,7 @@ jobs:
           mkdir -p "$tampered"
           cp "$RUNNER_TEMP/release/wa-$version-linux-x64-gnu.tar.gz" "$tampered/"
           # the checksum file stays the original one, so the archive no longer matches it
-          cp "$RUNNER_TEMP/release/wa-$version-linux-x64-gnu.tar.gz.sha256" "$tampered/"
+          cp "$RUNNER_TEMP/release/SHA256SUMS" "$tampered/"
           printf 'tampered' >> "$tampered/wa-$version-linux-x64-gnu.tar.gz"
           python3 -m http.server 18767 --bind 127.0.0.1 --directory "$tampered" > "$RUNNER_TEMP/http-tampered.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/http-tampered.pid"
@@ -170,6 +172,7 @@ jobs:
           set -euo pipefail
           version=0.1.0
           dist="$RUNNER_TEMP/dist"
+          release="$RUNNER_TEMP/release"
           mkdir -p "$dist"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             printf '#!/bin/sh\necho "wa - WhatsApp hub client"\n' > "$dist/wa-$version-$target"
@@ -177,14 +180,40 @@ jobs:
             # like the artifact the release job downloads
             chmod 0644 "$dist/wa-$version-$target"
           done
-          scripts/package-release-assets.sh "$dist" "$version"
+          scripts/package-release-assets.sh "$dist" "$release" "$version"
+
+      - name: The staged release set is exactly the published eight
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          release="$RUNNER_TEMP/release"
+          expected="SHA256SUMS install.sh install.ps1"
+          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+            expected="$expected wa-$version-$target.tar.gz"
+          done
+          actual="$(cd "$release" && ls -1 | sort | tr '\n' ' ')"
+          want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
+          if [ "$actual" != "$want" ]; then
+            echo "::error::the staged release set is not the expected eight assets"
+            echo "expected: $want"
+            echo "actual:   $actual"
+            exit 1
+          fi
+          # the manifest covers exactly the tarballs and nothing else
+          lines="$(wc -l < "$release/SHA256SUMS" | tr -d ' ')"
+          if [ "$lines" -ne 5 ]; then
+            echo "::error::SHA256SUMS has $lines entries, expected 5"
+            cat "$release/SHA256SUMS"
+            exit 1
+          fi
+          (cd "$release" && sha256sum -c -- ./SHA256SUMS)
 
       - name: Every tarball stores an executable wa
         run: |
           set -euo pipefail
           version=0.1.0
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
-            scripts/verify-release-tarball.sh "$RUNNER_TEMP/dist/wa-$version-$target.tar.gz"
+            scripts/verify-release-tarball.sh "$RUNNER_TEMP/release/wa-$version-$target.tar.gz"
           done
 
       - name: The runnable tarballs extract to a working binary
@@ -192,7 +221,7 @@ jobs:
           set -euo pipefail
           version=0.1.0
           for target in linux-x64-gnu linux-x64-musl; do
-            scripts/verify-release-tarball.sh "$RUNNER_TEMP/dist/wa-$version-$target.tar.gz" --run
+            scripts/verify-release-tarball.sh "$RUNNER_TEMP/release/wa-$version-$target.tar.gz" --run
           done
 
       - name: The gate rejects a tarball without the executable bit
@@ -214,7 +243,7 @@ jobs:
           set -euo pipefail
           export PATH="$RUNNER_TEMP/bin:$PATH"
           version=0.1.0
-          python3 -m http.server 18770 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/http.log" 2>&1 &
+          python3 -m http.server 18770 --bind 127.0.0.1 --directory "$RUNNER_TEMP/release" > "$RUNNER_TEMP/http.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/http.pid"
           ready=0
           deadline=$((SECONDS + 30))
