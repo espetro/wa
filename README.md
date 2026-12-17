@@ -154,7 +154,7 @@ The hub daemon owns the session, permissions, SendGuard, and the only store. The
 ## Development
 
 ```sh
-cd hub && pnpm install --frozen-lockfile && node --test test/
+cd hub && pnpm install --frozen-lockfile && pnpm test
 cd ../sidecar && go test -count=1 ./... && go vet ./...
 cd .. && node scripts/scriptc-gate.mjs
 scripts/build.sh

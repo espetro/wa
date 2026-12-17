@@ -19,12 +19,12 @@ The native build, the release scripts and the sidecar live on the release branch
 
 ## Development commands
 
-- Hub tests: `cd hub && node --test test/`
+- Hub tests: `cd hub && pnpm test` (runs `node --test "test/**/*.test.ts"`; Node 24 rejects a bare `test/` directory argument)
 - Compiler coverage: `cd hub && scriptc coverage src/cli/main.ts`
 - Fixture preview: `cd hub && pnpm preview` (fixture-only, never touches a live session)
 - i18n check: `cd hub && pnpm i18n:check`
 
-Heavy suites and builds run through `coordinate run` (or `flock /tmp/tsc.lock` where coordinate is unavailable), one at a time.
+Heavy suites and builds run through `coordinate run` (or `flock /tmp/tsc.lock` where coordinate is unavailable), one at a time. `scripts/release-diagnostics.mjs` acquires `flock /tmp/tsc.lock` itself for its build step, so run it directly without an outer `flock`.
 
 ## Release gate
 
