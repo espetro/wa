@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
@@ -35,6 +35,7 @@ function fakeEnv(dir: string): Record<string, string> {
   return {
     XDG_STATE_HOME: join(dir, "state"),
     XDG_RUNTIME_DIR: join(dir, "runtime"),
+    XDG_CONFIG_HOME: join(dir, "config"),
     WA_SOCKET: join(dir, "no-hub.sock"),
     WA_SIDECAR_SOCKET: join(dir, "no-sidecar.sock"),
     WA_SESSION_DB: join(dir, "session.db"),
@@ -57,7 +58,7 @@ test("wa pair refuses when a session already exists", async () => {
   const dir = mkdtempSync(join(tmpdir(), "wa-cli-pair-"))
   try {
     writeFileSync(join(dir, "session.db"), "fake")
-    const res = await runCli(["pair", "--phone", "+34612345678"], {
+    const res = await runCli(["pair", "--phone", "+15550000001"], {
       ...fakeEnv(dir),
       WA_SIDECAR_BIN: join(dir, "definitely-missing-binary"),
     })
@@ -86,7 +87,7 @@ test("wa pair drives a fake pair binary end to end", async () => {
     )
     chmodSync(bin, 0o755)
     const env = { ...fakeEnv(dir), WA_SIDECAR_BIN: bin }
-    const res = await runCli(["pair", "--phone", "+34612345678"], env)
+    const res = await runCli(["pair", "--phone", "+15550000001"], env)
     assert.equal(res.code, 0, res.stderr)
     assert.match(res.stderr, /enter code FAKE-CODE-1/)
     assert.match(res.stderr, /pair: done/)
@@ -94,6 +95,66 @@ test("wa pair drives a fake pair binary end to end", async () => {
     assert.equal(ob.identity.browser, "Chrome")
     assert.ok(ob.linkedAt)
     // backup of session.db exists under state/wa/backups
+    const backups = join(dir, "state", "wa", "backups")
+    assert.ok(existsSync(backups))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("wa pair --qr renders a scannable QR code in the terminal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-cli-qr-"))
+  try {
+    const bin = join(dir, "fakepair")
+    writeFileSync(
+      bin,
+      [
+        "#!/bin/sh",
+        'echo "qr: 2@ABCDEF,QR-PAYLOAD-PAYLOAD-PAYLOAD-PAYLOAD-PAYLOAD-PAYLOAD-PAYLOAD"',
+        'echo "paired as fake-device"',
+        'echo "success"',
+        "exit 0",
+      ].join("\n"),
+    )
+    chmodSync(bin, 0o755)
+    const res = await runCli(["pair", "--qr"], { ...fakeEnv(dir), WA_SIDECAR_BIN: bin })
+    assert.equal(res.code, 0, res.stderr)
+    assert.match(res.stderr, /scan the QR code/)
+    // the QR is drawn as half blocks, not printed as a raw payload string
+    assert.ok(res.stderr.includes("▀"), "expected a rendered QR code")
+    assert.ok(!/QR-PAYLOAD-PAYLOAD/.test(res.stderr.replace(/.*2@ABCDEF.*\n/, "")), "raw payload leaked")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("wa pair --force replaces an existing session instead of reusing it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-cli-force-"))
+  try {
+    const bin = join(dir, "fakepair")
+    writeFileSync(
+      bin,
+      [
+        "#!/bin/sh",
+        'echo "paired as fake-device"',
+        'echo "success"',
+        'echo "new session bytes" > "$WA_SESSION_DB"',
+        "exit 0",
+      ].join("\n"),
+    )
+    chmodSync(bin, 0o755)
+    const sessionDb = join(dir, "session.db")
+    writeFileSync(sessionDb, "old session bytes")
+    const env = { ...fakeEnv(dir), WA_SIDECAR_BIN: bin }
+    const res = await runCli(["pair", "--phone", "+15550001111", "--force"], env)
+    assert.equal(res.code, 0, res.stderr)
+    // the new session replaced the old one
+    assert.equal(readFileSync(sessionDb, "utf8").trim(), "new session bytes")
+    // and the old one is kept aside, not deleted
+    const kept = readdirSync(dir).filter((f) => f.startsWith("session.db.replaced-"))
+    assert.equal(kept.length, 1)
+    assert.equal(readFileSync(join(dir, kept[0] as string), "utf8"), "old session bytes")
+    // the old session is also in the backups
     const backups = join(dir, "state", "wa", "backups")
     assert.ok(existsSync(backups))
   } finally {

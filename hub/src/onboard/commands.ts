@@ -5,6 +5,7 @@ import { runPair, sidecarSyncProbe, type PairEvent, type PairMode } from "./pair
 import { doctorExitCode, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
 import { stateDir as defaultStateDir } from "../cli/paths.ts"
 import { jsonMode } from "../cli/output.ts"
+import { qrPlainLines, qrTerminalLines } from "../cli/qr.ts"
 
 export interface CommandFlags {
   json: boolean
@@ -18,7 +19,13 @@ export interface CommandFlags {
 
 const PHONE_RE = /^\+[1-9]\d{6,14}$/
 
-function renderPairEvent(ev: PairEvent): void {
+export function renderPairEvent(ev: PairEvent): void {
+  if (ev.stage === "qr" && ev.data) {
+    const lines = process.stderr.isTTY ? qrTerminalLines(ev.data) : qrPlainLines(ev.data)
+    process.stderr.write("pair: scan the QR code on your phone (WhatsApp → Linked devices → Link a device)\n")
+    process.stderr.write(lines.join("\n") + "\n")
+    return
+  }
   const line = (() => {
     switch (ev.stage) {
       case "spawn":
@@ -27,8 +34,6 @@ function renderPairEvent(ev: PairEvent): void {
         return "pair: connecting to WhatsApp…"
       case "code":
         return `pair: enter code ${ev.code ?? ""} on your phone (WhatsApp → Linked devices → Link with phone number)`
-      case "qr":
-        return "pair: scan the QR code on your phone (WhatsApp → Linked devices → Link a device)"
       case "connect":
         return "pair: device linked, waiting for connection…"
       case "history":
@@ -53,7 +58,7 @@ export async function pairCommand(flags: CommandFlags): Promise<number> {
   const mode: PairMode = flags.qr ? "qr" : "code"
   const phone = flags.phone
   if (mode === "code" && phone !== undefined && !PHONE_RE.test(phone)) {
-    process.stderr.write(`wa pair: --phone must be E.164 like +346XXXXXXXXX, got ${JSON.stringify(phone)}\n`)
+    process.stderr.write(`wa pair: --phone must be E.164 like +15550000001, got ${JSON.stringify(phone)}\n`)
     return 1
   }
   if (mode === "code" && phone === undefined) {

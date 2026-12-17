@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -10,7 +10,7 @@ import {
   type PairSpawn,
   type SpawnOptions,
 } from "../../src/onboard/pair.ts"
-import { defaultIdentity, loadOnboard, recordOnboard } from "../../src/onboard/onboard.ts"
+import { defaultIdentity, loadOnboard, recordOnboard, sessionExists } from "../../src/onboard/onboard.ts"
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), "wa-pair-"))
@@ -66,7 +66,7 @@ test("runPair refuses to re-pair when session.db exists", async () => {
     const sessionDb = join(srcDir, "session.db")
     writeFileSync(sessionDb, "fake")
     const { spawn, calls } = fakeSpawn({ out: ["success"] })
-    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+34612345678" })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+15550000001" })
     assert.equal(res.ok, false)
     assert.match(res.message, /refusing to re-pair/)
     assert.match(res.message, /--force/)
@@ -108,14 +108,14 @@ test("runPair --force re-pairs, pins identity, backs up session.db, emits stages
       sessionDb,
       spawn,
       mode: "code",
-      phone: "+34612345678",
+      phone: "+15550001111",
       force: true,
       emit,
       version: "test-1",
     })
     assert.equal(res.ok, true, res.message)
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--phone", "+34612345678"])
+    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--phone", "+15550001111"])
     const stages = events.map((e) => e.stage)
     assert.ok(stages.includes("link"))
     assert.ok(stages.includes("code"))
@@ -127,11 +127,95 @@ test("runPair --force re-pairs, pins identity, backs up session.db, emits stages
     const ob = loadOnboard(dir)
     assert.equal(ob?.version, "test-1")
     assert.equal(ob?.identity.browser, "Chrome") // pinned from first record
-    assert.ok(res.backupPath)
-    assert.equal(readFileSync(res.backupPath as string, "utf8"), "fake-session-bytes")
+    // the previous session is preserved as a backup before it is replaced
+    const backupsDir = join(dir, "backups")
+    const backups = readdirSync(backupsDir).filter((f) => f.startsWith("session-") && f.endsWith(".db"))
+    assert.equal(backups.length, 1)
+    assert.equal(readFileSync(join(backupsDir, backups[0] as string), "utf8"), "fake-session-bytes")
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair --force moves the old session aside so the new pairing starts clean", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "old-session-bytes")
+    const { spawn, calls } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      mode: "code",
+      phone: "+15550001111",
+      force: true,
+    })
+    assert.equal(res.ok, true, res.message)
+    // the pair binary is pointed at the (now absent) session path
+    assert.ok(calls[0]?.args.includes(sessionDb))
+    // the old session is not where the new one will be written
+    assert.equal(sessionExists(sessionDb), false)
+    // and it is kept next to it, not deleted
+    const replaced = readdirSync(srcDir).filter((f) => f.startsWith("session.db.replaced-"))
+    assert.equal(replaced.length, 1)
+    assert.equal(readFileSync(join(srcDir, replaced[0] as string), "utf8"), "old-session-bytes")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair --force restores the old session when pairing fails", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "old-session-bytes")
+    const { spawn } = fakeSpawn({ err: ["stream errored: device logged out"], code: 1 })
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      mode: "code",
+      phone: "+15550001111",
+      force: true,
+    })
+    assert.equal(res.ok, false)
+    assert.equal(sessionExists(sessionDb), true)
+    assert.equal(readFileSync(sessionDb, "utf8"), "old-session-bytes")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair with an injected spawner never extracts the embedded sidecar", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  const home = tmp()
+  const prevState = process.env.XDG_STATE_HOME
+  const prevHome = process.env.HOME
+  try {
+    // a state dir that must stay empty: no sidecar extraction may land here
+    process.env.XDG_STATE_HOME = join(home, "state")
+    process.env.HOME = home
+    const sessionDb = join(srcDir, "session.db")
+    const { spawn } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+15550001111" })
+    assert.equal(res.ok, true, res.message)
+    assert.equal(existsSync(join(home, "state", "wa", "bin")), false)
+    assert.equal(existsSync(join(home, ".local", "state", "wa", "bin")), false)
+  } finally {
+    if (prevState === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = prevState
+    if (prevHome === undefined) delete process.env.HOME
+    else process.env.HOME = prevHome
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
   }
 })
 
@@ -159,7 +243,7 @@ test("runPair surfaces logged-out clearly and never retries", async () => {
       code: 1,
     })
     const { events, emit } = collect()
-    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+34612345678", force: true, emit })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+15550000001", force: true, emit })
     assert.equal(res.ok, false)
     assert.equal(res.loggedOut, true)
     assert.match(res.message, /logged out/)
@@ -179,9 +263,9 @@ test("runPair qr mode passes --qr and optional phone", async () => {
     writeFileSync(sessionDb, "fake")
     const { spawn, calls } = fakeSpawn({ out: ["qr: CODE", "success"] })
     const { events, emit } = collect()
-    const res = await runPair({ stateDir: dir, sessionDb, spawn, mode: "qr", phone: "+15551234567", force: true, emit })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn, mode: "qr", phone: "+15550000002", force: true, emit })
     assert.equal(res.ok, true)
-    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--qr", "--phone", "+15551234567"])
+    assert.deepEqual(calls[0]?.args, ["pair", "--session-db", sessionDb, "--qr", "--phone", "+15550000002"])
     const qr = events.find((e) => e.stage === "qr")
     assert.equal(qr?.data, "CODE")
   } finally {
@@ -203,7 +287,7 @@ test("runPair reports history sync counts from the probe", async () => {
       stateDir: dir,
       sessionDb,
       spawn,
-      phone: "+34612345678",
+      phone: "+15550000001",
       force: true,
       probe: async () => {
         polls += 1
@@ -229,7 +313,7 @@ test("runPair binary missing surfaces a clean failure", async () => {
       done: Promise.resolve({ code: null, error: "spawn wapair ENOENT" }),
       kill: () => {},
     })
-    const res = await runPair({ stateDir: dir, sessionDb: join(dir, "none.db"), spawn, phone: "+34612345678" })
+    const res = await runPair({ stateDir: dir, sessionDb: join(dir, "none.db"), spawn, phone: "+15550000001" })
     assert.equal(res.ok, false)
     assert.match(res.message, /pairing failed/)
   } finally {

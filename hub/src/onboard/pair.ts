@@ -182,7 +182,7 @@ export interface PairRunResult {
   backupPath?: string | null
 }
 
-function pairBinary(env: Record<string, string | undefined>): string {
+async function pairBinary(env: Record<string, string | undefined>): Promise<string> {
   return env.WA_SIDECAR_BIN || sidecarBinaryPath()
 }
 
@@ -241,8 +241,8 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   }
   const mode: PairMode = opts.mode ?? "code"
   const stateDir = opts.stateDir
-  const sessionDb = opts.sessionDb
-  const hasSession = sessionDb !== undefined ? sessionExists(sessionDb) : sessionExists()
+  const sessionDb = opts.sessionDb ?? sessionDbPath()
+  const hasSession = sessionExists(sessionDb)
   const onboarded = loadOnboard(stateDir) !== null
 
   if ((hasSession || onboarded) && !opts.force) {
@@ -253,14 +253,30 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
     }
   }
 
-  if (opts.force && hasSession && sessionDb && !opts.spawn) {
+  // Preserve the previous session before moving it aside so whatsmeow starts
+  // from a clean store. If pairing fails before writing a new session, put the
+  // old session back so --force never strands the user without a session.
+  const replacedDb = `${sessionDb}.replaced-${Date.now()}`
+  let movedAside = false
+  if (opts.force && hasSession) {
+    backupSessionDb(stateDir, sessionDb)
     try {
-      renameSync(sessionDb, join(stateDir, `session.replaced-${Date.now()}.db`))
-    } catch {}
+      renameSync(sessionDb, replacedDb)
+      movedAside = true
+    } catch (e) {
+      return {
+        ok: false,
+        message: `could not move the existing session aside for re-pairing: ${e instanceof Error ? e.message : String(e)}`,
+      }
+    }
   }
-  const binary = opts.binary ?? pairBinary(process.env)
+  // An injected spawner is a test fake: do not extract the embedded payload
+  // into the host's default state dir just to label the spawn event.
+  const binary =
+    opts.binary ??
+    (opts.spawn && !process.env.WA_SIDECAR_BIN ? "wa-sidecar (fake spawn)" : await pairBinary(process.env))
   const spawnFn = opts.spawn ?? nodeSpawn
-  const args = pairArgs(mode, opts.phone, opts.sessionDb)
+  const args = pairArgs(mode, opts.phone, sessionDb)
 
   emit({ stage: "spawn", message: `${binary} ${args.join(" ")}` })
   const handle = spawnFn({
@@ -273,6 +289,11 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
 
   const result = await handle.done
   if (result.code !== 0) {
+    if (movedAside && !sessionExists(sessionDb)) {
+      try {
+        renameSync(replacedDb, sessionDb)
+      } catch {}
+    }
     const tail = result.error ?? lastError
     return {
       ok: false,
