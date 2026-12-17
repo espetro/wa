@@ -34,7 +34,6 @@ export type NetEvent =
 export interface NetworkCapabilities {
   send: boolean // false when the session is read-only
   reply: boolean
-  schedule: boolean
   markRead: boolean
 }
 

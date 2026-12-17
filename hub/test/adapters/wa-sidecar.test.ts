@@ -97,13 +97,14 @@ test(
     const s = await adapter.status()
     assert.deepEqual(s, {
       connected: true,
-      capabilities: { send: true, reply: true, schedule: true, markRead: true },
+      capabilities: { send: true, reply: true, markRead: true },
     })
+    assert.equal("schedule" in s.capabilities, false)
   }),
 )
 
 test(
-  "status read-only session: send/reply/schedule false, markRead true",
+  "status read-only session: send/reply false, markRead true",
   withCtx(async ({ fake, adapter }) => {
     fake.on("status", () => ({ connected: false, send_allowed: false }))
     const s = await adapter.status()
@@ -111,9 +112,9 @@ test(
     assert.deepEqual(s.capabilities, {
       send: false,
       reply: false,
-      schedule: false,
       markRead: true,
     })
+    assert.equal("schedule" in s.capabilities, false)
   }),
 )
 

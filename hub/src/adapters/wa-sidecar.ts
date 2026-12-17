@@ -345,7 +345,6 @@ export class WaSidecar implements NetworkPort {
       capabilities: {
         send: allowed,
         reply: allowed,
-        schedule: allowed,
         markRead: true,
       },
     }

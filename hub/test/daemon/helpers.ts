@@ -26,7 +26,7 @@ export const TEST_PROFILES: Record<string, RawProfile> = {
 export class FakeNet implements NetworkPort {
   id = "wa"
   connected = true
-  capabilities: NetworkCapabilities = { send: true, reply: true, schedule: false, markRead: true }
+  capabilities: NetworkCapabilities = { send: true, reply: true, markRead: true }
   chatsList: ChatSummary[] = []
   messagesList: NetMessage[] = []
   searchResults: NetMessage[] = []

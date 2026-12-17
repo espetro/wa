@@ -35,7 +35,7 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 
 Notes:
 
-- `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send`/`reply`/`schedule` capabilities; `markRead` is always available.
+- `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send` and `reply` capabilities; `markRead` is always available. The sidecar protocol has no `schedule` method, so no schedule capability is exposed.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
 - `pair` is a subcommand of the binary (`wa-sidecar pair`), not a socket method.
