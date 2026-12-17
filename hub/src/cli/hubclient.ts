@@ -3,6 +3,8 @@
 import { readFileSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { DEFAULT_PROFILE, socketPath, tokenPath } from "./paths.ts"
+import { hubAddrPath, hubHandshake, readHubAddr, type HubAddr } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
 
 export type HubErrorCode = "denied" | "bad_request" | "unavailable" | "not_found" | "internal"
 
@@ -36,6 +38,83 @@ export interface HubClientOptions {
   token?: string
   profile?: string
   timeoutMs?: number
+  /**
+   * The TCP endpoint on Windows.
+   *
+   * It is read from the address file when it is not given, and it is null
+   * when the daemon has published nothing.
+   */
+  addr?: HubAddr | null
+}
+
+export interface TcpClientOptions {
+  /** The published endpoint: the host, the port and the transport token. */
+  addr: HubAddr
+  /** How long to wait for the connection. Default 15000. */
+  timeoutMs?: number
+}
+
+/**
+ * The loopback TCP client.
+ *
+ * The compiled runtime has no unix socket on Windows, so the client dials
+ * the port the daemon published and presents the transport token as the first
+ * line of the connection. The daemon's NDJSON framing starts after that
+ * line, so the framing does not change.
+ */
+export class TcpClient {
+  private addr: HubAddr
+  private timeoutMs: number
+  private sock: Socket | null = null
+  private connecting: Promise<Socket> | null = null
+
+  constructor(opts: TcpClientOptions) {
+    this.addr = opts.addr
+    this.timeoutMs = opts.timeoutMs ?? 15_000
+  }
+
+  /** The endpoint this client dials. */
+  get endpoint(): HubAddr {
+    return this.addr
+  }
+
+  connect(): Promise<Socket> {
+    if (this.sock) return Promise.resolve(this.sock)
+    if (this.connecting) return this.connecting
+    this.connecting = new Promise<Socket>((resolve, reject) => {
+      const where = `${this.addr.host}:${this.addr.port}`
+      const sock = connect({ host: this.addr.host, port: this.addr.port })
+      sock.setEncoding("utf8")
+      let settled = false
+      const fail = (err: Error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.connecting = null
+        reject(new HubError("unavailable", `cannot reach hub at ${where}: ${err.message}`))
+      }
+      const timer = setTimeout(() => fail(new Error("timeout")), this.timeoutMs)
+      sock.once("error", fail)
+      sock.once("connect", () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.sock = sock
+        this.connecting = null
+        // The transport token is the access control on Windows: it opens the
+        // connection, and the NDJSON framing starts after this line.
+        sock.write(hubHandshake(this.addr.token) + "\n")
+        resolve(sock)
+      })
+    })
+    return this.connecting
+  }
+
+  close(): void {
+    const sock = this.sock
+    this.sock = null
+    sock?.destroy()
+  }
 }
 
 interface Pending {
@@ -63,6 +142,20 @@ export function readToken(profile: string = DEFAULT_PROFILE): string {
   }
 }
 
+/** True when the hub answers on its published TCP endpoint. */
+export async function probeHubEndpoint(timeoutMs = 500): Promise<boolean> {
+  const addr = readHubAddr()
+  if (!addr) return false
+  const client = new TcpClient({ addr, timeoutMs })
+  try {
+    const sock = await client.connect()
+    sock.destroy()
+    return true
+  } catch {
+    return false
+  }
+}
+
 export class HubClient {
   private path: string
   private token: string
@@ -76,17 +169,45 @@ export class HubClient {
   private closeHandlers: ((err: Error) => void)[] = []
   private closeError: Error | null = null
   private closed = false
+  private windows: boolean
+  private addr: HubAddr | null
 
   constructor(opts: HubClientOptions = {}) {
     this.path = opts.socket ?? socketPath()
     this.token = opts.token ?? readToken(opts.profile ?? DEFAULT_PROFILE)
     this.timeoutMs = opts.timeoutMs ?? 15_000
+    this.windows = isWindows()
+    this.addr = opts.addr !== undefined ? opts.addr : this.windows ? readHubAddr() : null
   }
 
   private connect(): Promise<Socket> {
     if (this.closed) return Promise.reject(new HubError("unavailable", "client is closed"))
     if (this.sock) return Promise.resolve(this.sock)
     if (this.connecting) return this.connecting
+    if (this.windows) {
+      // Windows: the daemon publishes a loopback TCP endpoint in an address
+      // file; there is no unix socket to connect to.
+      if (!this.addr) {
+        return Promise.reject(
+          new HubError("unavailable", `the hub has published no address; ${hubAddrPath()} is missing`),
+        )
+      }
+      const tcp = new TcpClient({ addr: this.addr, timeoutMs: this.timeoutMs })
+      this.connecting = tcp.connect().then(
+        (sock) => {
+          sock.setEncoding("utf8")
+          sock.on("data", (chunk: string) => this.onData(chunk))
+          sock.on("error", (err) => this.handleClose(new HubError("unavailable", `hub socket error: ${err.message}`)))
+          sock.on("close", () => this.handleClose(new HubError("unavailable", "hub closed the connection")))
+          return sock
+        },
+        (err: Error) => {
+          this.connecting = null
+          throw err
+        },
+      )
+      return this.connecting
+    }
     this.connecting = new Promise<Socket>((resolve, reject) => {
       const sock = connect({ path: this.path })
       sock.setEncoding("utf8")

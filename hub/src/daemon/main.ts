@@ -8,9 +8,11 @@ import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { defaultSocketPath as defaultSocketPathFor, pathContext, profilesPath, stateDir } from "../cli/paths.ts"
+import { hubAddrPath } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
-import { UnixSocketTransport } from "./transport.ts"
+import { TcpTransport, UnixSocketTransport, type Transport } from "./transport.ts"
 
 export function defaultStateDir(env: Record<string, string | undefined> = process.env): string {
   return stateDir(pathContext({ env }))
@@ -50,14 +52,21 @@ export interface MainOptions {
   profilesPath?: string
   profiles?: Record<string, RawProfile>
   sendPolicy?: Partial<SendPolicy>
+  /** The transport to serve on; the platform decides the default. */
+  transport?: Transport
 }
 
 export async function main(opts: MainOptions): Promise<Daemon> {
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profiles = opts.profiles ?? loadProfiles(opts.profilesPath ?? defaultProfilesPath())
+  // Windows has no unix socket in the compiled runtime: the daemon serves a
+  // loopback TCP endpoint and publishes it in an address file instead.
+  const windows = isWindows()
+  const endpoint = opts.socketPath ?? (windows ? hubAddrPath() : defaultSocketPath())
+  const transport = opts.transport ?? (windows ? new TcpTransport() : new UnixSocketTransport())
   const daemon = await Daemon.create({
-    transport: new UnixSocketTransport(),
-    socketPath: opts.socketPath ?? defaultSocketPath(),
+    transport,
+    socketPath: endpoint,
     network: opts.network,
     profiles,
     stateDir,
@@ -72,7 +81,13 @@ const invokedAsScript =
 
 if (invokedAsScript) {
   main({
-    network: async () => new WaSidecar(),
+    network: isWindows()
+      ? // The sidecar speaks unix sockets only, so on Windows the daemon has
+        // no network port at all.
+        async () => {
+          throw new Error("the sidecar has no Windows transport yet")
+        }
+      : async () => new WaSidecar(),
   })
     .then((daemon) => {
       console.log(`wa hub listening on ${daemon.socketPath}`)
