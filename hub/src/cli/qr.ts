@@ -7,13 +7,9 @@
 // one. Colours are the ANSI palette indexes 0 (black) and 7 (white), so a
 // scanner sees dark on light whatever the terminal theme is.
 
-import { encode } from "uqr"
+import { qrMatrix } from "../tui/qr.ts"
 
-/** The QR code of a payload as rows of modules (true = dark), with a quiet zone. */
-export function qrMatrix(payload: string, quiet = 2): boolean[][] {
-  const { data } = encode(payload, { ecc: "L", border: quiet })
-  return data
-}
+export { qrMatrix }
 
 const DARK = 0
 const LIGHT = 7
