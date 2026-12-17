@@ -57,11 +57,23 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: sidecar/go.sum
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
+      - name: Install zig 0.14.1
+        run: |
+          set -euo pipefail
           # scriptc invokes `zig cc` for cross-target links; zig >= 0.15
-          # dropped that driver.
-          version: 0.14.1
+          # dropped that driver. Zig comes from ziglang.org with a pinned
+          # SHA-256, the same way scriptc is installed, so no third-party
+          # action sits between the release build and the network.
+          tarball="zig-x86_64-linux-0.14.1.tar.xz"
+          curl -fsSL --retry 2 --retry-delay 5 -o "$tarball" \
+            "https://ziglang.org/download/0.14.1/${tarball}"
+          echo "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c  ${tarball}" | sha256sum -c -
+          sudo mkdir -p /opt/zig
+          sudo tar -xf "$tarball" -C /opt/zig --strip-components=1
+          sudo ln -sf /opt/zig/zig /usr/local/bin/zig
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          which zig
+          zig version
 
       - name: Install pnpm
         run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
@@ -156,9 +168,23 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: sidecar/go.sum
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: 0.14.1
+      - name: Install zig 0.14.1
+        run: |
+          set -euo pipefail
+          # scriptc invokes `zig cc` for cross-target links; zig >= 0.15
+          # dropped that driver. Zig comes from ziglang.org with a pinned
+          # SHA-256, the same way scriptc is installed, so no third-party
+          # action sits between the release build and the network.
+          tarball="zig-aarch64-macos-0.14.1.tar.xz"
+          curl -fsSL --retry 2 --retry-delay 5 -o "$tarball" \
+            "https://ziglang.org/download/0.14.1/${tarball}"
+          echo "39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa  ${tarball}" | shasum -a 256 -c -
+          sudo mkdir -p /opt/zig
+          sudo tar -xf "$tarball" -C /opt/zig --strip-components=1
+          sudo ln -sf /opt/zig/zig /usr/local/bin/zig
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          which zig
+          zig version
 
       - name: Install pnpm
         run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
