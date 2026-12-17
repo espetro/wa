@@ -161,7 +161,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           install -m 0755 "$RUNNER_TEMP/mise/bin/mise" "$RUNNER_TEMP/bin/mise"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          mise --version
+          # GITHUB_PATH only applies to the following steps, so the binary is
+          # called by path here
+          "$RUNNER_TEMP/bin/mise" --version
 
       - name: Package a fixture release
         run: |
@@ -210,6 +212,7 @@ jobs:
       - name: mise installs an executable wa
         run: |
           set -euo pipefail
+          export PATH="$RUNNER_TEMP/bin:$PATH"
           version=0.1.0
           python3 -m http.server 18770 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/http.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/http.pid"
