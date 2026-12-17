@@ -144,7 +144,7 @@ jobs:
   darwin-binaries:
     name: build and smoke darwin binaries
     needs: gate
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -289,6 +289,7 @@ jobs:
       - name: Validate install.sh against staged release artifacts
         run: |
           set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
           sh -n install.sh
           shellcheck install.sh
           python3 -m http.server 18765 --bind 127.0.0.1 --directory dist >/tmp/wa-http.log 2>&1 &

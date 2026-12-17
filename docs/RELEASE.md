@@ -24,7 +24,7 @@ git push origin v0.1.0
    - `linux-x64-musl` (static)
    - `linux-arm64-gnu`
    The `linux-x64-gnu` and `linux-x64-musl` binaries run `scripts/native-smoke.sh` on the build runner; `linux-arm64-gnu` is format-checked with `file`.
-3. `darwin-binaries`: builds `darwin-arm64` natively on a `macos-14` (Apple Silicon) runner and runs `scripts/native-smoke.sh` against it, then cross-compiles `darwin-x64` (Intel) from the same runner with a `file` format check. The `darwin-arm64` asset attached to the release is the exact native binary that passed the smoke battery.
+3. `darwin-binaries`: builds `darwin-arm64` natively on a `macos-15` (Apple Silicon) runner and runs `scripts/native-smoke.sh` against it, then cross-compiles `darwin-x64` (Intel) from the same runner with a `file` format check. The `darwin-arm64` asset attached to the release is the exact native binary that passed the smoke battery.
 4. `windows-note`: records that v0.1.0 ships no native Windows binary and points Windows users at WSL2.
 5. `release`: runs once all build jobs pass:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.

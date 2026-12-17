@@ -6,7 +6,7 @@ Each release publishes one native executable per platform with the Go `whatsmeow
 
 | Platform | Asset | Notes |
 |---|---|---|
-| macOS arm64 | `wa-<version>-darwin-arm64` | Apple Silicon. Built and smoke-tested on `macos-14`. |
+| macOS arm64 | `wa-<version>-darwin-arm64` | Apple Silicon. Built and smoke-tested on `macos-15`. |
 | macOS x64 | `wa-<version>-darwin-x64` | Intel Macs. Cross-compiled and format-checked. |
 | Linux x64 | `wa-<version>-linux-x64-gnu` | Needs glibc 2.34 or newer. Smoke-tested on Ubuntu. |
 | Linux x64 | `wa-<version>-linux-x64-musl` | Statically linked. Runs on Alpine and WSL2. Smoke-tested on Ubuntu. |
