@@ -3,30 +3,25 @@
 // adapter (hub/src/adapters/wa-sidecar.ts) plugs in via `network`.
 
 import { existsSync, readFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
+import { defaultSocketPath as defaultSocketPathFor, pathContext, profilesPath, stateDir } from "../cli/paths.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
 import { UnixSocketTransport } from "./transport.ts"
 
 export function defaultStateDir(env: Record<string, string | undefined> = process.env): string {
-  const base = env.XDG_STATE_HOME || join(homedir(), ".local", "state")
-  return join(base, "wa")
+  return stateDir(pathContext({ env }))
 }
 
 export function defaultSocketPath(env: Record<string, string | undefined> = process.env): string {
-  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, "wa", "hub.sock")
-  const uid = typeof process.getuid === "function" ? process.getuid() : 0
-  return join(tmpdir(), `wa-${uid}`, "hub.sock")
+  return defaultSocketPathFor(pathContext({ env }))
 }
 
 export function defaultProfilesPath(env: Record<string, string | undefined> = process.env): string {
-  const base = env.XDG_CONFIG_HOME || join(homedir(), ".config")
-  return join(base, "wa", "profiles.json")
+  return profilesPath(pathContext({ env }))
 }
 
 /** Profiles live in $XDG_CONFIG_HOME/wa/profiles.json as { name: RawProfile }. */

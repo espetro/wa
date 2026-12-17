@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
@@ -39,41 +38,19 @@ var Version = "0.1.0-dev"
 
 // SocketPath returns the sidecar socket path. WA_SIDECAR_SOCKET wins; else
 // $XDG_RUNTIME_DIR/wa/sidecar.sock, else $TMPDIR/wa-<uid>/sidecar.sock.
+// On Windows the runtime dir is per user under the state dir.
 func SocketPath() string {
-	if p := os.Getenv("WA_SIDECAR_SOCKET"); p != "" {
-		return p
-	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = filepath.Join(os.TempDir(), fmt.Sprintf("wa-%d", os.Getuid()))
-	}
-	return filepath.Join(dir, "wa", "sidecar.sock")
+	return DefaultPaths().SocketPath()
 }
 
 // StateDir returns wa's state directory (never whatsapp-tui's).
 func StateDir() string {
-	if p := os.Getenv("XDG_STATE_HOME"); p != "" {
-		return filepath.Join(p, "wa")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "wa")
+	return DefaultPaths().StateDir()
 }
 
 // DefaultSessionDB returns the wa-owned whatsmeow session.db path.
 func DefaultSessionDB() string {
-	if p := os.Getenv("WA_SESSION_DB"); p != "" {
-		return p
-	}
-	if runtime.GOOS == "darwin" {
-		home, _ := os.UserHomeDir()
-		return filepath.Join(home, "Library", "Application Support", "wa", "session.db")
-	}
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(base, "wa", "session.db")
+	return DefaultPaths().SessionDB()
 }
 
 // Config configures a Server.
