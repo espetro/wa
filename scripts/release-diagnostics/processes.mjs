@@ -117,7 +117,10 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
 
 export async function pidValidation() {
   if (!existsSync(BINARY)) await buildHost()
-  const { looksLikeWaDaemon, processCommand } = await daemonModule()
+  const { looksLikeWaDaemon: validateWaDaemon, processCommand } = await daemonModule()
+  // The harness runs under Node, so tell the validator which compiled binary
+  // represents this wa installation (mirroring `wa daemon stop`'s process.execPath).
+  const looksLikeWaDaemon = (pid, cmd) => validateWaDaemon(pid, cmd, { execPath: BINARY })
   const rows = []
   rows.push(await observeSimple("unrelated-sleep", "/bin/sleep", ["10"], looksLikeWaDaemon, processCommand))
   rows.push(await observeSimple("non-wa-daemon-run-argv", process.execPath, [join(FIXTURES, "pid-fixture.mjs"), "daemon", "run"], looksLikeWaDaemon, processCommand))

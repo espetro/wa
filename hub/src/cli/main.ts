@@ -40,6 +40,8 @@ Commands:
   tui                           interactive terminal UI
 `
 
+const HUB_COMMANDS: ReadonlySet<string> = new Set(["status", "chats", "read", "search", "watch", "draft", "send", "token"])
+
 interface Flags {
   profile?: string
   json: boolean
@@ -198,6 +200,10 @@ export async function run(argv: string[]): Promise<number> {
       process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`)
       return 1
     }
+  }
+
+  if (!HUB_COMMANDS.has(cmd)) {
+    throw new HubError("bad_request", `unknown command ${JSON.stringify(cmd)}\n${HELP}`)
   }
 
   const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })

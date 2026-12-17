@@ -1,9 +1,9 @@
 // `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its socket is down.
 
 import { spawn, execFileSync } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
-import { join } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import { socketPath, sidecarSocketPath, stateDir } from "./paths.ts"
 
 const pidFile = () => join(stateDir(), "hub.pid")
@@ -29,10 +29,16 @@ export function probe(path: string = socketPath(), timeoutMs = 500): Promise<boo
   })
 }
 
+/** The script path when running under Node, or null when running as the compiled binary. */
+function runningScript(): string | null {
+  const script = process.argv[1]
+  return script && /\.(ts|js|mjs|cjs)$/.test(script) ? script : null
+}
+
 /** argv that re-executes this program with the given wa args (node script or compiled binary). */
 function selfArgv(args: string[]): string[] {
-  const script = process.argv[1]
-  if (script && /\.(ts|js|mjs|cjs)$/.test(script)) return [process.execPath, script, ...args]
+  const script = runningScript()
+  if (script !== null) return [process.execPath, script, ...args]
   return [process.execPath, ...args]
 }
 
@@ -78,18 +84,131 @@ export function processCommand(pid: number): string | null {
 }
 
 /**
- * True when the pid still looks like this wa hub daemon.
+ * The canonical executable path of a live process, or null when it cannot be read.
+ * Linux: /proc/<pid>/exe. Elsewhere (macOS): the first text mapping from `lsof`.
+ */
+export function processExecutable(pid: number): string | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  try {
+    const exe = realpathSync(`/proc/${pid}/exe`)
+    return exe.length > 0 ? exe : null
+  } catch {
+    // not Linux, or the process is gone
+  }
+  try {
+    const out = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    for (const line of out.split("\n")) {
+      if (line.startsWith("n/")) return canonicalPath(line.slice(1))
+    }
+  } catch {
+    // lsof unavailable or process gone
+  }
+  return null
+}
+
+/** Absolute, existing paths only: relative or unreadable paths have no verifiable identity. */
+function canonicalPath(path: string | null | undefined): string | null {
+  if (!path || !isAbsolute(path)) return null
+  try {
+    const resolved = realpathSync(path)
+    return resolved.length > 0 ? resolved : null
+  } catch {
+    return null
+  }
+}
+
+/** The executable and development entrypoint identities that belong to this wa installation. */
+export interface DaemonIdentity {
+  /** Canonical path of this compiled wa binary. */
+  execPath?: string | null
+  /** Canonical path of the allowed Node executable for development runs. */
+  nodePath?: string | null
+  /** Path of the resolved hub/src/cli/main.ts development entrypoint. */
+  mainPath?: string | null
+}
+
+function selfIdentity(): Required<DaemonIdentity> {
+  const exe = canonicalPath(process.execPath)
+  const mainPath = canonicalPath(resolve(import.meta.dirname, "main.ts"))
+  if (runningScript() !== null) return { execPath: null, nodePath: exe, mainPath }
+  return { execPath: exe, nodePath: null, mainPath }
+}
+
+/**
+ * Pure argv identity check. `argv` must already hold canonical absolute paths.
+ * Accepts only `[wa, "daemon", "run"]` or `[node, main.ts, "daemon", "run"]`.
+ */
+export function isWaDaemonArgv(argv: readonly string[], identity: DaemonIdentity): boolean {
+  const exe = argv[0]
+  if (!exe || !isAbsolute(exe)) return false
+  if (argv.length === 3) {
+    return argv[1] === "daemon" && argv[2] === "run" && !!identity.execPath && exe === identity.execPath
+  }
+  if (argv.length === 4) {
+    const script = argv[1]
+    return (
+      argv[2] === "daemon" &&
+      argv[3] === "run" &&
+      !!identity.nodePath &&
+      exe === identity.nodePath &&
+      !!identity.mainPath &&
+      !!script &&
+      isAbsolute(script) &&
+      script === identity.mainPath
+    )
+  }
+  return false
+}
+
+/**
+ * True when the pid is still this wa hub daemon.
  *
  * `hub.pid` can outlive the daemon it names: the pid is recycled by the OS,
- * so signalling it blindly would kill an unrelated process. When the command
- * line can be read, it must mention wa's own `daemon run` entry point. When
- * the platform gives us no way to read it, we refuse to signal and treat the
+ * so signalling it blindly would kill an unrelated process. Both the OS-level
+ * executable and the exact `daemon run` argv must match this compiled binary,
+ * or the allowed Node executable running the resolved `hub/src/cli/main.ts`.
+ * When either cannot be read or verified, we refuse to signal and treat the
  * pid file as stale.
  */
-export function looksLikeWaDaemon(pid: number, cmd: string | null = processCommand(pid)): boolean {
-  if (cmd === null) return false
-  if (!cmd.includes("daemon")) return false
-  return /(^|[\s/])run([\s]|$)/.test(cmd) || cmd.includes("daemon run")
+export function looksLikeWaDaemon(
+  pid: number,
+  cmd: string | null = processCommand(pid),
+  identity: DaemonIdentity = {},
+): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || cmd === null) return false
+  const trimmed = cmd.trim()
+  const suffix = " daemon run"
+  if (!trimmed.endsWith(suffix)) return false
+  const head = trimmed.slice(0, -suffix.length)
+  if (head.length === 0) return false
+
+  const self = selfIdentity()
+  const expected: Required<DaemonIdentity> = {
+    execPath: identity.execPath !== undefined ? canonicalPath(identity.execPath) : self.execPath,
+    nodePath: identity.nodePath !== undefined ? canonicalPath(identity.nodePath) : self.nodePath,
+    mainPath: identity.mainPath !== undefined ? canonicalPath(identity.mainPath) : self.mainPath,
+  }
+  if (expected.execPath !== null) {
+    const exe = canonicalPath(head)
+    if (exe !== null && exe === expected.execPath) {
+      if (alive(pid) && processExecutable(pid) !== expected.execPath) return false
+      return isWaDaemonArgv([exe, "daemon", "run"], expected)
+    }
+  }
+  if (expected.nodePath !== null && expected.mainPath !== null) {
+    const marker = ` ${expected.mainPath}`
+    if (head.endsWith(marker)) {
+      const nodeExe = canonicalPath(head.slice(0, -marker.length))
+      if (nodeExe !== null && nodeExe === expected.nodePath) {
+        if (alive(pid) && processExecutable(pid) !== expected.nodePath) return false
+        return isWaDaemonArgv([nodeExe, expected.mainPath, "daemon", "run"], expected)
+      }
+    }
+  }
+  return false
 }
 
 /** Start the hub detached and wait (up to waitMs) for its socket. */

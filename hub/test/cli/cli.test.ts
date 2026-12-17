@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { HubClient, HubError, readToken } from "../../src/cli/hubclient.ts"
 import { socketPath, tokenPath } from "../../src/cli/paths.ts"
@@ -272,6 +272,64 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
       assert.deepEqual(hub.requests[0]?.params, { events: ["message", "draft.put"] })
     },
   )
+})
+
+function fileTree(root: string, base = root): { path: string; type: string }[] {
+  if (!existsSync(root)) return []
+  if (!statSync(root).isDirectory()) return [{ path: relative(base, root) || ".", type: "file" }]
+  const out: { path: string; type: string }[] = []
+  for (const name of readdirSync(root).sort()) {
+    const path = join(root, name)
+    const stat = lstatSync(path)
+    const item = stat.isDirectory() ? "directory" : stat.isSocket() ? "socket" : "file"
+    out.push({ path: relative(base, path), type: item })
+    if (stat.isDirectory()) out.push(...fileTree(path, base))
+  }
+  return out
+}
+
+test("unknown command rejects before ensureHub or any filesystem side effect", async () => {
+  const iso = mkdtempSync(join(tmpdir(), "wa-cli-unknown-"))
+  for (const part of ["home", "state", "run", "config", "tmp"]) mkdirSync(join(iso, part), { recursive: true })
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    HOME: join(iso, "home"),
+    XDG_STATE_HOME: join(iso, "state"),
+    XDG_RUNTIME_DIR: join(iso, "run"),
+    XDG_CONFIG_HOME: join(iso, "config"),
+    TMPDIR: join(iso, "tmp"),
+    WA_SOCKET: join(iso, "run", "hub.sock"),
+    WA_SIDECAR_SOCKET: join(iso, "run", "sidecar.sock"),
+    WA_SESSION_DB: join(iso, "state", "session.db"),
+    WA_SIDECAR_BIN: "",
+    WA_AUTOSTART: "1",
+  }
+  try {
+    const before = fileTree(iso)
+    const res = await new Promise<RunResult>((resolveRun) => {
+      const child = spawn(process.execPath, [MAIN, "release-unknown-command"], { env, stdio: ["ignore", "pipe", "pipe"] })
+      let stdout = ""
+      let stderr = ""
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")))
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")))
+      child.on("close", (code) => resolveRun({ code: code ?? -1, stdout, stderr }))
+    })
+    assert.equal(res.code, 1)
+    assert.match(res.stderr, /unknown command "release-unknown-command"/)
+    assert.deepEqual(fileTree(iso), before, "unknown command must not create daemons, sockets, pid files, tokens, logs, or session DBs")
+    for (const rel of [
+      "state/wa",
+      "state/wa/hub.pid",
+      "state/wa/hub.log",
+      "run/hub.sock",
+      "run/sidecar.sock",
+      "state/session.db",
+    ]) {
+      assert.equal(existsSync(join(iso, rel)), false, `${rel} must not be created`)
+    }
+  } finally {
+    rmSync(iso, { recursive: true, force: true })
+  }
 })
 
 test("HubClient maps error codes to exit codes", () => {
