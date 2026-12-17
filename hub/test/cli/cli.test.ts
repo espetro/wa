@@ -229,34 +229,40 @@ test("watch streams NDJSON events to stdout until the hub closes", async () => {
         stdio: ["ignore", "pipe", "pipe"],
       })
       let stdout = ""
-      let sawInitial = false
-      let sawReaction = false
+      let stderr = ""
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf8")
+      })
+      const waiters: { match: (s: string) => boolean; resolve: () => void }[] = []
+      // Event-driven rather than polled: a setTimeout loop starves under
+      // Node 24's test runner and times out the whole file.
+      const waitFor = (match: (s: string) => boolean, what: string) =>
+        new Promise<void>((resolve, reject) => {
+          if (match(stdout)) {
+            resolve()
+            return
+          }
+          const timer = setTimeout(() => reject(new Error(`timeout waiting for ${what}: ${stdout} ${stderr}`)), 5000)
+          waiters.push({
+            match,
+            resolve: () => {
+              clearTimeout(timer)
+              resolve()
+            },
+          })
+        })
       child.stdout.on("data", (d: Buffer) => {
         stdout += d.toString("utf8")
-        if (stdout.trim().split("\n").length >= 2) sawInitial = true
-        if (stdout.includes("reaction")) sawReaction = true
-      })
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`timeout waiting for events: ${stdout}`)), 3000)
-        const check = () => {
-          if (sawInitial) {
-            clearTimeout(timer)
-            resolve()
-          } else setTimeout(check, 20)
+        for (const w of waiters.slice()) {
+          if (w.match(stdout)) {
+            waiters.splice(waiters.indexOf(w), 1)
+            w.resolve()
+          }
         }
-        check()
       })
+      await waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "events")
       hub.push({ type: "reaction", chat: "p_1", messageId: "m3", emoji: "ok", from: "p_a" })
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`timeout waiting for reaction: ${stdout}`)), 3000)
-        const check = () => {
-          if (sawReaction) {
-            clearTimeout(timer)
-            resolve()
-          } else setTimeout(check, 20)
-        }
-        check()
-      })
+      await waitFor((s) => s.includes("reaction"), "reaction")
       child.kill("SIGINT")
       const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? -1)))
       rmSync(iso, { recursive: true, force: true })

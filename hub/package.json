@@ -6,7 +6,7 @@
     "wa": "src/cli/main.ts"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/**/*.test.ts\"",
     "start": "node src/cli/main.ts",
     "preview": "node scripts/tui-web.ts",
     "i18n:validate": "intl-ai config validate",

@@ -81,7 +81,9 @@ jobs:
             "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
           echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
           tar -xzf "$tarball"
-          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+          sudo mkdir -p /opt/scriptc
+          sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
+          sudo ln -sf /opt/scriptc/bin/scriptc /usr/local/bin/scriptc
           scriptc --version
       - name: Install dependencies
         working-directory: hub
@@ -121,7 +123,9 @@ jobs:
             "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
           echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
           tar -xzf "$tarball"
-          sudo install -m 0755 scriptc /usr/local/bin/scriptc
+          sudo mkdir -p /opt/scriptc
+          sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
+          sudo ln -sf /opt/scriptc/bin/scriptc /usr/local/bin/scriptc
       - name: Install dependencies
         working-directory: hub
         run: pnpm install --frozen-lockfile

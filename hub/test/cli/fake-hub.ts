@@ -126,9 +126,13 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
         sock.write(JSON.stringify({ id: req.id, result: { id: "tok_1", profile: req.params?.profile, token: "new-token" } }) + "\n")
         return
       case "subscribe": {
-        sock.write(JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n")
-        subscribers.add(sock)
-        for (const ev of events) sock.write(JSON.stringify(ev) + "\n")
+        // Flush the ack before pushing initial events. Writing them in the
+        // same tick coalesces them into one TCP chunk, which the client reads
+        // before `subscribe()` has registered its event handler.
+        sock.write(JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n", () => {
+          subscribers.add(sock)
+          for (const ev of events) sock.write(JSON.stringify(ev) + "\n")
+        })
         return
       }
       default:
