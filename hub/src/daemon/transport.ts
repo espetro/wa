@@ -1,12 +1,12 @@
 // Transport: the daemon's only I/O edge. Unix socket NDJSON today; a named
 // pipe or loopback transport can implement the same interface later.
 
-import { mkdirSync, rmSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { connect, createServer } from "node:net"
 import type { Server, Socket } from "node:net"
 import { randomBytes } from "node:crypto"
-import { chmodSecure } from "../platform.ts"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
 import {
   parseHandshake,
   readHubAddr,
@@ -104,7 +104,7 @@ export class UnixSocketTransport implements Transport {
 
   listen(sockPath: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      mkdirSync(dirname(sockPath), { recursive: true, mode: 0o700 })
+      mkdirSecure(dirname(sockPath))
       try {
         chmodSecure(dirname(sockPath), 0o700)
       } catch {
@@ -212,7 +212,7 @@ export class TcpTransport implements Transport {
           return
         }
         try {
-          mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 })
+          mkdirSecure(dirname(endpoint))
           writeHubAddr(endpoint, { host: this.opts.host ?? "127.0.0.1", port, token: this.token })
         } catch (e) {
           reject(e instanceof Error ? e : new Error(String(e)))
