@@ -304,6 +304,22 @@ jobs:
             sha256sum "$f" > "$f.sha256"
           done
           cp ../install.sh ../install.ps1 .
+          # The attach step uploads dist/wa-*, so the set of files behind that
+          # glob has to be exactly what we ship: 5 binaries, 5 tarballs and a
+          # .sha256 next to each of those 10 files. Anything else in dist/ is
+          # a leftover that the glob would pick up.
+          shipped=("wa-${VERSION}-"*)
+          if [ "${#shipped[@]}" -ne 20 ]; then
+            echo "::error::expected 20 release assets (5 binaries, 5 tarballs, 10 checksums), found ${#shipped[@]}"
+            printf '%s\n' "${shipped[@]}"
+            exit 1
+          fi
+          all=(*)
+          if [ "${#all[@]}" -ne 23 ]; then
+            echo "::error::expected 23 files in dist (20 assets, SHA256SUMS, install.sh, install.ps1), found ${#all[@]}"
+            printf '%s\n' "${all[@]}"
+            exit 1
+          fi
           cat SHA256SUMS
 
       - name: Verify binary checksums
@@ -316,24 +332,97 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          sh -n install.sh
-          shellcheck install.sh
+          if ! command -v python3 >/dev/null 2>&1; then
+            echo "::error::python3 is required to serve the staged release artifacts"
+            exit 1
+          fi
+          # Validate the bytes we attach, and prove they are the reviewed ones.
+          cmp -s install.sh dist/install.sh || { echo "::error::dist/install.sh differs from install.sh"; exit 1; }
+          cmp -s install.ps1 dist/install.ps1 || { echo "::error::dist/install.ps1 differs from install.ps1"; exit 1; }
+          sh -n dist/install.sh
+          shellcheck dist/install.sh
           python3 -m http.server 18765 --bind 127.0.0.1 --directory dist >/tmp/wa-http.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          work="$(mktemp -d)"
-          PATH="/usr/bin:/bin" sh install.sh \
-            --base-url "http://127.0.0.1:18765" \
-            --download-only \
-            --install-dir "$work/bin"
-          grep -q "wa-${VERSION}-linux-x64-gnu.tar.gz" <(ls "$work/bin")
-          if PATH="/usr/bin:/bin" sh install.sh \
-            --base-url "http://127.0.0.1:18765" \
-            --libc bogus \
-            --install-dir "$work/bin" 2>/dev/null; then
-            echo "::error::install.sh accepted an invalid libc"
+          # The server needs a moment to bind the port; a refused connection
+          # used to fail the whole release run.
+          ready=0
+          deadline=$((SECONDS + 30))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:18765/SHA256SUMS" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::the fixture server never came up on port 18765"
+            cat /tmp/wa-http.log || true
             exit 1
           fi
+          work="$(mktemp -d)"
+          if ! PATH="/usr/bin:/bin" sh dist/install.sh \
+            --version "$VERSION" \
+            --base-url "http://127.0.0.1:18765" \
+            --download-only \
+            --install-dir "$work/bin" >"$work/install.log" 2>&1; then
+            echo "::error::install.sh failed against the staged artifacts"
+            cat "$work/install.log"
+            exit 1
+          fi
+          cat "$work/install.log"
+          grep -q "Verified SHA-256:" "$work/install.log" || {
+            echo "::error::install.sh did not report a verified checksum"
+            cat "$work/install.log"
+            exit 1
+          }
+          # --download-only must leave the archive it verified in the install
+          # dir, so the check proves a download happened instead of matching a
+          # path the installer only printed. The asset name depends on the
+          # runner arch, so assert on what was actually downloaded and that it
+          # still matches the staged checksum.
+          archives=()
+          for f in "$work/bin"/wa-*.tar.gz; do
+            [ -f "$f" ] && archives+=("$f")
+          done
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one downloaded archive in $work/bin, found ${#archives[@]}"
+            ls -1 "$work/bin" || true
+            exit 1
+          fi
+          name="$(basename "${archives[0]}")"
+          if [ ! -f "dist/${name}.sha256" ]; then
+            echo "::error::the downloaded archive $name has no staged checksum"
+            exit 1
+          fi
+          if ! (cd dist && sha256sum -c -- "${name}.sha256") >"$work/sums.log" 2>&1; then
+            echo "::error::the downloaded archive $name does not match its staged checksum"
+            cat "$work/sums.log"
+            exit 1
+          fi
+          grep -q ': OK$' "$work/sums.log" || {
+            echo "::error::the staged checksum for $name was not verified"
+            cat "$work/sums.log"
+            exit 1
+          }
+          echo "::notice::downloaded and verified $name"
+          if PATH="/usr/bin:/bin" sh dist/install.sh \
+            --version "$VERSION" \
+            --base-url "http://127.0.0.1:18765" \
+            --libc bogus \
+            --install-dir "$work/bin" >"$work/libc.log" 2>&1; then
+            echo "::error::install.sh accepted an invalid libc"
+            cat "$work/libc.log"
+            exit 1
+          fi
+          # Linux rejects the value, other platforms reject the flag; either
+          # way the installer must refuse it.
+          grep -Eq "must be 'gnu' or 'musl'|--libc only applies to Linux" "$work/libc.log" || {
+            echo "::error::install.sh did not report the libc rejection"
+            cat "$work/libc.log"
+            exit 1
+          }
+          cat "$work/libc.log"
 
       - name: Attach to the GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
