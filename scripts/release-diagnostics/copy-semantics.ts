@@ -11,6 +11,7 @@ const wide = {
   isAtEnd: () => false,
   scroll: () => "viewport",
   wheel: () => 0,
+  wrapped: false,
 }
 
 function intercept(api: NarrowApi): void {

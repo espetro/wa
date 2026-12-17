@@ -276,7 +276,7 @@ export function hintsFor(keymap: Keymap, hints: readonly (readonly [string, stri
   return hintParts(keymap, hints).join(" · ")
 }
 
-export function hintParts(keymap: Keymap, hints: readonly (readonly [string, string])[]): string[] {
+export function hintParts(keymap: { bindings: Partial<Record<ActionId, string[]>> }, hints: readonly (readonly [string, string])[]): string[] {
   const parts: string[] = []
   for (const [key, label] of hints) {
     const bound = keymap.bindings[key as ActionId]
