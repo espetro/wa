@@ -1,6 +1,6 @@
 // `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its socket is down.
 
-import { spawn } from "node:child_process"
+import { spawn, execFileSync } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { join } from "node:path"
@@ -52,6 +52,44 @@ function alive(pid: number): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * The command line of a process, or null when it cannot be read.
+ * Linux: /proc/<pid>/cmdline. Elsewhere (macOS): `ps -o command=`.
+ */
+export function processCommand(pid: number): string | null {
+  try {
+    const raw = readFileSync(`/proc/${pid}/cmdline`, "utf8")
+    if (raw.length > 0) return raw.split("\0").filter(Boolean).join(" ")
+  } catch {
+    // not Linux, or the process is gone
+  }
+  try {
+    const out = execFileSync("ps", ["-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    const line = out.trim()
+    return line.length > 0 ? line : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * True when the pid still looks like this wa hub daemon.
+ *
+ * `hub.pid` can outlive the daemon it names: the pid is recycled by the OS,
+ * so signalling it blindly would kill an unrelated process. When the command
+ * line can be read, it must mention wa's own `daemon run` entry point. When
+ * the platform gives us no way to read it, we refuse to signal and treat the
+ * pid file as stale.
+ */
+export function looksLikeWaDaemon(pid: number, cmd: string | null = processCommand(pid)): boolean {
+  if (cmd === null) return false
+  if (!cmd.includes("daemon")) return false
+  return /(^|[\s/])run([\s]|$)/.test(cmd) || cmd.includes("daemon run")
 }
 
 /** Start the hub detached and wait (up to waitMs) for its socket. */
@@ -110,7 +148,17 @@ export async function runDaemon(args: string[]): Promise<number> {
     case "stop": {
       const pid = readPid()
       if (pid === null || !alive(pid)) {
+        try {
+          unlinkSync(pidFile())
+        } catch {}
         process.stdout.write("hub not running\n")
+        return 0
+      }
+      if (!looksLikeWaDaemon(pid)) {
+        try {
+          unlinkSync(pidFile())
+        } catch {}
+        process.stdout.write(`hub not running (removed stale pid file for unrelated pid ${pid})\n`)
         return 0
       }
       process.kill(pid, "SIGTERM")
