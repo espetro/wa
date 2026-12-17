@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, "agent/release-single-binary"]
+    branches: [main, "agent/release-single-binary", "agent/windows-native"]
   pull_request:
 
 permissions:
@@ -344,3 +344,75 @@ jobs:
       - name: Run the coverage gate
         working-directory: hub
         run: node ../scripts/scriptc-gate.mjs
+
+  # The Windows port is a port in progress: the compiled runtime has no unix
+  # socket there, so the hub serves a loopback TCP endpoint and publishes it
+  # in an address file. This job builds wa.exe natively on windows-latest,
+  # runs the Go sidecar's tests as Windows binaries, and drives the built
+  # binary through scripts/windows-smoke.sh.
+  #
+  # Every download is pinned by SHA-256: scriptc and zig. The scriptc
+  # archive carries the runtime pack for its own platform, so the build needs
+  # nothing else.
+  windows:
+    name: windows binary (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ZIG_VERSION: "0.14.1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tarball = "scriptc-$env:SCRIPTC_VERSION-win32-x64-msvc.tar.gz"
+          $url = "https://github.com/vercel-labs/scriptc/releases/download/v$env:SCRIPTC_VERSION/$tarball"
+          Invoke-WebRequest -Uri $url -OutFile $tarball
+          $hash = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "88e8b15e6113299f081078a3b5fcb717c03bea02212e0c5866b20aceb3de67b1") {
+            throw "scriptc checksum mismatch: $hash"
+          }
+          $dest = Join-Path $env:RUNNER_TEMP "scriptc"
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          tar -xzf $tarball -C $dest
+          "$dest\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Install zig ${{ env.ZIG_VERSION }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = "zig-windows-x86_64-$env:ZIG_VERSION.zip"
+          $url = "https://ziglang.org/download/$env:ZIG_VERSION/$zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c") {
+            throw "zig checksum mismatch: $hash"
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP\zig-windows-x86_64-$env:ZIG_VERSION" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Vet the Go sidecar on Windows
+        working-directory: sidecar
+        run: go vet ./...
+      - name: Test the Go sidecar on Windows
+        working-directory: sidecar
+        run: go test ./...
+      - name: Build wa.exe
+        shell: bash
+        env:
+          SCRIPTC_TARGET: x86_64-windows-gnu
+        run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
+      - name: Run the smoke test against wa.exe
+        shell: bash
+        run: bash scripts/windows-smoke.sh ./dist/wa.exe
