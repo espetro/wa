@@ -490,7 +490,7 @@ test("the mouse picks a chat in the list and the wheel scrolls the thread", asyn
 test("the connection state is in the status bar and a dropped hub reconnects", async () => {
   const h = await harness()
   try {
-    assert.ok(h.screen().join("\n").includes("connected"))
+    assert.ok(h.screen().join("\n").includes("ready"))
     h.hub.dropConnections()
     await new Promise<void>((resolve) => setTimeout(resolve, 120))
     h.app.settle()

@@ -147,7 +147,7 @@ test("every catalog has exactly the English keys with the same placeholders", ()
 })
 
 test("every catalog message formats for sample values without throwing or leaking ICU syntax", () => {
-  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1" }
+  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1", percent: 40, attempt: 2, when: "Today 14:03", account: "a", path: "/p" }
   for (const locale of ALL) {
     const { t } = createI18n({ locale, env: {} })
     for (const key of Object.keys(catalogFor("en"))) {
@@ -187,12 +187,22 @@ test("plurals follow each language's CLDR rules", () => {
   assert.equal(count("pt-BR", "notice.copied", 1), "1 mensagem copiada")
 })
 
-test("plural audit: only status.chats and notice.copied pluralize; other numbers stay bare", () => {
+test("plural audit: counted nouns pluralize; bare numbers and unit abbreviations stay plain", () => {
   const en = catalogFor("en")
   const counted = Object.entries(en).filter(([, message]) => /\{(count|seconds)\b/.test(message))
-  assert.deepEqual(counted.map(([key]) => key).sort(), ["composer.queued", "hint.copySelected", "notice.copied", "status.chats"])
+  assert.deepEqual(counted.map(([key]) => key).sort(), [
+    "composer.queued",
+    "health.line.historyChunks",
+    "health.line.keepalive",
+    "health.line.offlinePending",
+    "health.line.reconnectNext",
+    "hint.copySelected",
+    "notice.copied",
+    "status.chats",
+  ])
+  const plural = new Set(["notice.copied", "status.chats", "health.line.historyChunks", "health.line.keepalive", "health.line.offlinePending"])
   for (const [key, message] of counted) {
-    assert.equal(message.includes(", plural,"), key === "notice.copied" || key === "status.chats", key)
+    assert.equal(message.includes(", plural,"), plural.has(key), key)
   }
 })
 
@@ -222,7 +232,7 @@ test("the TUI speaks Spanish in its chrome and never translates chat data", asyn
     await controller.start()
     app.settle()
     const text = app.screen().join("\n")
-    assert.ok(text.includes("conectado"), "status")
+    assert.ok(text.includes("listo"), "status")
     assert.ok(/\d+ chats/.test(text), "plural count")
     assert.ok(text.includes("abrir") && text.includes("ayuda"), "footer hints")
     assert.ok(text.includes("family-ppas"), "chat names are data")
@@ -286,7 +296,19 @@ test("table-driven date formatter matches CLDR short-month forms for every shipp
 
 test("the native ICU subset formatter matches intl-messageformat on every catalog entry", () => {
   const counts = [0, 1, 2, 3, 5, 11, 20, 21, 100, 1_000_000]
-  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1" }
+  const values = {
+    count: 2,
+    agent: "bot",
+    error: "e",
+    seconds: 3,
+    phone: "+1",
+    id: "m1",
+    account: "Test Phone",
+    attempt: 3,
+    path: "/tmp/wa.log",
+    percent: 40,
+    when: "2026-03-03 12:00",
+  }
   for (const locale of ALL) {
     const catalog = catalogFor(locale)
     for (const [key, message] of Object.entries(catalog)) {

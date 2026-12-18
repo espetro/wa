@@ -19,9 +19,10 @@ Every connection sends `auth` on its first request (a token). Tokens map to a pr
 
 Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 
-- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, reason}`
+- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, reason, state}` (`state` is additive: the health state, see `health`)
 
 `sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the socket). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
+- `health` -> structured client health (below). Read-only, every profile.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
 - `read {chat, limit?, before?}` -> messages
 - `search {query, chat?, limit?}` -> messages
@@ -44,3 +45,36 @@ Admin (human only): `token.create {profile}`, `token.revoke {id}`, `profiles.lis
 ## Audit and logs
 
 Every request writes one AuditEntry (no bodies, no raw jids) to `$XDG_STATE_HOME/wa/audit.jsonl`. Debug logs use the same redaction.
+
+## Client health (`health`)
+
+`status` keeps its legacy shape (plus the additive `state`), so old clients keep working. `health` is a separate method rather than a changed `status`: a client that needs the detail calls it, and `wa status`, the MCP `wa_status` tool and the TUI fall back to `status` when a hub answers `bad_request` "unknown method".
+
+```
+-> {"id":1,"method":"health","auth":"<token>"}
+<- {"id":1,"result":{"v":1,"state":"reconnecting","source":"sidecar","connected":false,"logged_in":true,
+    "since":1800000000,"now":1800000180,"send_allowed":true,"profile":"human",
+    "account":{"jid":"...","push_name":"..."},
+    "last_connected":1799996400,"last_disconnect":1799999958,
+    "last_error":{"message":"...","code":"connect_failed","at":1799999990,"permanent":false},
+    "reconnect":{"active":true,"attempt":3,"backoff_ms":8000,"next_at":1800000006},
+    "sync":{"offline_pending":0,"offline_done":true,"history_chunks":4,"history_progress":100},
+    "warnings":[],"keepalive":{"errors":0},
+    "hint":"...","summary":"reconnecting (attempt 3) since ...",
+    "diagnostics":{"hub_socket":"...","sidecar_socket":"...","state_dir":"...","hub_log":"..."}}}
+```
+
+States (one primary state; the orthogonal facts stay in the detail fields):
+
+- `logged_out`: no linked session. Pair (`wa onboard`, or `L` in the TUI).
+- `connecting`: first connect of this sidecar run.
+- `reconnecting`: dropped, retrying with exponential backoff (2s up to 30s, never gives up on its own).
+- `syncing`: connected, offline sync pending or history sync below 100% and recent.
+- `ready`: connected and idle. `warnings: ["keepalive_timeout"]` marks a connected but unstable link.
+- `error`: permanent failure (stream replaced, client outdated, temporary ban, store failure). It will not retry; `last_error.code` says which.
+- `sidecar_down`: hub-only state, the hub cannot reach the sidecar socket. `last_error.message` has the dial error.
+- `disconnected`: hub-only state for a sidecar without `health`: only `connected: false` is known (`source: "status-fallback"`, `warnings: ["sidecar_lacks_health"]`).
+
+Every state carries a `hint` (what to do) and a `summary` (one line). `source` is `sidecar`, `status-fallback` or `hub`.
+
+Privacy: agent profiles get the same state, errors and paths, but `account` (the linked jid and push name) is removed. `send_allowed` is true only for the human profile when the sidecar allows sends. `diagnostics` holds paths only, never content.

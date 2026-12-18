@@ -4,6 +4,7 @@
 // It exposes ONLY read and draft tools. There is deliberately no send or
 // approve tool: agents may prepare a draft, a human reviews and sends it.
 
+import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
@@ -34,8 +35,8 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "wa_status",
     description:
-      "Is the WhatsApp session connected, and does this profile allow sending? Read-only. " +
-      "The `sidecar` field says which of the three states the stack is in: connected, " +
+      "Client health, read-only. Returns state (logged_out, connecting, reconnecting, syncing, ready, error, sidecar_down, disconnected), connected, logged_in, since, last_error, reconnect and sync detail, a one-line summary, an actionable hint, diagnostics (socket and log paths) and whether this profile may send. Call it first when anything fails or looks empty. " +
+      "Against an older hub the `sidecar` field says which of the three states the stack is in: connected, " +
       "up (the sidecar answers but WhatsApp is not linked) or unreachable (nothing answers " +
       "on the socket). `reason` and `action` say what to do about it.",
     inputSchema: { type: "object", properties: {} },
@@ -143,9 +144,12 @@ export async function callTool(
 ): Promise<unknown> {
   switch (name) {
     case "wa_status": {
-      // Agents get the same device state the CLI shows, including the action
-      // a logged-out device needs: wa never re-pairs on its own.
-      const raw = await client.call("status")
+      // The hub's structured health when it has it. Against an older hub the
+      // legacy status is shaped the way the CLI shapes it, so agents get the
+      // device state and the action a logged-out device needs: wa never
+      // re-pairs on its own.
+      const raw = await fetchStatus(client)
+      if (asHealth(raw)) return raw
       return shapeStatus(readRawStatus(raw))
     }
     case "wa_chats": {

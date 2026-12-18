@@ -31,7 +31,8 @@
     "toggle_archived": "chats activos / archivados",
     "toggle_help": "ayuda",
     "top": "inicio",
-    "up": "arriba"
+    "up": "arriba",
+    "health": "salud del cliente y diagnóstico"
   },
   "composer": {
     "compose": "redactar",
@@ -60,7 +61,8 @@
     "discardQuestion": "¿Descartar el borrador de {agent}?",
     "discardTitle": "descartar borrador",
     "helpTitle": "teclas de wa",
-    "nothingToDiscard": "Nada que descartar"
+    "nothingToDiscard": "Nada que descartar",
+    "healthTitle": "Salud de WhatsApp"
   },
   "footer": {
     "auth": "r qr · c código · o cerrar sesión · esc cerrar",
@@ -71,7 +73,8 @@
     "filter": "escribe para filtrar · enter elegir · esc limpiar",
     "helpClose": "↑↓ desplazar · esc cerrar",
     "newline": "shift+enter nueva línea",
-    "send": "enter enviar"
+    "send": "enter enviar",
+    "health": "r actualizar · esc cerrar"
   },
   "help": {
     "emoji": "En el editor, escribe :sm (2+ letras) para el selector de emojis; ↑↓ elige, enter inserta.",
@@ -95,7 +98,8 @@
     "pane": "panel",
     "quit": "salir",
     "read": "leído",
-    "unread": "no leídos"
+    "unread": "no leídos",
+    "health": "salud"
   },
   "list": {
     "empty": "sin chats",
@@ -139,7 +143,20 @@
     "offline": "sin conexión",
     "profileHuman": "humano",
     "profileReadOnly": "solo lectura",
-    "reconnecting": "reconectando…"
+    "reconnecting": "reconectando…",
+    "wa": {
+      "connecting": "conectando con WhatsApp…",
+      "disconnected": "desconectado",
+      "error": "error",
+      "loggedOut": "sin vincular",
+      "ready": "listo",
+      "readyShaky": "listo (enlace inestable)",
+      "reconnecting": "reconectando…",
+      "reconnectingAttempt": "reconectando… (intento {attempt})",
+      "sidecarDown": "sidecar de WhatsApp caído",
+      "syncing": "sincronizando",
+      "syncingPercent": "sincronizando {percent}%"
+    }
   },
   "transcript": {
     "empty": "sin mensajes",
@@ -149,5 +166,45 @@
     "today": "Hoy",
     "yesterday": "Ayer",
     "you": "tú"
+  },
+  "health": {
+    "hint": {
+      "connecting": "Conectando con WhatsApp. Si tarda más de un minuto, revisa la red y los registros.",
+      "disconnected": "Sin conexión con WhatsApp, y este sidecar no puede decir por qué. Revisa la red y el registro del sidecar.",
+      "error": "Fallo permanente: no se reintentará solo. Reinicia el sidecar tras corregir la causa; consulta los registros.",
+      "errorBanned": "WhatsApp suspendió temporalmente esta cuenta. Deja de enviar y espera a que expire la suspensión.",
+      "errorOutdated": "WhatsApp rechazó esta versión del cliente. Actualiza whatsapp-tui y recompila el sidecar.",
+      "errorReplaced": "Otro cliente tomó esta sesión. Cierra el otro cliente que usa la misma sesión y reinicia el sidecar.",
+      "loggedOut": "No hay ninguna sesión de WhatsApp vinculada. Pulsa L para vincular este dispositivo y escanea el código QR.",
+      "ready": "Conectado e inactivo. No hay nada que hacer.",
+      "readyOld": "Conectado. Este sidecar es antiguo y no informa de sincronización ni de errores.",
+      "readyShaky": "Conectado, pero fallan los pings de keepalive: el enlace podría caerse pronto. Revisa la red.",
+      "reconnecting": "La conexión se cayó y se reintenta con espera creciente. No se puede enviar hasta que vuelva. Si persiste, revisa la red y los registros.",
+      "sidecarDown": "El hub no puede llegar al sidecar de WhatsApp. Inicia whatsapp-tui o ejecuta wa doctor.",
+      "syncing": "Conectado y poniéndose al día. Los chats y el historial pueden estar incompletos hasta que termine."
+    },
+    "line": {
+      "account": "cuenta: {account}",
+      "connectedNo": "conectado: no",
+      "connectedYes": "conectado: sí",
+      "history": "sincronización del historial: {percent}%",
+      "historyChunks": "{count, plural, one {# bloque de historial recibido} other {# bloques de historial recibidos}}",
+      "historyUnknown": "sincronización del historial: progreso desconocido",
+      "hubLog": "registro del hub: {path}",
+      "hubSocket": "socket del hub: {path}",
+      "keepalive": "{count, plural, one {# ping de keepalive fallido} other {# pings de keepalive fallidos}}",
+      "lastConnected": "última conexión: {when}",
+      "lastDisconnect": "última desconexión: {when}",
+      "lastError": "último error ({when}):",
+      "linkedNo": "sesión vinculada: no",
+      "linkedYes": "sesión vinculada: sí",
+      "offlinePending": "{count, plural, one {# evento sin conexión pendiente} other {# eventos sin conexión pendientes}}",
+      "oldSidecar": "Este sidecar es anterior a la salud estructurada: solo se sabe si está conectado o no.",
+      "reconnect": "intento de reconexión {attempt}",
+      "reconnectNext": "intento de reconexión {attempt}, el siguiente en {seconds} s",
+      "sidecarSocket": "socket del sidecar: {path}",
+      "since": "en este estado desde {when}"
+    },
+    "unknown": "Este hub no informa de la salud del cliente. Actualiza el hub (demonio wa) para ver detalles."
   }
 }

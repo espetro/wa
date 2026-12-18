@@ -1,5 +1,7 @@
 // Ports the hub depends on. Adapters implement them; the hub never imports an adapter directly.
 
+import type { NetHealth } from "./health.ts"
+
 export interface ChatSummary {
   chat: string // jid
   name: string
@@ -51,6 +53,8 @@ export interface NetworkStatus {
 export interface NetworkPort {
   readonly id: string // "wa"
   status(): Promise<NetworkStatus>
+  /** Structured client health. Optional: adapters without it fall back to `status`. */
+  health?(): Promise<NetHealth>
   chats(opts?: { limit?: number }): Promise<ChatSummary[]>
   messages(chat: string, opts?: { limit?: number; before?: string /* unix seconds as a string; the adapter drops non-numeric values */ }): Promise<NetMessage[]>
   search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>
@@ -59,22 +63,4 @@ export interface NetworkPort {
   /** Async iterable of events; ends when the connection to the sidecar drops. */
   events(): AsyncIterable<NetEvent>
   close(): Promise<void>
-}
-
-export interface Clock {
-  now(): number // unix seconds
-}
-
-export interface AuditEntry {
-  ts: number
-  actor: string // client or profile name
-  action: string // "read" | "search" | "draft.put" | "send" | ...
-  chatAlias?: string // aliased, never raw jid
-  size?: number // bytes or count, never content
-  allowed: boolean
-  reason?: string
-}
-
-export interface AuditPort {
-  record(e: AuditEntry): void
 }

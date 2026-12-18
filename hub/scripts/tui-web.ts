@@ -1,7 +1,8 @@
 // Dev tool: preview the real wa TUI in a browser, against SYNTHETIC fixture data only.
 //
-//   node scripts/tui-web.ts [--port 5273] [--cols 120] [--rows 36] [--lang es]
-//   env: WA_PREVIEW_PORT, WA_PREVIEW_COLS, WA_PREVIEW_ROWS, WA_LANG
+//   node scripts/tui-web.ts [--port 5273] [--cols 120] [--rows 36] [--lang es] [--health ready|cycle|<state>]
+//   env: WA_PREVIEW_PORT, WA_PREVIEW_COLS, WA_PREVIEW_ROWS, WA_LANG, WA_PREVIEW_HEALTH
+//   GET /health?state=<state> switches the fake client health live (see docs/PREVIEW.md)
 //
 // The TUI runs inside createTestApp (as test/tui/tui.test.ts does) against the tests' fake hub on a
 // throwaway unix socket in a temp dir, seeded by test/tui/fixture.ts. The styled cell grid is
@@ -14,6 +15,7 @@
 import * as http from "node:http"
 import { createTestApp } from "tui"
 import { createTui } from "../src/tui/main.ts"
+import { HEALTH_STATES, type HealthState } from "../src/health.ts"
 import { TUI_TOKEN, startFakeHubExt } from "../test/tui/fake-hub-ext.ts"
 import { fixtureOptions } from "../test/tui/fixture.ts"
 
@@ -37,13 +39,19 @@ const PORT = int(arg("port") ?? process.env["WA_PREVIEW_PORT"], 5273, 1, 65535)
 let COLS = int(arg("cols") ?? process.env["WA_PREVIEW_COLS"], 120, 20, 400)
 let ROWS = int(arg("rows") ?? process.env["WA_PREVIEW_ROWS"], 36, 4, 200)
 const LANG = arg("lang")
+const HEALTH_ARG = arg("health") ?? process.env["WA_PREVIEW_HEALTH"] ?? "ready"
+const isState = (v: string | null | undefined): v is HealthState => HEALTH_STATES.includes(v as HealthState)
+if (HEALTH_ARG !== "cycle" && !isState(HEALTH_ARG)) {
+  process.stderr.write(`unknown --health ${HEALTH_ARG}; use cycle or one of ${HEALTH_STATES.join(", ")}\n`)
+  process.exit(2)
+}
 // Grid cells that are not plain ASCII are sent as CELL + width digit + text + CELL_END, so the page can pin the
 // whole cell (a base plus its combining marks) to its column width.
 const CELL = "\uE000"
 const CELL_END = "\uE002"
 
-const hub = await startFakeHubExt(fixtureOptions())
-const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN })
+const hub = await startFakeHubExt({ ...fixtureOptions(), health: isState(HEALTH_ARG) ? HEALTH_ARG : "ready" })
+const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN, healthPollMs: 500 })
 const app = createTestApp({
   columns: COLS,
   rows: ROWS,
@@ -252,6 +260,16 @@ const server = http.createServer((req, res) => {
     res.end(PAGE)
     return
   }
+  if (req.method === "GET" && url.pathname === "/health") {
+    const wanted = url.searchParams.get("state")
+    if (isState(wanted)) {
+      hub.health = wanted
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ state: wanted }))
+    } else {
+      res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "unknown state", states: HEALTH_STATES }))
+    }
+    return
+  }
   if (req.method === "GET" && url.pathname === "/favicon.ico") {
     res.writeHead(204).end()
     return
@@ -302,7 +320,9 @@ const server = http.createServer((req, res) => {
 })
 
 // The periodic repaint runTui does for the terminal, so ages and state stay fresh.
+let cycleAt = 0
 const tick = setInterval(() => {
+  if (HEALTH_ARG === "cycle" && ++cycleAt % 6 === 0) hub.health = HEALTH_STATES[(HEALTH_STATES.indexOf(hub.health) + 1) % HEALTH_STATES.length] ?? "ready"
   app.frame.redraw()
   app.settle()
   push()

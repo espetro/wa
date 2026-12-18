@@ -1,5 +1,6 @@
 // `wa` entry point: every subcommand is a thin client of the hub daemon.
 
+import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
@@ -17,10 +18,10 @@ import {
 const HELP = `wa — WhatsApp hub client
 
 Usage:
-  wa [--profile <name>] [--json] <command> [args]
+  wa [--profile <name>] [--json | --text] <command> [args]
 
 Commands:
-  status                        connection and permission status
+  status                        client health: logged in, connected, syncing, or what is wrong (--json for JSON)
   chats [--limit <n>]           list chats
   read <chat> [--limit <n>] [--before <id>]   read messages
   search <query> [--chat <chat>] [--limit <n>]  search messages
@@ -50,6 +51,7 @@ const HUB_COMMANDS: ReadonlySet<string> = new Set(["status", "chats", "read", "s
 interface Flags {
   profile?: string
   json: boolean
+  text: boolean
   limit?: number
   before?: string
   chat?: string
@@ -70,7 +72,7 @@ interface Flags {
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
-  const flags: Flags = { json: false, help: false, dryRun: false, adoptSession: false }
+  const flags: Flags = { json: false, text: false, help: false, dryRun: false, adoptSession: false }
   const pos: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -80,6 +82,7 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
       return v
     }
     if (a === "--json") flags.json = true
+    else if (a === "--text") flags.text = true
     else if (a === "--help" || a === "-h") flags.help = true
     else if (a === "--profile") flags.profile = next()
     else if (a === "--limit") {
@@ -231,7 +234,8 @@ export async function run(argv: string[]): Promise<number> {
     throw new HubError("bad_request", `unknown command ${JSON.stringify(cmd)}\n${HELP}`)
   }
 
-  const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
+  // --text forces the human-readable output even when stdout is a pipe.
+  const json = jsonMode({ json: flags.json, tty: flags.text || Boolean(process.stdout.isTTY) })
   if (process.env.WA_AUTOSTART !== "0") {
     const { ensureHub } = await import("./daemon.ts")
     await ensureHub()
@@ -240,7 +244,10 @@ export async function run(argv: string[]): Promise<number> {
   try {
     switch (cmd) {
       case "status": {
-        const res = shapeStatus(readRawStatus(await client.call("status")))
+        // The hub's structured health when it has it; against an older hub
+        // the legacy status is shaped the same way the MCP tool shapes it.
+        const raw = await fetchStatus(client)
+        const res = asHealth(raw) ? raw : shapeStatus(readRawStatus(raw))
         if (json) emitJson(res)
         else renderStatus(res)
         break

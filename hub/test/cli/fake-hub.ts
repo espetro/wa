@@ -6,6 +6,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer, type Server, type Socket } from "node:net"
 
+import type { HealthState } from "../../src/health.ts"
+import { hubWire } from "../health-fixtures.ts"
+
 export const TOKEN = "test-token"
 
 export interface FakeHubOptions {
@@ -17,6 +20,8 @@ export interface FakeHubOptions {
   closeAfterSubscribe?: boolean
   /** Write the subscribe ack and the first events in one socket write. */
   coalesceSubscribeEvents?: boolean
+  /** Present this client health state on `health` (and `state` on `status`). Unset: an old hub that has no `health`. */
+  health?: HealthState
   /** Require this token; a wrong one answers `denied`. */
   token?: string
   /** Override the `status` result. */
@@ -115,6 +120,13 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
     switch (method) {
       case "status":
         sock.write(JSON.stringify({ id: req.id, result: opts.status ?? { connected: true, send_allowed: true, profile: "reader" } }) + "\n")
+        return
+      case "health":
+        if (!opts.health) {
+          sock.write(JSON.stringify({ id: req.id, error: { code: "bad_request", message: 'unknown method "health"' } }) + "\n")
+          return
+        }
+        sock.write(JSON.stringify({ id: req.id, result: hubWire(opts.health) }) + "\n")
         return
       case "chats":
         sock.write(JSON.stringify({ id: req.id, result: CHATS }) + "\n")

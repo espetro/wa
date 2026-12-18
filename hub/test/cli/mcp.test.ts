@@ -59,6 +59,7 @@ test("MCP handshake, tools/list and tools/call over handleRequest", async () => 
       })
       const statusResult = status?.result as { content: { type: string; text: string }[]; isError: boolean }
       assert.equal(statusResult.isError, false)
+      // a hub without `health`: the legacy shape, still carrying the device state
       assert.deepEqual(JSON.parse(statusResult.content[0]!.text), {
         connected: true,
         send_allowed: true,
@@ -183,4 +184,31 @@ test("MCP stdio end-to-end: `wa mcp` over pipes", async () => {
       await proc.dispose()
     }
   })
+})
+
+test("wa_status returns the structured health, summary and hint, read-only", async () => {
+  const hub = await startFakeHub({ health: "logged_out" })
+  try {
+    const client = new HubClient({ socket: hub.path, token: TOKEN })
+    const res = await handleRequest(client, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "wa_status", arguments: {} },
+    })
+    const r = res?.result as { isError: boolean; content: { text: string }[]; structuredContent: Record<string, any> }
+    assert.equal(r.isError, false)
+    const body = JSON.parse(r.content[0]!.text)
+    assert.deepEqual(body, r.structuredContent)
+    assert.equal(body.state, "logged_out")
+    assert.equal(body.logged_in, false)
+    assert.match(body.hint, /wa pair/)
+    assert.match(body.summary, /^logged_out since /)
+    assert.equal(body.v, 1)
+    assert.equal(body.send_allowed, true)
+    assert.deepEqual([...new Set(hub.requests.map((q) => q.method))], ["health"])
+    client.close()
+  } finally {
+    hub.close()
+  }
 })

@@ -5,6 +5,7 @@
 
 import { connect, type Socket } from "node:net"
 import { sidecarSocketPath } from "../cli/paths.ts"
+import { healthFromStatus, parseSidecarHealth, type NetHealth } from "../health.ts"
 import type {
   ChatSummary,
   NetEvent,
@@ -426,6 +427,19 @@ export class WaSidecar implements NetworkPort {
     // report it leaves the fact unknown, not false.
     if (typeof r.paired === "boolean") out.paired = r.paired
     return out
+  }
+
+  /** The sidecar's `health` method; an older sidecar without it is described from `status`. */
+  async health(): Promise<NetHealth> {
+    try {
+      const parsed = parseSidecarHealth(await this.request("health"))
+      if (parsed) return parsed
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (!/unknown method|unknown_method|not found/i.test(msg)) throw e
+    }
+    const st = await this.status()
+    return healthFromStatus(st.connected, Math.floor(Date.now() / 1000))
   }
 
   async chats(opts: { limit?: number } = {}): Promise<ChatSummary[]> {

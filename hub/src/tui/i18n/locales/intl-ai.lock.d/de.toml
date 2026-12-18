@@ -104,6 +104,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.health"]
+value = "Client-Zustand und Diagnose"
+source_hash = "0c167ac8c2df51c3de190af430aad7d4e9ea2c66"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
 [entries."action.leave_insert"]
 value = "zurück zu den Nachrichten"
 source_hash = "b9d3a0ab2912eafc8820795e1abf7db451427de0"
@@ -440,6 +448,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."dialog.healthTitle"]
+value = "WhatsApp-Zustand"
+source_hash = "4bf6f68b6201032f9627b474da7dade49f11a2a9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
 [entries."dialog.helpTitle"]
 value = "wa-Tasten"
 source_hash = "7fe819414b2db46942daffeee721918940607792"
@@ -504,6 +520,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."footer.health"]
+value = "r aktualisieren · esc schließen"
+source_hash = "5903a63b09d6283e3c71bd427448e21ac5120ef5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
 [entries."footer.helpClose"]
 value = "↑↓ scrollen · esc schließen"
 source_hash = "a56b751231438058a5d0027be7c582da8fdd6916"
@@ -527,6 +551,278 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."health.hint.connecting"]
+value = "Verbindung zu WhatsApp wird aufgebaut. Dauert es über eine Minute, prüfe Netzwerk und Logs."
+source_hash = "e8291ceb4e1eb36e8f90d7dcb1c72da1aa5df7bd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.disconnected"]
+value = "Nicht mit WhatsApp verbunden, und dieser Sidecar kann den Grund nicht nennen. Prüfe Netzwerk und Sidecar-Log."
+source_hash = "0c3315755269171316502c7cfb24247e145f14c1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.error"]
+value = "Dauerhafter Fehler: Es wird nicht von selbst neu versucht. Starte den Sidecar nach der Behebung neu; siehe Logs."
+source_hash = "7e3a34ca448bd299e0d4517670ad4ce23574f8ed"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorBanned"]
+value = "WhatsApp hat dieses Konto vorübergehend gesperrt. Höre mit dem Senden auf und warte, bis die Sperre abläuft."
+source_hash = "d57898961812bd9a71facdc600854a03ab342adf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorOutdated"]
+value = "WhatsApp hat diese Client-Version abgelehnt. Aktualisiere whatsapp-tui und baue den Sidecar neu."
+source_hash = "f3e83862fbc89b28a5d2a8f76d754bc2ac8654dc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorReplaced"]
+value = "Ein anderer Client hat diese Sitzung übernommen. Schließe den anderen Client mit derselben Sitzung und starte dann den Sidecar neu."
+source_hash = "7b8861e4982593c557d59ec8cd54b751ff24ebce"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.loggedOut"]
+value = "Keine verknüpfte WhatsApp-Sitzung. Drücke L, um dieses Gerät zu verknüpfen, und scanne den QR-Code."
+source_hash = "d2c19fb0e1785c3647e7a04347da395d646ac35b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.ready"]
+value = "Verbunden und im Leerlauf. Nichts zu tun."
+source_hash = "d91b35580ac738184d9bddfe6843d66c5bc805f1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.readyOld"]
+value = "Verbunden. Dieser Sidecar ist älter und meldet weder Sync- noch Fehlerdetails."
+source_hash = "5cdf80b3612142cc7d3b2eac5ca8ffb10a7e58a8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.readyShaky"]
+value = "Verbunden, aber die Keepalive-Pings schlagen fehl: Die Verbindung könnte bald abbrechen. Prüfe das Netzwerk."
+source_hash = "79105a7bb74b3a1eac86865f9cb434992db1e190"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.reconnecting"]
+value = "Die Verbindung ist abgebrochen und wird mit Backoff erneut versucht. Senden schlägt fehl, bis sie zurück ist. Bleibt es dabei, prüfe Netzwerk und Logs."
+source_hash = "ef988465dc320a4e0a3f5e82b8c3e7b6f5684c3c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.sidecarDown"]
+value = "Der Hub erreicht den WhatsApp-Sidecar nicht. Starte whatsapp-tui oder führe wa doctor aus."
+source_hash = "febf3d3cef53236d0a047f7551952719c33a7185"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.syncing"]
+value = "Verbunden und holt auf. Chats und Verlauf können unvollständig sein, bis es fertig ist."
+source_hash = "f2ab3521c759ef8b792dd40e8c5b9882165e71ee"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.account"]
+value = "Konto: {account}"
+source_hash = "fbbd3d314e78fec83f8acbb15c35dc5060b08dd6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.connectedNo"]
+value = "verbunden: nein"
+source_hash = "c6c0b9362dc23a56173dcd978c378e341786f062"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.connectedYes"]
+value = "verbunden: ja"
+source_hash = "8138b8b3f796651f94bb6d605c50c0cc85fe755e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.history"]
+value = "Verlaufssynchronisierung: {percent}%"
+source_hash = "f5d38ce377f4673ae2cbbecd1f3eaf23836deceb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.historyChunks"]
+value = "{count, plural, one {# Verlaufsblock empfangen} other {# Verlaufsblöcke empfangen}}"
+source_hash = "27bb6b045815855f839534adfd866d5e3e162beb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.historyUnknown"]
+value = "Verlaufssynchronisierung: Fortschritt unbekannt"
+source_hash = "823cba3d160200411eedc3c35d3caf25ef57001f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.hubLog"]
+value = "Hub-Log: {path}"
+source_hash = "506cfe2dab8a37d410f0bc7abe258b110bb052cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.hubSocket"]
+value = "Hub-Socket: {path}"
+source_hash = "a6ea157ecf3daebe1b446eb451ff0e44712817f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.keepalive"]
+value = "{count, plural, one {# Keepalive-Ping fehlgeschlagen} other {# Keepalive-Pings fehlgeschlagen}}"
+source_hash = "bd019c5fb53e055d349c934b9e3e618116fa72f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.lastConnected"]
+value = "zuletzt verbunden: {when}"
+source_hash = "de864a2840baeba0049bef7f869c6eb14439d9bc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.lastDisconnect"]
+value = "zuletzt getrennt: {when}"
+source_hash = "63dd9f349081dbc9847883c81416029e61603d10"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.lastError"]
+value = "letzter Fehler ({when}):"
+source_hash = "b149b97a7e62f754cb4c14c60d7be339e197e77c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.linkedNo"]
+value = "verknüpfte Sitzung: nein"
+source_hash = "27425d8ab602ae3fe13dd0c7803b380c1708e3d0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.linkedYes"]
+value = "verknüpfte Sitzung: ja"
+source_hash = "dd342c80303e4da160b0025966f1c5e80bc6eab8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.offlinePending"]
+value = "{count, plural, one {# Offline-Ereignis ausstehend} other {# Offline-Ereignisse ausstehend}}"
+source_hash = "b0461d44d89d593c5552b7d76fcefd45c423237c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.oldSidecar"]
+value = "Dieser Sidecar kennt keinen strukturierten Zustand: Nur verbunden oder nicht ist bekannt."
+source_hash = "9e5c94243978643c4c8d3e6340d7e7785c9a5552"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.reconnect"]
+value = "Wiederverbindungsversuch {attempt}"
+source_hash = "90c6dabf68eed8c40b5082a8326eba814340d25d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.reconnectNext"]
+value = "Wiederverbindungsversuch {attempt}, nächster in {seconds} s"
+source_hash = "a11cfd4f2a766221aa0ea39a8d3474206e871ccb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.sidecarSocket"]
+value = "Sidecar-Socket: {path}"
+source_hash = "5c69537b2af93e0007326c95422c8ce834e13619"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.since"]
+value = "in diesem Zustand seit {when}"
+source_hash = "482bf9c83da0a61d1bf8a7c92db4ff7a2584e1d4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.unknown"]
+value = "Dieser Hub meldet keinen Client-Zustand. Aktualisiere den Hub (wa-Daemon) für Details."
+source_hash = "577e0b58d04a77abf3d308be9005e3ca31287a5f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."help.emoji"]
 value = "Im Eingabefeld :sm (ab 2 Buchstaben) tippen, um die Emoji-Auswahl zu öffnen; ↑↓ wählt, enter fügt ein."
@@ -631,6 +927,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.health"]
+value = "Zustand"
+source_hash = "834b34f16f451e00f268dd5c8c81d16e3c020275"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."hint.help"]
 value = "Hilfe"
@@ -975,6 +1279,94 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.wa.connecting"]
+value = "verbinde mit WhatsApp…"
+source_hash = "f6a3046160207aeb92d43b41a7a63aa66a15d4b4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.disconnected"]
+value = "getrennt"
+source_hash = "e6cb995cfe0fe3233478f83be4bb662b2d0f2afe"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.error"]
+value = "Fehler"
+source_hash = "11f9578d05e6f7bb58a3cdd00107e9f4e3882671"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.loggedOut"]
+value = "nicht verknüpft"
+source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.ready"]
+value = "bereit"
+source_hash = "75c0533730caf1f78561c0883fb87bc8d98ef04b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.readyShaky"]
+value = "bereit (Verbindung instabil)"
+source_hash = "3edcbeaa0c4fa6be14b951794c27774662d16227"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.reconnecting"]
+value = "verbinde erneut…"
+source_hash = "6b1600447eb8f356235c28f31f7d6a32af4cd839"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.reconnectingAttempt"]
+value = "verbinde neu… (Versuch {attempt})"
+source_hash = "83a015506a7d96e930de9e06d98982fd3314331e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.sidecarDown"]
+value = "WhatsApp-Sidecar down"
+source_hash = "3a33533137e67b93f3a97fe6af5b469fd324062b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.syncing"]
+value = "synchronisiert"
+source_hash = "72df87062fe67d19fa805bcc5aa5fd2ea66ad36e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.syncingPercent"]
+value = "synchronisiert {percent}%"
+source_hash = "8a216ad343693e0c484a1f59357c5db452de9a38"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."transcript.empty"]
 value = "keine Nachrichten"
