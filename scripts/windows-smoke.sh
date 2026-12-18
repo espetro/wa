@@ -37,7 +37,8 @@ run() {
   shift
   "$@" &
   local pid=$!
-  ( sleep "$limit"; kill -9 "$pid" 2>/dev/null || true ) &
+  # The watchdog holds no pipe open: it must not keep the reader waiting.
+  ( sleep "$limit"; kill -9 "$pid" 2>/dev/null || true ) >/dev/null 2>&1 &
   local watchdog=$!
   local code=0
   wait "$pid" || code=$?
