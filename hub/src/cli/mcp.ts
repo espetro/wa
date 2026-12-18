@@ -28,7 +28,7 @@ import {
   validateAccountName,
   writeDefaultAccount,
 } from "./account.ts"
-import type { Field } from "../profile.ts"
+import type { Field, RawProfile } from "../profile.ts"
 
 const PROTOCOL_VERSION = "2025-03-26"
 // The version is the one baked into this binary, not a hardcoded string.
@@ -257,6 +257,37 @@ export interface McpOptions {
   write?: (line: string) => void
 }
 
+interface McpAccountSelection {
+  account: string
+  previous: string | null
+  path: string
+}
+
+interface McpAccountCreated {
+  account: string
+  role: string
+  maySend: boolean
+  profile: RawProfile
+}
+
+interface McpAccountUpdated {
+  account: string
+  updated: boolean
+  profile: RawProfile
+}
+
+interface McpAccountDeleted {
+  account: string
+  deleted: boolean
+  revokedTokens: string[]
+}
+
+interface McpTokenRevoked {
+  id: string
+  revoked: boolean
+  profile: string
+}
+
 /** The tool call dispatch: a tool name plus its arguments to a hub method. */
 export async function callTool(
   client: HubClient,
@@ -337,7 +368,8 @@ export async function callTool(
       assertMayActAs(name)
       const previous = resolveAccount(undefined)
       const path = writeDefaultAccount(name)
-      return { account: name, previous, path }
+      const selected: McpAccountSelection = { account: name, previous, path }
+      return selected
     }
     case "wa_account_create": {
       const name = strArg(args.account)
@@ -346,7 +378,8 @@ export async function callTool(
       assertAgentAccount(name)
       if (args.maySend === true) assertMaySend(name)
       const profile = createAccountProfile(name, capabilitiesFromArgs(args))
-      return { account: name, role: "agent", maySend: false, profile }
+      const created: McpAccountCreated = { account: name, role: "agent", maySend: false, profile }
+      return created
     }
     case "wa_account_update": {
       const name = strArg(args.account)
@@ -355,7 +388,8 @@ export async function callTool(
       assertAgentAccount(name)
       if (args.maySend === true) assertMaySend(name)
       const profile = updateAccountProfile(name, capabilitiesFromArgs(args))
-      return { account: name, updated: true, profile }
+      const updated: McpAccountUpdated = { account: name, updated: true, profile }
+      return updated
     }
     case "wa_account_delete": {
       const name = strArg(args.account)
@@ -371,7 +405,8 @@ export async function callTool(
         await client.call("token.revoke", { id: token.id })
       }
       removeAccountProfile(name)
-      return { account: name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
+      const deleted: McpAccountDeleted = { account: name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
+      return deleted
     }
     case "wa_token_list": {
       return readAgentTokens()
@@ -386,11 +421,23 @@ export async function callTool(
       const known = readAgentTokens().find((t) => t.id === id)
       if (!known) throw new HubError("not_found", `no such token: ${id}`)
       await client.call("token.revoke", { id })
-      return { id, revoked: true, profile: known.profile }
+      const revoked: McpTokenRevoked = { id, revoked: true, profile: known.profile }
+      return revoked
     }
     default:
       throw new HubError("not_found", `unknown tool ${JSON.stringify(name)}`)
   }
+}
+
+/** The known field names, so an unknown one is not a capability. */
+const FIELDS: string[] = ["text", "time", "sender", "media", "raw_ids"]
+
+function toFields(values: string[]): Field[] {
+  const out: Field[] = []
+  for (const value of values) {
+    if (FIELDS.includes(value)) out.push(value as Field)
+  }
+  return out
 }
 
 /** The capabilities a tool call asked for. */
@@ -399,7 +446,7 @@ function capabilitiesFromArgs(args: Record<string, unknown>): Capabilities {
   const readChats = strList(args.readChats)
   if (readChats.length > 0) caps.readChats = readChats
   const readFields = strList(args.readFields)
-  if (readFields.length > 0) caps.readFields = readFields as Field[]
+  if (readFields.length > 0) caps.readFields = toFields(readFields)
   const draftChats = strList(args.draftChats)
   if (draftChats.length > 0) caps.draftChats = draftChats
   const readWindow = strArg(args.readWindow)
@@ -408,8 +455,13 @@ function capabilitiesFromArgs(args: Record<string, unknown>): Capabilities {
 }
 
 function strList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.filter((v): v is string => typeof v === "string" && v.length > 0)
+  const out: string[] = []
+  if (!Array.isArray(value)) return out
+  const items = value as unknown[]
+  for (const item of items) {
+    if (typeof item === "string" && item.length > 0) out.push(item)
+  }
+  return out
 }
 
 /**

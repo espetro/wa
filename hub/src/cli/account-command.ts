@@ -74,10 +74,10 @@ export function capabilitiesFrom(flags: AccountFlags): Capabilities {
 
 function hasCapabilityFlags(flags: AccountFlags): boolean {
   return (
-    (flags.readChat && flags.readChat.length > 0) ||
+    (flags.readChat !== undefined && flags.readChat.length > 0) ||
     flags.readWindow !== undefined ||
-    (flags.readField && flags.readField.length > 0) ||
-    (flags.draftChat && flags.draftChat.length > 0)
+    (flags.readField !== undefined && flags.readField.length > 0) ||
+    (flags.draftChat !== undefined && flags.draftChat.length > 0)
   )
 }
 
@@ -150,6 +150,30 @@ export async function runAccountCommand(args: string[], flags: AccountFlags): Pr
   }
 }
 
+interface AccountDeleted {
+  name: string
+  deleted: boolean
+  revokedTokens: string[]
+}
+
+interface TokenRevoked {
+  id: string
+  revoked: boolean
+  profile: string
+}
+
+interface AccountUpdateResult {
+  name: string
+  updated: boolean
+}
+
+interface AccountSelection {
+  account: string
+  previous: string | null
+  token: boolean
+  path: string
+}
+
 function asJson(flags: AccountFlags): boolean {
   return jsonMode({ json: flags.json, tty: flags.text || Boolean(process.stdout.isTTY) })
 }
@@ -163,7 +187,7 @@ async function listAccounts(flags: AccountFlags, only: string[], statusOnly = fa
     accounts = collected.accounts
     source = collected.source
   } finally {
-    client?.close()
+    if (client) client.close()
   }
   if (only.length > 0) {
     const wanted = new Set(only)
@@ -244,7 +268,8 @@ async function updateAccount(name: string | undefined, flags: AccountFlags): Pro
     return 2
   }
   const restarted = await restartHub()
-  if (asJson(flags)) emitJson({ name, updated: true })
+  const updated: AccountUpdateResult = { name, updated: true }
+  if (asJson(flags)) emitJson(updated)
   else {
     process.stdout.write(`updated the account ${name}\n`)
     process.stdout.write(
@@ -276,7 +301,8 @@ async function selectAccount(name: string | undefined, flags: AccountFlags): Pro
   const path = writeDefaultAccount(name)
   const hasToken = readAgentTokens().some((t) => t.profile === name && t.active)
   if (asJson(flags)) {
-    emitJson({ account: name, previous, token: hasToken, path })
+    const selected: AccountSelection = { account: name, previous, token: hasToken, path }
+    emitJson(selected)
   } else {
     process.stdout.write(`the default account is now ${name}\n`)
     process.stdout.write("clients act as it until --profile or WA_PROFILE says otherwise\n")
@@ -327,14 +353,15 @@ async function deleteAccount(name: string | undefined, flags: AccountFlags): Pro
       )
       return 2
     } finally {
-      client?.close()
+      if (client) client.close()
     }
   }
   removeAccountProfile(name)
   removeTokenFile(name)
   const restarted = await restartHub()
   if (asJson(flags)) {
-    emitJson({ name, deleted: true, revokedTokens: tokens.map((t) => t.id) })
+    const deleted: AccountDeleted = { name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
+    emitJson(deleted)
   } else {
     process.stdout.write(`deleted the account ${name}\n`)
     if (tokens.length > 0) process.stdout.write(`revoked ${tokens.length} token(s) of that account\n`)
@@ -400,9 +427,10 @@ async function revokeToken(id: string | undefined, flags: AccountFlags): Promise
     process.stderr.write(`error: ${errorText(e)}\n`)
     return 1
   } finally {
-    client?.close()
+    if (client) client.close()
   }
-  if (asJson(flags)) emitJson({ id, revoked: true, profile: known.profile })
+  const revoked: TokenRevoked = { id, revoked: true, profile: known.profile }
+  if (asJson(flags)) emitJson(revoked)
   else {
     process.stdout.write(`revoked the token ${id} of the account ${known.profile}\n`)
     process.stdout.write("a client presenting it is refused from now on\n")

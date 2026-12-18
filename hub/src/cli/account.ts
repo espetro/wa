@@ -20,7 +20,7 @@ import { dirname, join } from "node:path"
 
 import { warmupStatus } from "../onboard/warmup.ts"
 import { type Field, type RawProfile, parseWindow, resolveProfile } from "../profile.ts"
-import { HubError, isHubError } from "./hubclient.ts"
+import { HubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE, stateDir, tokenPath } from "./paths.ts"
 
 /** The account the hub builds in. It is the only one that may send. */
@@ -193,7 +193,7 @@ export function validateCapabilities(caps: Capabilities): void {
     }
   }
   for (const field of caps.readFields ?? []) {
-    if (!PROFILE_FIELDS.includes(field)) {
+    if (!PROFILE_FIELDS.includes(field as Field)) {
       throw new HubError(
         "bad_request",
         `bad field ${JSON.stringify(field)}: use ${PROFILE_FIELDS.join(", ")}`,
@@ -206,25 +206,73 @@ export function validateCapabilities(caps: Capabilities): void {
 export function buildProfile(caps: Capabilities): RawProfile {
   const profile: RawProfile = {}
   const read: NonNullable<RawProfile["read"]> = {}
-  if (caps.readChats) read.chats = [...caps.readChats]
-  if (caps.readWindow !== undefined) read.window = caps.readWindow
-  if (caps.readFields) read.fields = [...caps.readFields] as Field[]
-  if (Object.keys(read).length > 0) profile.read = read
+  let hasRead = false
+  if (caps.readChats) {
+    read.chats = [...caps.readChats]
+    hasRead = true
+  }
+  if (caps.readWindow !== undefined) {
+    read.window = caps.readWindow
+    hasRead = true
+  }
+  if (caps.readFields) {
+    read.fields = [...caps.readFields] as Field[]
+    hasRead = true
+  }
+  if (hasRead) profile.read = read
   if (caps.draftChats) profile.draft = { chats: [...caps.draftChats] }
   return profile
 }
 
 /** Applies the capabilities that were given, leaving the others alone. */
 export function applyCapabilities(raw: RawProfile | undefined, caps: Capabilities): RawProfile {
-  const next: RawProfile = { ...(raw ?? {}) }
-  const read = { ...(next.read ?? {}) }
-  const draft = { ...(next.draft ?? {}) }
-  if (caps.readChats) read.chats = [...caps.readChats]
-  if (caps.readWindow !== undefined) read.window = caps.readWindow
-  if (caps.readFields) read.fields = [...caps.readFields] as Field[]
-  if (caps.draftChats) draft.chats = [...caps.draftChats]
-  if (Object.keys(read).length > 0) next.read = read
-  if (Object.keys(draft).length > 0) next.draft = draft
+  // The keys are written one by one, in the order the hub reads them, so the
+  // native build and Node agree on the key order of the file. A spread here
+  // would copy the keys in an order only Node knows.
+  const base = raw ?? {}
+  const next: RawProfile = {}
+  if (base.extends !== undefined) next.extends = base.extends
+
+  const read: NonNullable<RawProfile["read"]> = {}
+  let hasRead = false
+  if (base.read?.chats !== undefined) {
+    read.chats = [...base.read.chats]
+    hasRead = true
+  }
+  if (base.read?.window !== undefined) {
+    read.window = base.read.window
+    hasRead = true
+  }
+  if (base.read?.fields !== undefined) {
+    read.fields = [...base.read.fields]
+    hasRead = true
+  }
+  if (caps.readChats) {
+    read.chats = [...caps.readChats]
+    hasRead = true
+  }
+  if (caps.readWindow !== undefined) {
+    read.window = caps.readWindow
+    hasRead = true
+  }
+  if (caps.readFields) {
+    read.fields = [...caps.readFields] as Field[]
+    hasRead = true
+  }
+
+  const draft: NonNullable<RawProfile["draft"]> = {}
+  let hasDraft = false
+  if (base.draft?.chats !== undefined) {
+    draft.chats = [...base.draft.chats]
+    hasDraft = true
+  }
+  if (caps.draftChats) {
+    draft.chats = [...caps.draftChats]
+    hasDraft = true
+  }
+
+  if (hasRead) next.read = read
+  if (hasDraft) next.draft = draft
   return next
 }
 
@@ -310,6 +358,15 @@ export interface AgentTokenRow {
   active: boolean
 }
 
+/** A row as the daemon writes it into tokens.json. */
+interface AgentTokenFileRow {
+  id?: string
+  token?: string
+  profile?: string
+  createdAt?: number
+  revokedAt?: number | null
+}
+
 /**
  * The agent tokens the daemon keeps, without their secrets. The daemon's
  * tokens.json is the only place the ids live, so reading it is how a client
@@ -323,12 +380,13 @@ export function readAgentTokens(dir: string = stateDir()): AgentTokenRow[] {
     return []
   }
   if (!parsed || typeof parsed !== "object") return []
-  const tokens = (parsed as Record<string, unknown>).tokens
+  // The token file is typed the way the daemon types it, so the two agree on
+  // what a token row is.
+  const file = parsed as { tokens?: Record<string, AgentTokenFileRow> }
+  const tokens = file.tokens
   if (!tokens || typeof tokens !== "object") return []
   const out: AgentTokenRow[] = []
-  for (const value of Object.values(tokens as Record<string, unknown>)) {
-    if (!value || typeof value !== "object") continue
-    const row = value as Record<string, unknown>
+  for (const row of Object.values(tokens)) {
     const id = typeof row.id === "string" ? row.id : ""
     if (id === "") continue
     const revokedAt = typeof row.revokedAt === "number" ? row.revokedAt : null
@@ -399,17 +457,13 @@ interface ProfileFacts {
   draftChats: string[]
 }
 
-function profileFactsFromRow(row: Record<string, unknown>): ProfileFacts {
-  const chats = Array.isArray(row.readChats) ? row.readChats.map((c) => String(c)) : []
-  const fields = Array.isArray(row.readFields) ? row.readFields.map((f) => String(f)) : []
-  const drafts = Array.isArray(row.draftChats) ? row.draftChats.map((c) => String(c)) : []
-  const window = row.readWindowDays
+function profileFactsFromRow(row: Partial<ProfileFacts>): ProfileFacts {
   return {
     name: typeof row.name === "string" ? row.name : "",
-    readChats: chats,
-    readWindowDays: typeof window === "number" ? window : null,
-    readFields: fields,
-    draftChats: drafts,
+    readChats: [...(row.readChats ?? [])],
+    readWindowDays: typeof row.readWindowDays === "number" ? row.readWindowDays : null,
+    readFields: [...(row.readFields ?? [])],
+    draftChats: [...(row.draftChats ?? [])],
   }
 }
 
@@ -455,7 +509,7 @@ export async function collectAccounts(
     try {
       const res = await source.call("profiles.list")
       const list = Array.isArray(res) ? res : []
-      facts = list.map((row) => profileFactsFromRow(row as Record<string, unknown>))
+      facts = list.map((row) => profileFactsFromRow(row as Parameters<typeof profileFactsFromRow>[0]))
       if (facts.length > 0) origin = "hub"
     } catch {
       facts = []
@@ -512,14 +566,21 @@ export async function deviceFacts(
     warmup: false,
   }
   if (!source) return empty
-  let raw: Record<string, unknown> = {}
+  let raw: {
+    connected?: unknown
+    logged_in?: unknown
+    loggedIn?: unknown
+    logged_out?: unknown
+    loggedOut?: unknown
+    state?: unknown
+  } = {}
   try {
     const res = await source.call("health")
-    if (res && typeof res === "object") raw = res as Record<string, unknown>
+    if (res && typeof res === "object") raw = res as typeof raw
   } catch {
     try {
       const res = await source.call("status")
-      if (res && typeof res === "object") raw = res as Record<string, unknown>
+      if (res && typeof res === "object") raw = res as typeof raw
     } catch {
       return empty
     }
@@ -568,6 +629,6 @@ function readSecret(path: string): string {
 
 /** The error text a command prints for a failure. */
 export function errorText(e: unknown): string {
-  if (isHubError(e)) return `${e.code}: ${e.message}`
+  if (e instanceof HubError) return `${e.code}: ${e.message}`
   return e instanceof Error ? e.message : String(e)
 }
