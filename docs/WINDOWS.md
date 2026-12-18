@@ -86,6 +86,7 @@ If the daemon does not answer, it is killed only after the operating system has 
 ## What is not proven yet
 
 - The TUI has not been run on a Windows console. The smoke test drives the CLI, not the interactive interface.
+- The doctor names the per-user directory ACL as the access control for the state directory and the token file, but it does not read the ACL. On Windows that check is a claim, not a measurement.
 - The native binary is built and smoke-tested on `windows-latest` only. It has not been run on a real desktop.
 - Pairing a phone and talking to WhatsApp on Windows is not covered by any test: the smoke never touches a live session.
 - Only x64 is built. Windows on ARM runs the x64 binary through emulation, which is not tested.

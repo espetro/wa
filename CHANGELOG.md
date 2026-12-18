@@ -17,6 +17,7 @@ All notable changes to `wa` are recorded here.
 ### Known gaps
 
 - The Windows TUI has not been run on a Windows console, and pairing a phone on Windows is not covered by a test.
+- The doctor names the per-user directory ACL as the access control on Windows, but it does not read the ACL. That check is a claim, not a measurement.
 - Only x64 is built; Windows on ARM is not tested.
 
 ## 0.1.0 (2026-12-17)
