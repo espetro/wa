@@ -10,12 +10,11 @@ Windows has no XDG directories and no uid, so wa maps its paths onto the platfor
 |---|---|---|
 | State | `%LOCALAPPDATA%\wa` | `$XDG_STATE_HOME/wa`, else `~/.local/state/wa` |
 | Config | `%APPDATA%\wa` | `$XDG_CONFIG_HOME/wa`, else `~/.config/wa` |
-| Runtime | `%LOCALAPPDATA%\wa\runtime\<USERNAME>` | `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>` |
 | Session | `%LOCALAPPDATA%\wa\session.db` | `$XDG_STATE_HOME/wa/session.db` |
-| Hub endpoint | `%LOCALAPPDATA%\wa\hub.addr` | `$XDG_RUNTIME_DIR/wa/hub.sock` |
-| Sidecar endpoint | `%LOCALAPPDATA%\wa\sidecar.addr` | `$XDG_RUNTIME_DIR/wa/sidecar.sock` |
+| Hub endpoint | `%LOCALAPPDATA%\wa\hub.addr` | `$XDG_STATE_HOME/wa\hub.addr` |
+| Sidecar endpoint | `%LOCALAPPDATA%\wa\sidecar.addr` | `$XDG_STATE_HOME/wa\sidecar.addr` |
 
-The runtime directory is keyed on the user name rather than a uid, because Windows has no uid: `process.getuid` is missing and Go's `os.Getuid` returns -1, so every account would share one directory.
+There is no runtime directory any more and no socket path on any platform: every platform speaks loopback TCP and finds its peer in a published endpoint file. See `docs/TRANSPORT.md`.
 
 The mapping lives in `hub/src/cli/paths.ts` and takes the platform and the environment as explicit inputs, so the Windows paths are asserted by tests on any host. The Go sidecar has the same mapping in `sidecar/internal/sidecar/paths.go`.
 
@@ -27,7 +26,7 @@ Every place that used to set a mode now goes through `chmodSecure` and `mkdirSec
 
 ## The hub endpoint
 
-The compiled runtime has no unix socket on Windows, so the hub cannot serve the socket path it serves everywhere else.
+The hub serves the same transport on every platform: a loopback TCP endpoint published in an address file. On Windows that is the only option, and it is now the only option everywhere.
 
 The daemon binds `127.0.0.1` on an ephemeral port and publishes the endpoint in an address file:
 
@@ -45,19 +44,19 @@ token <the token>
 
 The daemon reads that line before the NDJSON framing starts, so the framing itself does not change: every request and every event is the same line-delimited JSON it is on unix.
 
-The token is the access control. A Windows socket has no 0600 mode, so the per-user state directory and the token are what keep the hub private. The comparison is constant time.
+The token is the access control. A TCP port has no 0600 mode, so the per-user state directory and the token are what keep the hub private. The comparison is constant time.
 
 Two daemons never share an endpoint. A published address that still answers is refused, the same way a live unix socket is refused.
 
-`WA_HUB_ADDR` overrides the address file path, the way `WA_SOCKET` overrides the socket path.
+`WA_HUB_ADDR` overrides the address file path. `WA_SOCKET` is still read as an alias for it; the name is left over from the unix socket days and the value names an endpoint file, not a socket.
 
 ## The client sites
 
-Every client reads the address file instead of a socket path on Windows: the CLI, the MCP server, the TUI and `wa doctor`. The TUI re-reads it on every reconnect, because the daemon publishes a new port when it restarts.
+Every client reads the address file instead of a socket path: the CLI, the MCP server, the TUI and `wa doctor`. The TUI re-reads it on every reconnect, because the daemon publishes a new port when it restarts.
 
 ## The sidecar endpoint
 
-The sidecar has the same problem as the hub and the same answer. On Windows it binds `127.0.0.1` on an ephemeral port and publishes the endpoint in `sidecar.addr`:
+The sidecar has the same answer. It binds `127.0.0.1` on an ephemeral port and publishes the endpoint in `sidecar.addr`:
 
 ```
 host=127.0.0.1
@@ -65,11 +64,11 @@ port=5124
 token=<64 hex characters>
 ```
 
-A client reads the file, dials the port and sends `token <the token>` as the first line. Every request also carries the token in an `auth` field, and a request without it is refused. On unix the sidecar keeps serving its unix socket and needs no token at all, so nothing changes for macOS and Linux.
+A client reads the file, dials the port and sends `token <the token>` as the first line. Every request also carries the token in an `auth` field, and a request without it is refused. macOS and Linux are the same now: there is no unix socket left to serve.
 
 The sidecar answers a `shutdown` request, which is how the hub stops it on Windows: there is no signal to send.
 
-`WA_SIDECAR_ADDR` overrides the address file path, the way `WA_SIDECAR_SOCKET` overrides the socket path.
+`WA_SIDECAR_ADDR` overrides the address file path. `WA_SIDECAR_SOCKET` is still read as an alias for it.
 
 ## Stopping the daemon
 
