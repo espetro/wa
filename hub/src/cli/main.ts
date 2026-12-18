@@ -35,7 +35,9 @@ Commands:
   doctor [--bundle <dir>] [--repair]      PII-scrubbed diagnostics
   version                        print the version of this wa
   mcp                           MCP server over stdio
-  daemon run|start|stop|status  manage the hub daemon
+  daemon run|start|stop|status|restart
+                                  manage the hub daemon. "restart" stops the
+                                  daemon and starts it again.
   sidecar status|start|stop|restart
                                   inspect, start, stop or restart the embedded
                                   WhatsApp sidecar. "restart" stops it,
@@ -179,7 +181,8 @@ export async function run(argv: string[]): Promise<number> {
     return flags.help ? 0 : 1
   }
   if (cmd === "daemon") {
-    const { runDaemon } = await import("./daemon.ts")
+    const { runDaemon, restartDaemon } = await import("./daemon.ts")
+    if (pos[1] === "restart") return restartDaemon()
     return runDaemon(pos.slice(1))
   }
   if (cmd === "sidecar") {
