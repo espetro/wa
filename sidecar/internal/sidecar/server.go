@@ -85,6 +85,12 @@ type Config struct {
 	Debug       bool
 	LogOut      io.Writer
 	Now         func() time.Time
+	// WatchdogInterval is how often the server checks that its socket file
+	// still exists. The macOS per-user temp directory is purged on logout,
+	// which unlinks the socket under a live listener: the sidecar then owns a
+	// listener nobody can reach. The watchdog re-creates the listener at the
+	// same path. Zero disables the watchdog.
+	WatchdogInterval time.Duration
 }
 
 // Server is the NDJSON sidecar.
@@ -103,6 +109,7 @@ type Server struct {
 	reconnecting bool
 	stopping     bool
 	sessionDB    string
+	stopWatchdog chan struct{}
 
 	obsMu sync.Mutex
 	obs   map[int]func(Event)
@@ -142,8 +149,14 @@ func (s *Server) logger() waLog.Logger {
 
 // Open initializes the session store, metadata DB, and WhatsApp client.
 func (s *Server) Open(ctx context.Context) error {
+	// The session store holds the device keys: everything it creates has to
+	// be private to this user.
+	setPrivateUmask()
 	if err := os.MkdirAll(filepath.Dir(s.cfg.SessionDB), 0o700); err != nil {
 		return err
+	}
+	if err := os.Chmod(filepath.Dir(s.cfg.SessionDB), 0o700); err != nil {
+		return fmt.Errorf("tighten the session directory: %w", err)
 	}
 	container, err := sqlstore.New(ctx, "sqlite", "file:"+s.cfg.SessionDB+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)", s.logger())
 	if err != nil {
@@ -164,6 +177,7 @@ func (s *Server) Open(ctx context.Context) error {
 		_ = container.Close()
 		return err
 	}
+	tightenSessionPerms(s.cfg.SessionDB)
 
 	store.DeviceProps.Os = proto.String("Mac OS")
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
@@ -186,27 +200,28 @@ func (s *Server) Open(ctx context.Context) error {
 
 // Start connects to WhatsApp (if paired) and starts listening on the socket.
 func (s *Server) Start(ctx context.Context) error {
-	if err := os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700); err != nil {
-		return err
-	}
-	// Only unlink a stale socket file: if another live sidecar owns the path,
-	// refuse to hijack it.
-	if _, err := os.Stat(s.cfg.SocketPath); err == nil {
-		if c, derr := net.DialTimeout("unix", s.cfg.SocketPath, 300*time.Millisecond); derr == nil {
-			_ = c.Close()
-			return fmt.Errorf("sidecar socket %s is already in use", s.cfg.SocketPath)
-		}
-		_ = os.Remove(s.cfg.SocketPath)
-	}
-	ln, err := net.Listen("unix", s.cfg.SocketPath)
+	ln, err := s.listen()
 	if err != nil {
 		return err
 	}
-	_ = os.Chmod(s.cfg.SocketPath, 0o600)
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
-	go s.accept()
+	go s.accept(ln)
+
+	interval := s.cfg.WatchdogInterval
+	if interval == 0 {
+		interval = DefaultWatchdogInterval
+	}
+	if interval > 0 {
+		s.mu.Lock()
+		if s.stopWatchdog == nil {
+			s.stopWatchdog = make(chan struct{})
+		}
+		stop := s.stopWatchdog
+		s.mu.Unlock()
+		go s.watchdog(interval, stop)
+	}
 
 	s.mu.RLock()
 	client := s.client
@@ -218,6 +233,96 @@ func (s *Server) Start(ctx context.Context) error {
 	return nil
 }
 
+// DefaultWatchdogInterval is how often the server checks that its socket file
+// still exists.
+const DefaultWatchdogInterval = time.Second
+
+// listen creates the unix listener at the socket path.
+//
+// Only a stale socket file is removed: if another live sidecar owns the path,
+// the listener refuses to hijack it.
+func (s *Server) listen() (net.Listener, error) {
+	if err := os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(s.cfg.SocketPath); err == nil {
+		if c, derr := net.DialTimeout("unix", s.cfg.SocketPath, 300*time.Millisecond); derr == nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("sidecar socket %s is already in use", s.cfg.SocketPath)
+		}
+		_ = os.Remove(s.cfg.SocketPath)
+	}
+	ln, err := net.Listen("unix", s.cfg.SocketPath)
+	if err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(s.cfg.SocketPath, 0o600)
+	return ln, nil
+}
+
+// watchdog re-creates the listener when the socket file disappears underneath
+// it. The socket path belongs to the sidecar: it is the only thing a client
+// can reach, and a vanished path (a purged temp directory, a manual unlink)
+// leaves a running process that nobody can talk to.
+func (s *Server) watchdog(interval time.Duration, stop <-chan struct{}) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			s.recoverSocket()
+		}
+	}
+}
+
+// recoverSocket re-creates the listener at the socket path when the path is
+// gone. It never removes a socket file that another live sidecar answers on:
+// listen refuses to hijack such a path.
+func (s *Server) recoverSocket() {
+	s.mu.RLock()
+	stopping := s.stopping
+	old := s.ln
+	s.mu.RUnlock()
+	if stopping || old == nil {
+		return
+	}
+	if _, err := os.Stat(s.cfg.SocketPath); err == nil {
+		return // the path is there: another sidecar or a restore owns it now
+	}
+	ln, err := s.listen()
+	if err != nil {
+		s.logger().Sub("Socket").Warnf("could not re-create the sidecar socket %s: %v", s.cfg.SocketPath, err)
+		return
+	}
+	// The old listener unlinks its socket path when it closes. It must not
+	// unlink the path the new listener just bound.
+	keepSocketFile(old)
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		_ = ln.Close()
+		return
+	}
+	s.ln = ln
+	s.mu.Unlock()
+	// The old listener stops accepting; the connections it already accepted
+	// keep working.
+	_ = old.Close()
+	go s.accept(ln)
+	s.logger().Sub("Socket").Infof("re-created the sidecar socket %s", s.cfg.SocketPath)
+}
+
+// keepSocketFile stops a unix listener from unlinking its socket path when
+// it closes. Go's net package removes the file by path, so a listener that
+// closes late would delete the socket file of the listener that replaced it.
+func keepSocketFile(ln net.Listener) {
+	if ul, ok := ln.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
+	}
+}
+
 // Close disconnects WhatsApp and closes the socket and databases.
 func (s *Server) Close() {
 	s.mu.Lock()
@@ -227,6 +332,10 @@ func (s *Server) Close() {
 	}
 	s.closed = true
 	s.stopping = true
+	if s.stopWatchdog != nil {
+		close(s.stopWatchdog)
+		s.stopWatchdog = nil
+	}
 	ln := s.ln
 	client := s.client
 	container := s.container
@@ -235,8 +344,12 @@ func (s *Server) Close() {
 	s.mu.Unlock()
 
 	if ln != nil {
+		// Only remove the socket file when nobody else owns it now.
+		if c, derr := net.DialTimeout("unix", sock, 200*time.Millisecond); derr == nil {
+			_ = c.Close()
+			keepSocketFile(ln)
+		}
 		_ = ln.Close()
-		_ = os.Remove(sock)
 	}
 	if client != nil {
 		client.Disconnect()
@@ -278,9 +391,9 @@ func (s *Server) connectWithRetry(ctx context.Context) {
 	}
 }
 
-func (s *Server) accept() {
+func (s *Server) accept(ln net.Listener) {
 	for {
-		c, err := s.ln.Accept()
+		c, err := ln.Accept()
 		if err != nil {
 			return
 		}
@@ -410,12 +523,16 @@ func (s *Server) status() map[string]any {
 	loggedOut := s.loggedOut
 	s.mu.RUnlock()
 	connected := client != nil && client.IsConnected()
+	paired := client != nil && client.Store.ID != nil
 	allowSend := s.cfg.AllowSend && !loggedOut
 	return map[string]any{
 		"connected":    connected,
 		"send_allowed": allowSend,
 		"logged_out":   loggedOut,
-		"version":      Version,
+		// Paired means the session store holds a linked device. Connected
+		// means the link is live right now: the two are different problems.
+		"paired":  paired,
+		"version": Version,
 	}
 }
 
