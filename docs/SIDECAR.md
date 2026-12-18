@@ -4,9 +4,9 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 
 ## Transport
 
-- Unix socket, newline-delimited JSON both ways, one request per line, responses in order.
-- Path: `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` (`WA_SIDECAR_SOCKET` overrides).
-- Socket is mode `0600`, owned by the user; there is no network port.
+- Loopback TCP, newline-delimited JSON both ways, one request per line, responses in order.
+- Endpoint: the sidecar binds `127.0.0.1` on a free port and publishes it in a file: `$WA_SIDECAR_ADDR`, else `<state dir>/sidecar.addr` (`WA_SIDECAR_SOCKET` is read as a legacy alias).
+- The file holds `host=`, `port=` and `token=`, is written 0600 inside a 0700 directory, and is renamed into place. Every connection presents the transport token as its first line (`token <the token>`) and the sidecar answers `ok` or `denied` before the framing starts.
 - Requests on one connection are answered in order; keep the connection open for many requests.
 - After `subscribe`, events arrive on the same connection as lines **without** an `id`.
 
@@ -39,14 +39,14 @@ Notes:
 - `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send` and `reply` capabilities; `markRead` is always available. The sidecar protocol has no `schedule` method, so no schedule capability is exposed.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
-- `pair` is a subcommand of the binary (`wa-sidecar pair`), not a socket method.
+- `pair` is a subcommand of the binary (`wa-sidecar pair`), not a protocol method.
 - `linked` is a subcommand of the binary (`wa-sidecar linked --session-db <path>`). It reads the session store and reports whether it holds a linked device. It never talks to WhatsApp, so it is safe to run right after a pairing. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process.
 
-## The socket path
+## The endpoint file
 
-The sidecar owns its socket path. It checks the path every second and re-creates it when the file disappears, which is what the operating system does to the per-user temporary directory. The old listener does not unlink the path of the listener that replaced it.
+The sidecar owns its endpoint file. It publishes it when it starts and removes it when it stops, and it publishes a new port every time it restarts. Clients read the file again on every connect, so they follow the sidecar to the new port.
 
-`Close()` only removes the socket file when nothing else answers on it, so a sidecar that is shutting down never deletes the socket of the sidecar that took over.
+The endpoint file goes with the listener: when the sidecar closes, the file is removed, and a client that reads it then finds a dead port. The hub removes a stale endpoint file of a sidecar that is gone and publishes its own.
 
 ## Shapes
 
@@ -112,7 +112,7 @@ What whatsmeow exposes, and what it does not:
 
 ### Commands
 
-- `wa sidecar status [--json]`: the matching process(es), the socket and whether it answers, the binary's sha256, and the health state. Read-only.
+- `wa sidecar status [--json]`: the matching process(es), the endpoint and whether it answers, the binary's sha256, and the health state. Read-only.
 - `wa sidecar restart [--binary <path>] [--dry-run] [--force] [--verify-timeout <s>] [--stop-timeout <s>] [--json]`
   - no flags: stop the running sidecar, start the same binary, verify.
   - `--binary <path>`: upgrade. The new build is installed over the path of the running binary (old one backed up first), then started.
@@ -120,7 +120,7 @@ What whatsmeow exposes, and what it does not:
   - `--force`: when several sidecar processes match, stop all of them and start one. Without it the command refuses.
   - `--verify-timeout` (default 60) and `--stop-timeout` (default 15) are seconds.
 - Exit codes: 0 ok, 1 the handoff ran and failed (see `rollback`), 2 refused by a guard rail or bad usage.
-- Environment: `WA_SIDECAR_SOCKET` (socket, as for the adapter), `WA_SIDECAR_BIN` (binary to start when nothing is running), `WA_SIDECAR_PROCESS_NAME` (default `wa-sidecar`, used for discovery; tests use it to stay away from a real sidecar).
+- Environment: `WA_SIDECAR_ADDR` (the endpoint file, as for the adapter; `WA_SIDECAR_SOCKET` is a legacy alias), `WA_SIDECAR_BIN` (binary to start when nothing is running), `WA_SIDECAR_PROCESS_NAME` (default `wa-sidecar`, used for discovery; tests use it to stay away from a real sidecar).
 
 ### Why sequenced, not overlapped
 
@@ -128,12 +128,12 @@ wa hands its sidecar off by starting the new process before stopping the old one
 
 ### The steps
 
-1. Discover. Take the process table (`ps`), keep processes whose argv0 (or script, behind an interpreter such as node) has the sidecar's basename and that carry the `serve` subcommand. A `grep` or an editor that merely mentions the name does not match. A match is *ours* only when it serves our socket (`--socket <path>`) or the pid file we wrote names it.
-2. Guard rails. A match that is not ours (another installation, another socket) is reported, never signalled. More than one of our matches: refuse unless `--force`. A live socket but no matching process: refuse, since starting a second sidecar next to something unidentified is exactly what must not happen. A missing or non-executable `--binary`, an unwritable install directory, or another restart already running (lock file in the state dir) also refuse before anything is stopped.
+1. Discover. Take the process table (`ps`), keep processes whose argv0 (or script, behind an interpreter such as node) has the sidecar's basename and that carry the `serve` subcommand. A `grep` or an editor that merely mentions the name does not match. A match is *ours* only when it serves our endpoint file (`--addr-file <path>`) or the pid file we wrote names it.
+2. Guard rails. A match that is not ours (another installation, another endpoint) is reported, never signalled. More than one of our matches: refuse unless `--force`. A live endpoint but no matching process: refuse, since starting a second sidecar next to something unidentified is exactly what must not happen. A missing or non-executable `--binary`, an unwritable install directory, or another restart already running (lock file in the state dir) also refuse before anything is stopped.
 3. Back up the installed binary to `<state>/sidecar-backups/` (upgrade only; the last 5 are kept).
 4. Stop with SIGTERM. Before every signal the process table is re-read and the pid must still carry the exact command line seen at discovery, so a recycled pid is never signalled. After `--stop-timeout`, SIGKILL (reported as `escalated`).
 5. Install (upgrade only): copy beside the target, then atomic rename. The target gets a new inode; a binary is never overwritten in place (macOS kills a process whose signed binary is rewritten under it).
-6. Start `<binary> serve --socket <socket> --session-db <db>` detached, stdout and stderr appended to `<state>/sidecar.log`, pid recorded in `<state>/sidecar.pid`. This is separate from the sidecar's own `server.log`, which it keeps writing as before. A sidecar that was running in a terminal is now detached from it.
+6. Start `<binary> serve --addr-file <file> --session-db <db>` detached, stdout and stderr appended to `<state>/sidecar.log`, pid recorded in `<state>/sidecar.pid`. This is separate from the sidecar's own `server.log`, which it keeps writing as before. A sidecar that was running in a terminal is now detached from it.
 7. Verify by polling `health` until the state is `ready` or `syncing`. `error` and `logged_out` fail immediately, `connecting` and `reconnecting` are waited out until the timeout, a dead process fails at once. A sidecar that predates `health` is checked through `status` (connected) and the result is marked `degraded`.
 8. On failure of an upgrade: stop the new process, restore the backup over the target (again by atomic rename), start and verify the previous binary, and report `rollback.ok`. A restart of the same binary has nothing to roll back to and only reports.
 
@@ -148,7 +148,7 @@ It never pairs, never logs out, and never reads or writes `session.db` or any se
 - New build crashes on start or reports `error`: verification fails fast, rollback restores the previous binary. If rollback also fails to verify, `rollback.ok` is false and the hint names the backup path; the sidecar may be down, so check `wa sidecar status` and the log.
 - WhatsApp rejects the session (`logged_out`, `client_outdated`, a ban): the restart reports it and, for an upgrade, rolls back, which will not fix a server-side cause. Pair again only through `wa pair`, never from here.
 - `stream_replaced` after a restart: something else is using the session; stop it.
-- A sidecar of another installation (same name, different socket) is not ours: the command refuses and names it instead of stopping it. Use `--force` only when you mean to stop it too.
+- A sidecar of another installation (same name, different endpoint) is not ours: the command refuses and names it instead of stopping it. Use `--force` only when you mean to stop it too.
 - A binary path containing spaces is not recognized by discovery (the process table flattens argv).
 
 ### Operator workflow: upgrading the sidecar

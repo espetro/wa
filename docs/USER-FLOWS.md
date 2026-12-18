@@ -67,7 +67,7 @@ Four things carry the flows.
 
 The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Six of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
 
-**Daemon** is the wa process that serves the hub. It owns the socket the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the socket is silent), starting (the process is up, the socket is not yet), running (the socket answers), running but the sidecar is unreachable (the socket answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
+**Daemon** is the wa process that serves the hub. It owns the endpoint the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the endpoint is silent), starting (the process is up, the endpoint is not yet), running (the endpoint answers), running but the sidecar is unreachable (the endpoint answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
 
 ## Why wa has its own state machine
 
@@ -1308,7 +1308,7 @@ The processes behind the product: the hub daemon and the Go sidecar that owns th
 
 ### `runtime.hub-start` Start the hub daemon
 
-The user runs wa daemon start, or a command that needs the hub starts it on the way. The daemon listens on a unix socket at mode 0600, creates the human token on first start and keeps the session, the profiles and the drafts.
+The user runs wa daemon start, or a command that needs the hub starts it on the way. The daemon binds a loopback port and publishes the endpoint and the transport token in a file at mode 0600 inside a 0700 directory, creates the human token on first start and keeps the session, the profiles and the drafts.
 
 - Status: **implemented**
 - Reason: `shipped`
@@ -1320,13 +1320,13 @@ States and actions:
 |---|---|
 | `linked` | The daemon is not running. |
 | `starting` | The daemon process is starting. |
-| `listening` | The socket accepts clients. |
+| `listening` | The published endpoint accepts clients. |
 | `failed` | The daemon did not come up. |
 
 | Action | What it means |
 |---|---|
 | `start` | wa daemon start, or an implicit start. |
-| `listen` | The socket is bound. |
+| `listen` | The endpoint is bound and published. |
 | `fail` | The daemon gave up. |
 
 | From | Action | To | Guard |
@@ -1337,7 +1337,7 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/daemon.ts` (`runDaemon`, `startDetached`, `ensureHub`, `restartDaemon`): Starts the daemon and waits for the socket. The same module also implements the restart verb, which starts a new daemon with the same helper.
+- `hub/src/cli/daemon.ts` (`runDaemon`, `startDetached`, `ensureHub`, `restartDaemon`): Starts the daemon and waits for the endpoint. The same module also implements the restart verb, which starts a new daemon with the same helper.
 - `hub/src/daemon/main.ts` (`main`, `defaultSocketPath`): The daemon entry point.
 
 ### `runtime.hub-stop` Stop the hub daemon
@@ -1377,7 +1377,7 @@ Implemented by:
 
 ### `runtime.hub-status` Ask whether the hub is running
 
-The user runs wa daemon status to see whether the socket answers and, if it does, where it lives and which pid serves it.
+The user runs wa daemon status to see whether the published endpoint answers and, if it does, where it lives and which pid serves it.
 
 - Status: **implemented**
 - Reason: `shipped`
@@ -1388,24 +1388,24 @@ States and actions:
 | State | What it means |
 |---|---|
 | `linked` | The status was asked for. |
-| `probing` | The socket is being probed. |
-| `running` | The socket answers. |
-| `stopped` | The socket does not answer. |
+| `probing` | The endpoint is being probed. |
+| `running` | The endpoint answers. |
+| `stopped` | The endpoint does not answer. |
 
 | Action | What it means |
 |---|---|
 | `status` | wa daemon status. |
-| `probe` | The socket is probed. |
+| `probe` | The endpoint is probed. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
 | `linked` | `status` | `probing` |  |
 | `probing` | `probe` | `running` |  |
-| `probing` | `probe` | `stopped` | `socket-silent` |
+| `probing` | `probe` | `stopped` | `endpoint-silent` |
 
 Implemented by:
 
-- `hub/src/cli/daemon.ts` (`runDaemon`, `probe`, `restartDaemon`): Probes the socket. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result.
+- `hub/src/cli/daemon.ts` (`runDaemon`, `probe`, `restartDaemon`): Probes the endpoint. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result.
 
 ### `runtime.daemon-restart` Restart the hub daemon
 
@@ -1432,7 +1432,7 @@ States and actions:
 | `restart` | wa daemon restart. |
 | `verify-pid` | The pid file is checked against the process. |
 | `exit` | The old daemon exited. |
-| `probe` | The socket of the new daemon is probed. |
+| `probe` | The endpoint of the new daemon is probed. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
@@ -1442,7 +1442,7 @@ States and actions:
 | `verifying` | `verify-pid` | `refused` | `pid-not-wa` |
 | `stopping` | `exit` | `starting` |  |
 | `starting` | `probe` | `running` |  |
-| `starting` | `probe` | `failed` | `socket-silent` |
+| `starting` | `probe` | `failed` | `endpoint-silent` |
 
 Implemented by:
 
@@ -1464,15 +1464,15 @@ States and actions:
 | `linked` | The sidecar is not running. |
 | `extracting` | The sidecar binary is written out of the payload. |
 | `starting` | The sidecar process is starting. |
-| `running` | The sidecar socket answers. |
-| `already-running` | Something was already listening on the socket. |
+| `running` | The sidecar endpoint answers. |
+| `already-running` | Something was already serving the endpoint. |
 
 | Action | What it means |
 |---|---|
 | `start` | wa sidecar start, or the hub starting one. |
 | `extract` | The payload is extracted and checked. |
 | `spawn` | The process is started. |
-| `probe` | The socket is probed. |
+| `probe` | The endpoint is probed. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
@@ -1489,7 +1489,7 @@ Implemented by:
 
 ### `runtime.sidecar-stop` Stop the sidecar
 
-The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our socket. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.
+The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our endpoint. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.
 
 - Status: **partial**
 - Reason: `stability`
@@ -1499,7 +1499,7 @@ States and actions:
 
 | State | What it means |
 |---|---|
-| `running` | The sidecar socket answers. |
+| `running` | The sidecar endpoint answers. |
 | `refused` | The stop was refused because the sidecar belongs to another installation. |
 | `stopped` | The sidecar is gone. |
 
@@ -1521,11 +1521,11 @@ Implemented by:
 
 What is missing:
 
-- A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our socket, otherwise wa reports it and leaves the process alone.
+- A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our endpoint, otherwise wa reports it and leaves the process alone.
 
 ### `runtime.sidecar-status` Ask the sidecar how it is doing
 
-The user runs wa sidecar status and gets the socket path, whether the sidecar is running, which process serves it and what the sidecar reports about itself. When the socket is busy the status says so rather than pretending.
+The user runs wa sidecar status and gets the endpoint path, whether the sidecar is running, which process serves it and what the sidecar reports about itself. When the endpoint is busy the status says so rather than pretending.
 
 - Status: **implemented**
 - Reason: `shipped`
@@ -1538,12 +1538,12 @@ States and actions:
 | `linked` | The status was asked for. |
 | `running` | The sidecar answers. |
 | `stopped` | The sidecar is not running. |
-| `busy` | The socket is busy with another client. |
+| `busy` | The endpoint is busy with another client. |
 
 | Action | What it means |
 |---|---|
 | `status` | wa sidecar status. |
-| `probe` | The socket is probed. |
+| `probe` | The endpoint is probed. |
 | `ask` | The sidecar is asked for its status. |
 
 | From | Action | To | Guard |
@@ -1551,7 +1551,7 @@ States and actions:
 | `linked` | `status` | `stopped` |  |
 | `linked` | `probe` | `running` |  |
 | `running` | `ask` | `running` |  |
-| `running` | `ask` | `busy` | `socket-busy` |
+| `running` | `ask` | `busy` | `endpoint-busy` |
 
 Implemented by:
 
@@ -1560,7 +1560,7 @@ Implemented by:
 
 ### `runtime.sidecar-restart` Restart the sidecar
 
-The user runs wa sidecar restart when the sidecar is wedged: wa stops the sidecar it owns, starts the binary again, asks the new process for its health on the socket, and puts the old binary back when the new one does not come up. A sidecar that belongs to another installation is reported and never signalled.
+The user runs wa sidecar restart when the sidecar is wedged: wa stops the sidecar it owns, starts the binary again, asks the new process for its health on the endpoint, and puts the old binary back when the new one does not come up. A sidecar that belongs to another installation is reported and never signalled.
 
 - Status: **partial**
 - Reason: `stability`
@@ -1584,7 +1584,7 @@ States and actions:
 | `restart` | wa sidecar restart. |
 | `stop` | The sidecar process is stopped. |
 | `start` | A sidecar process is started. |
-| `verify` | The new sidecar is asked for its health on the socket. |
+| `verify` | The new sidecar is asked for its health on the endpoint. |
 | `rollback` | The backed up binary is put back. |
 
 | From | Action | To | Guard |

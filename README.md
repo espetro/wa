@@ -46,7 +46,7 @@ mise picks the archive for your platform from the GitHub release, verifies its d
 
 ### Windows (PowerShell + WSL2)
 
-`wa` talks over Unix sockets, and v0.1.0 has no native Windows binary, so it runs inside WSL2. From PowerShell:
+`wa` talks over a loopback TCP endpoint with a token on every platform, and v0.1.0 has no native Windows binary, so it runs inside WSL2. From PowerShell:
 
 ```powershell
 Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
@@ -79,7 +79,7 @@ wa tui
 
 `wa tui` starts the hub daemon and the embedded sidecar automatically. Right after linking, WhatsApp delivers history in the background; `wa status` and `wa sidecar status` show whether the session is connected.
 
-If the socket ever goes missing, `wa status` says which of the three states the stack is in: `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers on the socket). `wa sidecar restart` brings an unreachable sidecar back, and `wa doctor` names the exact command that repairs whatever it finds.
+If the endpoint ever goes missing, `wa status` says which of the three states the stack is in: `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers on the published endpoint). `wa sidecar restart` brings an unreachable sidecar back, and `wa doctor` names the exact command that repairs whatever it finds.
 
 ## CLI examples
 
@@ -137,7 +137,7 @@ The server exposes `wa_status`, `wa_chats`, `wa_read`, `wa_search`, `wa_draft_pu
 ```text
 wa tui   wa <cmd>   wa mcp
       \      |      /
-       hub API (NDJSON over a unix socket, 0600, one token per client)
+       hub API (NDJSON over a loopback endpoint, one transport token per client)
                     |
               wa-sidecar (Go, whatsmeow, embedded in the binary)
 ```
@@ -153,9 +153,9 @@ The hub daemon owns the session, permissions, SendGuard, and the only store. The
 - [CHANGELOG.md](CHANGELOG.md): what shipped in v0.1.0 and known limits
 - [docs/INSTALL.md](docs/INSTALL.md): installers, manual checksum verification, WSL2, upgrades, and source builds
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): hub, sidecar, and state layout
-- [docs/PROTOCOL.md](docs/PROTOCOL.md): hub socket protocol
-- [docs/SIDECAR.md](docs/SIDECAR.md): sidecar socket protocol
-- [docs/SOCKET-PATH.md](docs/SOCKET-PATH.md): where the sockets live, why they are not moving yet
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): hub protocol
+- [docs/SIDECAR.md](docs/SIDECAR.md): sidecar protocol
+- [docs/TRANSPORT.md](docs/TRANSPORT.md): the loopback transport, the endpoint file and the token
 - [docs/I18N.md](docs/I18N.md): TUI locales
 - [docs/PREVIEW.md](docs/PREVIEW.md): fixture-only browser preview of the TUI
 - [docs/RELEASE.md](docs/RELEASE.md): how releases are built and published

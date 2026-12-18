@@ -4,23 +4,46 @@ All notable changes to `wa` are recorded here.
 
 ## Unreleased
 
+The release that brings Windows along, moves the transport to one shape everywhere, and gives the interface and the agents the parts they were missing.
+
 ### Added
 
-- `wa sidecar restart` brings an unreachable sidecar back, and `wa doctor --repair` does the same repair before it reports. Neither ever signals a process wa did not start: the pid file is only trusted when the process is a `wa-sidecar serve` on wa's own socket, and anything else is reported with the command to stop it by hand.
-- `wa status`, the MCP `wa_status` tool and `wa doctor` now tell the three sidecar failures apart: `connected`, `up` (the sidecar answers but WhatsApp is not linked) and `unreachable` (nothing answers on the socket), each with the reason and the command that repairs it.
-- Every WARN and FAIL line of `wa doctor` ends with the exact command that fixes it.
+- A native Windows x64 build. `wa.exe` is built on `windows-latest` and published as `wa-<version>-windows-x64.zip`, which holds exactly that one file. A release now publishes ten assets: the five macOS and Linux tarballs, the Windows zip, one `SHA256SUMS` manifest covering all six archives, and three installers.
+- A native Windows installer, `install.ps1`. It downloads the Windows zip, verifies its SHA-256 against the release manifest, refuses an archive that holds anything other than `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on the user `PATH`. It needs no WSL2 and no administrator rights. The old WSL2 installer is kept as `install-wsl.ps1`.
+- One transport on every platform: loopback TCP. The daemon binds `127.0.0.1` on a port the operating system picks and publishes the host, the port and a transport token in an endpoint file (`<state dir>/hub.addr`, `<state dir>/sidecar.addr`). Every connection presents the token as its first line before it may speak the protocol, and the comparison is constant time. A TCP port has no `0600` mode, so the token is the access control. The endpoint file is written `0600` inside a `0700` directory, and it is written to a temporary name and renamed, so a client never reads half an endpoint. The unix socket and the socket path are gone. See `docs/TRANSPORT.md`.
+- `wa daemon restart` restarts the hub in place and prints the old and the new pid.
+- Accounts: `wa account create|list|select|update|delete|status`. An account is the set of capabilities a client acts as. An agent account may read and draft, only the human account sends, and there is no way to give an agent account send rights. The account name is positional and the capabilities are named (`--read-chat`, `--read-window`, `--read-field`, `--draft-chat`). The MCP server has the same operations (`wa_account_create`, `wa_account_list`, `wa_account_select`, `wa_account_update`, `wa_account_delete`, `wa_account_status`), and the TUI has an accounts dialog that lists the accounts and switches between them, so the terminal and the agents act as the same account.
+- `wa token create|list|revoke` mints and revokes the agent tokens. The human token cannot be revoked: it is the credential of the person at the keyboard.
+- A client health model, served as the `health` hub method. `wa status`, the `wa_status` MCP tool, the TUI status bar and the TUI health dialog report the same eight states (logged out, connecting, reconnecting, syncing, ready, error, sidecar down, disconnected), each with the next command to run.
+- `wa sidecar status` and `wa sidecar restart`. The restart is a sequenced stop, install, start and verify handoff with a rollback, and the hints for the reconnecting and error states point at it. `wa doctor --repair` does the same repair before it reports.
+- `docs/USER-FLOWS.md`: every user flow as a graph of actions and states, with what is implemented and what is not. The document is generated from the registry, and a test keeps the two in agreement.
 - `wa version` prints the version baked into the binary, and the doctor reports it too.
 - `wa-sidecar linked --session-db <path>` reports whether the session store holds a linked device. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process, and `wa pair` now names the session path and points at `wa doctor` when it refuses to re-pair.
+- The new dialogs are translated like the rest of the chrome: the health dialog and the accounts dialog, and the sidecar and endpoint states they show, are in all seven locales.
+
+### Changed
+
+- The unix socket is gone and the endpoint file replaces it. A client now tells the endpoint states apart: `missing` (no endpoint published), `unreadable` (the file is there but cannot be used), `published` (the endpoint is named and nothing answers on it), `refused` (something answers and does not accept the transport token) and `alive` (the endpoint answers and accepts the token). Each one has the command that repairs it. Every client error names the path it looked at, because a bare "connection refused" is not an answer a user can act on.
+- `wa doctor` names the sidecar failures apart: `connected`, `up` (the sidecar answers but WhatsApp is not linked) and `unreachable` (nothing answers on the published endpoint), each with the reason and the command that repairs it. Every WARN and FAIL line ends with the exact command that fixes it.
+- The hub asks the sidecar to stop over its own transport instead of signalling it, because a signal is not deliverable on every platform. The signal is the fallback, and only after the identity check passed. `wa daemon stop` works on Windows for the same reason.
+- A pid is only ours when its command line says so: the binary has to be `wa-sidecar`, the command has to be `serve`, and the endpoint file in the command line has to be ours. A recycled pid, a sidecar of another installation and a process of another tool all fail that check, and nothing is signalled. When the endpoint answers but the process on it is not ours, `wa sidecar stop` says so and leaves it alone.
+- `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths. The name is left over from the unix socket days; the value names an endpoint file, not a socket. The explicit names (`WA_HUB_ADDR`, `WA_SIDECAR_ADDR`) win.
 
 ### Fixed
 
-- The sidecar re-creates its unix socket when the file disappears underneath a live listener, which is what the operating system does to the per-user temporary directory. The old listener no longer unlinks the socket file of the listener that replaced it.
-- The hub re-dials the socket path when a request finds nothing listening, and starts a sidecar again when the one it had is gone.
-- The session database and its SQLite siblings are created 0600 inside a 0700 directory, and an existing world readable database is tightened when the sidecar opens it. `wa doctor` checks the file, the siblings and the directory, and says where the database really lives.
+- The link between the hub and the sidecar can no longer break because a socket file disappeared under a live listener, which is what the operating system does to the per-user temporary directory. The transport is a published port with a token, so there is no file to lose.
+- The session database and its SQLite siblings are created `0600` inside a `0700` directory, and an existing world readable database is tightened when the sidecar opens it. The sidecar runs with a private umask so the `-wal` and `-shm` files are private too. `wa doctor` checks the file, the siblings and the directory, and says where the database really lives.
+- The shipped binary reported `dev` as its version, because the version was read from the environment at runtime and never baked in. It is baked in now, and `wa version` prints it.
+- A client that acts as an account resolves that account the way every other path resolves it: the flag, then `WA_PROFILE`, then the selected account, then the human one. `wa mcp` connected as the human whatever the environment said, so an agent's MCP session held the human's powers over the accounts. The account and token tools are now refused by the account the session acts as, not only by the credential it holds.
+- The hub starts the sidecar again when the one it had is gone, and every client reads the endpoint file again on every connect, so the daemon follows the sidecar to its new port.
 
 ### Known limitations
 
-- The sidecar socket still lives in the per-user temporary directory, which the operating system purges from time to time. The sidecar now survives that, but moving the socket to a directory that is not purged needs a migration. See `docs/SOCKET-PATH.md`.
+- The Windows TUI has not been run on a Windows console, and pairing a phone on Windows is not covered by a test.
+- The doctor names the per-user directory ACL as the access control on Windows, but it does not read the ACL. That check is a claim, not a measurement.
+- Only x64 is built for Windows.
+- Automated verification uses fixture hubs and fake sidecars. No automated check pairs a live WhatsApp account, so the first real link of `0.2.0` has to happen by hand.
+- `wa` uses an unofficial WhatsApp client (`whatsmeow`), so account restriction or ban risk cannot be eliminated. Sending is gated by a read-only warmup of two days after pairing, the SendGuard rate limits, and `WA_SIDECAR_ALLOW_SEND=1`. The window is two days by default and `WA_WARMUP_DAYS` changes it.
 
 ## 0.1.0 (2026-12-17)
 

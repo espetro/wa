@@ -13,7 +13,7 @@ Each release publishes one native executable per platform with the Go `whatsmeow
 | Linux arm64 | `wa-<version>-linux-arm64-gnu` | Needs glibc 2.34 or newer. Cross-compiled and format-checked. |
 | Windows | none | Run under WSL2 with `linux-x64-musl` (x64) or `linux-arm64-gnu` (ARM64). |
 
-Windows has no native binary in v0.1.0. The hub and the sidecar talk over Unix sockets, and the Windows named-pipe transport is not implemented. WSL2 provides a Linux kernel; the static musl build needs nothing from the Linux distribution beyond a shell and `tar`.
+Windows has no native binary in v0.1.0. The hub and the sidecar speak the same loopback TCP transport everywhere, so there is no Windows-only socket to implement. WSL2 provides a Linux kernel; the static musl build needs nothing from the Linux distribution beyond a shell and `tar`.
 
 Every binary is published both as a raw executable (`wa-<version>-<target>`) and as a `.tar.gz` archive containing a single `wa` file (`wa-<version>-<target>.tar.gz`). The installers use the `.tar.gz` archives.
 
@@ -149,9 +149,10 @@ SCRIPTC_RUNTIME_PACK="$PWD/package" scripts/build.sh --target x86_64-unknown-lin
 | `$XDG_STATE_HOME/wa/audit.jsonl` | Request metadata, never message bodies |
 | `$XDG_STATE_HOME/wa/backups/` | Up to three `session.db` backups made after pairing, mode 0600 |
 | `$XDG_CONFIG_HOME/wa/profiles.json` | Agent permission profiles (default `~/.config/wa/profiles.json`) |
-| `$XDG_RUNTIME_DIR/wa/` | The hub and sidecar sockets (else `$TMPDIR/wa-<uid>/`) |
+| `$XDG_STATE_HOME/wa/hub.addr` | The hub endpoint file: the host, the port and the transport token (mode 0600) |
+| `$XDG_STATE_HOME/wa/sidecar.addr` | The sidecar endpoint file, same shape |
 
-On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs, backups, and the extracted sidecar live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`). `WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations.
+On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs, backups, and the extracted sidecar live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`). `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file.
 
 ## Upgrading
 

@@ -8,7 +8,7 @@ One binary, one daemon, one session.
 wa tui        wa <cmd>        wa mcp
    \             |             /
     \            |            /
-     hub API (NDJSON over a unix socket, 0600, one token per client)
+     hub API (NDJSON over a loopback endpoint, one transport token per client)
                    |
              wa-sidecar (Go, whatsmeow)
                    |
@@ -21,11 +21,29 @@ The hub owns the session and the only store. The TUI, the CLI, and the MCP serve
 
 WhatsApp's protocol is implemented in Go by `whatsmeow`, and it is the most battle-tested unofficial client available. Rewriting it in TypeScript would mean re-implementing the protocol, and the libraries that do (Baileys) are exactly the ones with the ban stories.
 
-So the sidecar keeps `whatsmeow` and speaks NDJSON over a unix socket. The sidecar is a dumb port: it stores what it receives, answers queries, and reports events. All policy, permissions, and formatting live in TypeScript.
+So the sidecar keeps `whatsmeow` and speaks NDJSON over a loopback TCP endpoint. The sidecar is a dumb port: it stores what it receives, answers queries, and reports events. All policy, permissions, and formatting live in TypeScript.
+
+## The transport
+
+Every platform speaks the same transport: loopback TCP. There is no unix socket and no socket path.
+
+The daemon binds `127.0.0.1` on a port the operating system picks, and publishes the endpoint in a file. The file is the only source of truth for where the daemon listens: a client reads it, dials the port and presents the transport token.
+
+```
+host=127.0.0.1
+port=5123
+token=<64 hex characters>
+```
+
+A TCP port has no mode to protect it, so the token is the access control. Every connection presents it as its first line (`token <the token>`) before any protocol, and the server answers `ok` when it was accepted and `denied` when it was not. The comparison is constant time. The endpoint file holds the token, so it is written `0600` inside a `0700` directory, and it is renamed into place so a client never reads half an endpoint.
+
+The hub's own NDJSON requests carry a second token, the per-profile token the daemon checks against its token store. The transport token opens the connection; the profile token says who is speaking.
+
+See [docs/TRANSPORT.md](docs/TRANSPORT.md) for the whole contract.
 
 ## The sidecar is embedded
 
-The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module (`scripts/embed-sidecar.mjs`). At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (first 16 hex characters of the SHA-256) with mode 0700, and spawns it on wa's own socket.
+The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module (`scripts/embed-sidecar.mjs`). At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (first 16 hex characters of the SHA-256) with mode 0700, and spawns it on wa's own endpoint.
 
 The result is one file to download and one file to install. The checksum check means a corrupted extraction fails loudly instead of running something unexpected.
 
@@ -37,8 +55,8 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 |---|---|
 | Session | `~/Library/Application Support/wa/session.db` on macOS, else `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
 | Metadata | `session.db_meta.db` next to the session |
-| Hub socket | `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` |
-| Sidecar socket | `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` |
+| Hub endpoint | `$WA_HUB_ADDR`, else `$XDG_STATE_HOME/wa/hub.addr` (default `~/.local/state/wa/hub.addr`); `%LOCALAPPDATA%\wa\hub.addr` on Windows |
+| Sidecar endpoint | `$WA_SIDECAR_ADDR`, else `$XDG_STATE_HOME/wa/sidecar.addr` (default `~/.local/state/wa/sidecar.addr`); `%LOCALAPPDATA%\wa\sidecar.addr` on Windows |
 | Profiles | `$XDG_CONFIG_HOME/wa/profiles.json`, else `~/.config/wa/profiles.json` |
 | Audit log | `$XDG_STATE_HOME/wa/audit.jsonl`, else `~/.local/state/wa/audit.jsonl` |
 | Extracted sidecar | `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar`, else `~/.local/state/wa/bin/<sha16>/wa-sidecar` |
@@ -46,33 +64,33 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 
 The session database holds the device keys. It is created 0600 inside a 0700 directory, and the SQLite siblings (`-wal`, `-shm`) are private too, because the umask is what keeps them private while SQLite creates them.
 
-`WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
+`WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
 
-## Socket ownership
+## Endpoint ownership
 
 Two rules, both enforced in code:
 
-1. If a sidecar socket already answers, the hub attaches to it and leaves it alone.
+1. If a published sidecar endpoint already answers, the hub attaches to it and leaves it alone.
 2. The hub only stops a sidecar it spawned itself.
 
-`wa sidecar start` will not kill a sidecar it did not start either. This keeps a separately managed sidecar usable and stops two `wa` processes from fighting over one socket.
+`wa sidecar start` will not kill a sidecar it did not start either. This keeps a separately managed sidecar usable and stops two `wa` processes from fighting over one endpoint.
 
-The sidecar that wa spawns is recorded in `sidecar.pid` in the state directory. The pid alone is not proof: `wa sidecar stop` and `wa sidecar restart` check that the process is a `wa-sidecar serve` on our socket before they signal it. A pid that was recycled, or a sidecar of another installation, is reported with the command to stop it by hand and is never signalled.
+The sidecar that wa spawns is recorded in `sidecar.pid` in the state directory. The pid alone is not proof: `wa sidecar stop` and `wa sidecar restart` check that the process is a `wa-sidecar serve` on our endpoint before they signal it. A pid that was recycled, or a sidecar of another installation, is reported with the command to stop it by hand and is never signalled.
 
-## The socket can vanish
+## The endpoint is a file, and the file can go
 
-The socket lives in the per-user temporary directory, and the operating system purges that directory from time to time. The purge unlinks the socket file while the sidecar keeps running: both processes look healthy and every connect fails with `ENOENT`.
+The endpoint lives in the state directory, next to the rest of wa's state, not in the per-user temporary directory the operating system purges.
 
-The sidecar owns its socket path. It checks the path every second and re-creates it when the file is gone, and it does not unlink the path of the listener that replaced it. The hub re-dials the path on every request that finds nothing listening, so it recovers by itself once the socket is back.
+Every client reads the endpoint file again on every connect, because the daemon publishes a new port when it restarts. A stale endpoint file of a dead daemon is removed and replaced; a published endpoint that still answers is refused, the same way a live unix socket was refused.
 
-`wa status` and the MCP `wa_status` tool report the sidecar as `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers), with the reason and the command that repairs it. `wa doctor` does the same per check, and every WARN and FAIL line ends with the command that fixes it. See `docs/SOCKET-PATH.md` for why the socket still lives in the temporary directory and what a move would take.
+`wa status` and the MCP `wa_status` tool report the sidecar as `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers), with the reason and the command that repairs it. `wa doctor` does the same per check, and every WARN and FAIL line ends with the command that fixes it. The endpoint states it names are `missing`, `unreadable`, `published`, `refused` and `alive`, and each one has its own repair command. See [docs/TRANSPORT.md](docs/TRANSPORT.md).
 
 ## Agent permissions
 
 Layers, outermost first:
 
-1. An OS sandbox around the agent process, so it can reach the hub socket but not `session.db`.
-2. The hub socket itself: a unix socket in a 0700 directory, one token per client.
+1. An OS sandbox around the agent process, so it can reach the hub endpoint but not `session.db`.
+2. The transport token on the endpoint itself: every connection has to present it, and the endpoint file that holds it is 0600 inside a 0700 directory.
 3. A capability profile per token, deny by default. Profiles live in `$XDG_CONFIG_HOME/wa/profiles.json` and define chat globs, a time window, and which fields are readable.
 4. Redaction on the way out: chat ids and phone numbers become stable aliases for agent profiles.
 5. SendGuard in front of every human send as well: spacing, jitter, a per-minute cap, and quiet hours.
@@ -113,8 +131,8 @@ The i18n runtime is pure TypeScript: an ICU subset (`hub/src/tui/i18n/icu.ts`) a
 
 Three layers:
 
-- `hub/test`: the Node test suite, run against a temporary state dir and socket paths.
-- `sidecar/internal/sidecar`: Go tests for the protocol, the store, and the socket-hijack refusal.
+- `hub/test`: the Node test suite, run against a temporary state dir and endpoint paths.
+- `sidecar/internal/sidecar`: Go tests for the protocol, the store, and the endpoint-hijack refusal.
 - `hub/test/adapters/e2e-sidecar.test.ts`: the real Go sidecar, the real hub, and the real CLI against seeded synthetic data. No WhatsApp network.
 
 `scripts/native-smoke.sh` runs a command battery against a compiled binary, because a native build can differ from Node where scriptc's type claims are stricter.

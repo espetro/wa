@@ -1,6 +1,6 @@
 # Hub API (v0)
 
-Transport: a unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock` (`WA_SOCKET` overrides). The directory is mode 0700 and the socket is 0600. Behind a `Transport` interface so Windows can swap it later.
+Transport: loopback TCP. The daemon binds `127.0.0.1` on a free port and publishes the endpoint in a file: `$WA_HUB_ADDR`, else `<state dir>/hub.addr` (`WA_SOCKET` is read as a legacy alias). The file holds `host=`, `port=` and `token=`, is written 0600 inside a 0700 directory, and is renamed into place. Every connection presents the transport token as its first line (`token <the token>`) and the daemon answers `ok` or `denied` before the NDJSON framing starts. See [TRANSPORT.md](TRANSPORT.md).
 
 Framing: newline-delimited JSON.
 
@@ -21,7 +21,7 @@ Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 
 - `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, reason, state}` (`state` is additive: the health state, see `health`)
 
-`sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the socket). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
+`sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the published endpoint). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
 - `health` -> structured client health (below). Read-only, every profile.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
 - `read {chat, limit?, before?}` -> messages
@@ -61,7 +61,7 @@ Every request writes one AuditEntry (no bodies, no raw jids) to `$XDG_STATE_HOME
     "sync":{"offline_pending":0,"offline_done":true,"history_chunks":4,"history_progress":100},
     "warnings":[],"keepalive":{"errors":0},
     "hint":"...","summary":"reconnecting (attempt 3) since ...",
-    "diagnostics":{"hub_socket":"...","sidecar_socket":"...","state_dir":"...","hub_log":"..."}}}
+    "diagnostics":{"hub_endpoint":"...","sidecar_endpoint":"...","state_dir":"...","hub_log":"..."}}}
 ```
 
 States (one primary state; the orthogonal facts stay in the detail fields):
@@ -72,7 +72,7 @@ States (one primary state; the orthogonal facts stay in the detail fields):
 - `syncing`: connected, offline sync pending or history sync below 100% and recent.
 - `ready`: connected and idle. `warnings: ["keepalive_timeout"]` marks a connected but unstable link.
 - `error`: permanent failure (stream replaced, client outdated, temporary ban, store failure). It will not retry; `last_error.code` says which.
-- `sidecar_down`: hub-only state, the hub cannot reach the sidecar socket. `last_error.message` has the dial error.
+- `sidecar_down`: hub-only state, the hub cannot reach the sidecar endpoint. `last_error.message` has the dial error.
 - `disconnected`: hub-only state for a sidecar without `health`: only `connected: false` is known (`source: "status-fallback"`, `warnings: ["sidecar_lacks_health"]`).
 
 Every state carries a `hint` (what to do) and a `summary` (one line). `source` is `sidecar`, `status-fallback` or `hub`.

@@ -5,13 +5,13 @@
 ## How it works
 
 - The TUI view and keymap run inside `createTestApp`, exactly as `hub/test/tui/tui.test.ts` runs them.
-- The data comes from the tests' fake hub (`hub/test/tui/fake-hub-ext.ts`) on a throwaway unix socket in a temp dir, seeded by `hub/test/tui/fixture.ts`. All names and messages are invented: groups, direct chats, unread and mention badges, a long name, CJK and emoji names, a long scrollable thread with wrapped lines, media placeholders, pending drafts and a Spanish chat.
+- The data comes from the tests' fake hub (`hub/test/tui/fake-hub-ext.ts`) on a throwaway loopback endpoint in a temp dir, seeded by `hub/test/tui/fixture.ts`. All names and messages are invented: groups, direct chats, unread and mention badges, a long name, CJK and emoji names, a long scrollable thread with wrapped lines, media placeholders, pending drafts and a Spanish chat.
 - The styled cell grid is serialized with the xterm palette and streamed to a plain HTML page over SSE. Keys, clicks and the wheel are posted back as terminal bytes.
 - There is no vite, no bundler and no worker. The rig is one Node script plus `fake-hub-ext.ts` and `fixture.ts`.
 
 ## Safety
 
-The rig never reaches the real hub. It does not import the CLI's socket or token helpers, it hands the TUI the fake socket and token explicitly, and it deletes `WA_SOCKET`, `WA_TOKEN`, `WA_HUB*`, `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` from its environment before the TUI is created. A bogus or real `WA_SOCKET` makes no difference. It binds `127.0.0.1` only and has no mutation surface beyond the in-memory fake hub.
+The rig never reaches the real hub. It does not import the CLI's endpoint or token helpers, it hands the TUI the fake endpoint and token explicitly, and it deletes `WA_HUB_ADDR`, `WA_SOCKET`, `WA_TOKEN`, `WA_HUB*`, `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` from its environment before the TUI is created. A bogus or real `WA_HUB_ADDR` makes no difference. It binds `127.0.0.1` only and has no mutation surface beyond the in-memory fake hub.
 
 ## Options
 
@@ -65,9 +65,9 @@ The page forwards `keydown` to the app (arrows, Home, End and the page keys carr
 
 Only the clipboard chain is cross-platform today. What would break elsewhere:
 
-- Hub socket: `hub/src/cli/paths.ts` uses a unix socket at `$XDG_RUNTIME_DIR/wa/hub.sock` or `$TMPDIR/wa-<uid>/hub.sock`. On Windows `process.getuid` is missing so the uid is 0 (every user shares `wa-0`), and a unix socket path is not a named pipe. On WSL it works as Linux, as long as the socket is on the Linux filesystem and not under `/mnt/c` (drvfs has no AF_UNIX).
+- Hub endpoint: the hub publishes a loopback endpoint in a file (`hub/src/hubaddr.ts`), so there is no unix socket path left to get wrong on Windows. The endpoint file holds the port and the transport token, and every client reads it again on every connect.
 - State and tokens: `chmod`/mode `0o600`/`0o700` are enforced and checked by `src/onboard/doctor.ts` and `src/cli/daemon.ts`; on NTFS the mode bits are not real, so `wa doctor` would flag them. State lives under `~/.local/state/wa`, config under `~/.config/wa`; there is no `%APPDATA%` handling.
 - Session db: `src/onboard/onboard.ts` knows macOS (`~/Library/Application Support/wa`) and everything else as XDG; Windows would get a dotfile path.
 - Daemon: `src/cli/daemon.ts` forks a detached child with log fds and stops it with `SIGTERM`; Windows has no SIGTERM handlers and `process.kill` is a hard kill. The sidecar and pair tool are looked up by bare binary name (no `.exe`).
-- The TUI itself: raw tty input comes from the tui library, fine in Windows Terminal (ConPTY) and WSL. Shift/Ctrl arrows need a terminal that sends modifier sequences. The preview rig is portable (unix socket in a temp dir; on native Windows it would need a named pipe).
+- The TUI itself: raw tty input comes from the tui library, fine in Windows Terminal (ConPTY) and WSL. Shift/Ctrl arrows need a terminal that sends modifier sequences. The preview rig is portable (a loopback endpoint in a temp dir; it needs no named pipe).
 - Shell invocations: none in the TUI besides the clipboard tools.

@@ -321,23 +321,23 @@ const daemonEntity: EntityDefinition = {
   id: "daemon",
   title: "Daemon",
   summary:
-    "The daemon is the wa process that serves the hub: it owns the socket clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is a thing the user starts, stops and restarts, so it has states of its own. Every state below says how a user can tell it apart, because the difference between a daemon that is up and a daemon that is up but cut off from WhatsApp is the difference between a working wa and a wa that cannot send.",
+    "The daemon is the wa process that serves the hub: it owns the endpoint clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is a thing the user starts, stops and restarts, so it has states of its own. Every state below says how a user can tell it apart, because the difference between a daemon that is up and a daemon that is up but cut off from WhatsApp is the difference between a working wa and a wa that cannot send.",
   initial: "not-running",
   states: [
     {
       id: "not-running",
       description:
-        "No daemon process. The user can tell it apart because wa daemon status says stopped, the socket does not answer, and there is no pid in the state directory (or the pid there belongs to a process that is gone).",
+        "No daemon process. The user can tell it apart because wa daemon status says stopped, the published endpoint does not answer, and there is no pid in the state directory (or the pid there belongs to a process that is gone).",
     },
     {
       id: "starting",
       description:
-        "The daemon process has been spawned but the socket does not accept clients yet. The user can tell it apart because the socket is being waited for and wa daemon status still says stopped; if it never comes up, the hub log says why.",
+        "The daemon process has been spawned but the published endpoint does not accept clients yet. The user can tell it apart because the endpoint is being waited for and wa daemon status still says stopped; if it never comes up, the hub log says why.",
     },
     {
       id: "running",
       description:
-        "The socket accepts clients. The user can tell it apart because wa daemon status says running and every command that needs the hub answers.",
+        "The published endpoint accepts clients. The user can tell it apart because wa daemon status says running and every command that needs the hub answers.",
     },
     {
       id: "sidecar-unreachable",
@@ -347,12 +347,12 @@ const daemonEntity: EntityDefinition = {
     {
       id: "stopping",
       description:
-        "The daemon has been asked to stop and has not exited yet. The user can tell it apart because the socket stops answering while the process is still there.",
+        "The daemon has been asked to stop and has not exited yet. The user can tell it apart because the endpoint stops answering while the process is still there.",
     },
     {
       id: "restarting",
       description:
-        "The old daemon is gone and a new one is on its way up. The user can tell it apart because the socket is silent for a moment between the two daemons, and wa daemon restart names both the old pid and the new one.",
+        "The old daemon is gone and a new one is on its way up. The user can tell it apart because the endpoint is silent for a moment between the two daemons, and wa daemon restart names both the old pid and the new one.",
     },
   ],
   actions: [
@@ -360,8 +360,8 @@ const daemonEntity: EntityDefinition = {
     { id: "stop", description: "wa daemon stop." },
     { id: "restart", description: "wa daemon restart." },
     { id: "status", description: "wa daemon status asks the daemon how it is doing." },
-    { id: "probe", description: "The doctor probes the hub socket and the sidecar socket." },
-    { id: "sidecar-check", description: "The sidecar socket is probed while the daemon runs." },
+    { id: "probe", description: "The doctor probes the hub endpoint and the sidecar endpoint." },
+    { id: "sidecar-check", description: "The sidecar endpoint is probed while the daemon runs." },
     { id: "exit", description: "The daemon process exited." },
   ],
   transitions: [
@@ -1392,19 +1392,19 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "daemon",
     title: "Start the hub daemon",
     summary:
-      "The user runs wa daemon start, or a command that needs the hub starts it on the way. The daemon listens on a unix socket at mode 0600, creates the human token on first start and keeps the session, the profiles and the drafts.",
+      "The user runs wa daemon start, or a command that needs the hub starts it on the way. The daemon binds a loopback port and publishes the endpoint and the transport token in a file at mode 0600 inside a 0700 directory, creates the human token on first start and keeps the session, the profiles and the drafts.",
     status: "implemented",
     reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The daemon is not running." },
       { id: "starting", description: "The daemon process is starting." },
-      { id: "listening", description: "The socket accepts clients." },
+      { id: "listening", description: "The published endpoint accepts clients." },
       { id: "failed", description: "The daemon did not come up." },
     ],
     actions: [
       { id: "start", description: "wa daemon start, or an implicit start." },
-      { id: "listen", description: "The socket is bound." },
+      { id: "listen", description: "The endpoint is bound and published." },
       { id: "fail", description: "The daemon gave up." },
     ],
     transitions: [
@@ -1413,7 +1413,7 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "starting", action: "fail", to: "failed" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "startDetached", "ensureHub", "restartDaemon"], note: "Starts the daemon and waits for the socket. The same module also implements the restart verb, which starts a new daemon with the same helper." },
+      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "startDetached", "ensureHub", "restartDaemon"], note: "Starts the daemon and waits for the endpoint. The same module also implements the restart verb, which starts a new daemon with the same helper." },
       { module: "hub/src/daemon/main.ts", exports: ["main", "defaultSocketPath"], note: "The daemon entry point." },
     ],
     gaps: [],
@@ -1455,27 +1455,27 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "daemon",
     title: "Ask whether the hub is running",
     summary:
-      "The user runs wa daemon status to see whether the socket answers and, if it does, where it lives and which pid serves it.",
+      "The user runs wa daemon status to see whether the published endpoint answers and, if it does, where it lives and which pid serves it.",
     status: "implemented",
     reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The status was asked for." },
-      { id: "probing", description: "The socket is being probed." },
-      { id: "running", description: "The socket answers." },
-      { id: "stopped", description: "The socket does not answer." },
+      { id: "probing", description: "The endpoint is being probed." },
+      { id: "running", description: "The endpoint answers." },
+      { id: "stopped", description: "The endpoint does not answer." },
     ],
     actions: [
       { id: "status", description: "wa daemon status." },
-      { id: "probe", description: "The socket is probed." },
+      { id: "probe", description: "The endpoint is probed." },
     ],
     transitions: [
       { from: "linked", action: "status", to: "probing" },
       { from: "probing", action: "probe", to: "running" },
-      { from: "probing", action: "probe", to: "stopped", guard: "socket-silent" },
+      { from: "probing", action: "probe", to: "stopped", guard: "endpoint-silent" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "probe", "restartDaemon"], note: "Probes the socket. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result." },
+      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "probe", "restartDaemon"], note: "Probes the endpoint. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result." },
     ],
     gaps: [],
   },
@@ -1501,7 +1501,7 @@ const runtimeFlows: FlowDefinition[] = [
       { id: "restart", description: "wa daemon restart." },
       { id: "verify-pid", description: "The pid file is checked against the process." },
       { id: "exit", description: "The old daemon exited." },
-      { id: "probe", description: "The socket of the new daemon is probed." },
+      { id: "probe", description: "The endpoint of the new daemon is probed." },
     ],
     transitions: [
       { from: "not-running", action: "restart", to: "starting" },
@@ -1510,7 +1510,7 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "verifying", action: "verify-pid", to: "refused", guard: "pid-not-wa" },
       { from: "stopping", action: "exit", to: "starting" },
       { from: "starting", action: "probe", to: "running" },
-      { from: "starting", action: "probe", to: "failed", guard: "socket-silent" },
+      { from: "starting", action: "probe", to: "failed", guard: "endpoint-silent" },
     ],
     implementedBy: [
       { module: "hub/src/cli/daemon.ts", exports: ["restartDaemon", "stopOwnedDaemon", "startDetached", "runDaemon"], note: "The restart verb: it stops the daemon wa owns, starts a new one and reports both pids." },
@@ -1531,14 +1531,14 @@ const runtimeFlows: FlowDefinition[] = [
       { id: "linked", description: "The sidecar is not running." },
       { id: "extracting", description: "The sidecar binary is written out of the payload." },
       { id: "starting", description: "The sidecar process is starting." },
-      { id: "running", description: "The sidecar socket answers." },
-      { id: "already-running", description: "Something was already listening on the socket." },
+      { id: "running", description: "The sidecar endpoint answers." },
+      { id: "already-running", description: "Something was already serving the endpoint." },
     ],
     actions: [
       { id: "start", description: "wa sidecar start, or the hub starting one." },
       { id: "extract", description: "The payload is extracted and checked." },
       { id: "spawn", description: "The process is started." },
-      { id: "probe", description: "The socket is probed." },
+      { id: "probe", description: "The endpoint is probed." },
     ],
     transitions: [
       { from: "linked", action: "start", to: "extracting" },
@@ -1558,12 +1558,12 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "daemon",
     title: "Stop the sidecar",
     summary:
-      "The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our socket. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.",
+      "The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our endpoint. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.",
     status: "partial",
     reason: "stability",
     initial: "running",
     states: [
-      { id: "running", description: "The sidecar socket answers." },
+      { id: "running", description: "The sidecar endpoint answers." },
       { id: "refused", description: "The stop was refused because the sidecar belongs to another installation." },
       { id: "stopped", description: "The sidecar is gone." },
     ],
@@ -1581,7 +1581,7 @@ const runtimeFlows: FlowDefinition[] = [
       { module: "hub/src/sidecar/supervisor.ts", exports: ["spawnSidecar"], note: "The handle the hub uses to stop the sidecar it started." },
     ],
     gaps: [
-      "A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our socket, otherwise wa reports it and leaves the process alone.",
+      "A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our endpoint, otherwise wa reports it and leaves the process alone.",
     ],
   },
   {
@@ -1589,7 +1589,7 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "daemon",
     title: "Ask the sidecar how it is doing",
     summary:
-      "The user runs wa sidecar status and gets the socket path, whether the sidecar is running, which process serves it and what the sidecar reports about itself. When the socket is busy the status says so rather than pretending.",
+      "The user runs wa sidecar status and gets the endpoint path, whether the sidecar is running, which process serves it and what the sidecar reports about itself. When the endpoint is busy the status says so rather than pretending.",
     status: "implemented",
     reason: "shipped",
     initial: "linked",
@@ -1597,18 +1597,18 @@ const runtimeFlows: FlowDefinition[] = [
       { id: "linked", description: "The status was asked for." },
       { id: "running", description: "The sidecar answers." },
       { id: "stopped", description: "The sidecar is not running." },
-      { id: "busy", description: "The socket is busy with another client." },
+      { id: "busy", description: "The endpoint is busy with another client." },
     ],
     actions: [
       { id: "status", description: "wa sidecar status." },
-      { id: "probe", description: "The socket is probed." },
+      { id: "probe", description: "The endpoint is probed." },
       { id: "ask", description: "The sidecar is asked for its status." },
     ],
     transitions: [
       { from: "linked", action: "status", to: "stopped" },
       { from: "linked", action: "probe", to: "running" },
       { from: "running", action: "ask", to: "running" },
-      { from: "running", action: "ask", to: "busy", guard: "socket-busy" },
+      { from: "running", action: "ask", to: "busy", guard: "endpoint-busy" },
     ],
     implementedBy: [
       { module: "hub/src/cli/sidecar-restart.ts", exports: ["sidecarStatus"], note: "The wa sidecar status command." },
@@ -1621,7 +1621,7 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "daemon",
     title: "Restart the sidecar",
     summary:
-      "The user runs wa sidecar restart when the sidecar is wedged: wa stops the sidecar it owns, starts the binary again, asks the new process for its health on the socket, and puts the old binary back when the new one does not come up. A sidecar that belongs to another installation is reported and never signalled.",
+      "The user runs wa sidecar restart when the sidecar is wedged: wa stops the sidecar it owns, starts the binary again, asks the new process for its health on the endpoint, and puts the old binary back when the new one does not come up. A sidecar that belongs to another installation is reported and never signalled.",
     status: "partial",
     reason: "stability",
     initial: "running",
@@ -1639,7 +1639,7 @@ const runtimeFlows: FlowDefinition[] = [
       { id: "restart", description: "wa sidecar restart." },
       { id: "stop", description: "The sidecar process is stopped." },
       { id: "start", description: "A sidecar process is started." },
-      { id: "verify", description: "The new sidecar is asked for its health on the socket." },
+      { id: "verify", description: "The new sidecar is asked for its health on the endpoint." },
       { id: "rollback", description: "The backed up binary is put back." },
     ],
     transitions: [

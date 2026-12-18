@@ -68,4 +68,4 @@ To test `install.sh` against staged artifacts without publishing, serve the stag
 
 ## What is not shipped
 
-Windows has no native binary in v0.1.0. The hub and the sidecar use Unix sockets, and the Windows transport is not implemented. Windows users run `wa` under WSL2 with the static `linux-x64-musl` build (or `linux-arm64-gnu` on ARM64).
+Windows has no native binary in v0.1.0, so Windows users run `wa` under WSL2 with the static `linux-x64-musl` build (or `linux-arm64-gnu` on ARM64).
