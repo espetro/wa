@@ -27,7 +27,7 @@ A flow has four parts.
 | `community-use` | The rest waits until the community asks for it. |
 | `need` | The rest waits until wa itself needs it. |
 
-A flow is `implemented` only when the whole path works. `wa search` exists, so search is implemented; `wa profile list` does not exist, so listing profiles is `partial` even though the hub has the method behind it. The registry names the modules that implement each flow, and `hub/test/flows/registry.test.ts` checks every one of those names against the files on disk. A claim that points at nothing that exists fails the test.
+A flow is `implemented` only when the whole path works. `wa search` exists, so search is implemented; `wa account list` existed while the hub had the method behind it, so listing profiles was `partial` until the command reached it. The registry names the modules that implement each flow, and `hub/test/flows/registry.test.ts` checks every one of those names against the files on disk. A claim that points at nothing that exists fails the test.
 
 ## Entities
 
@@ -38,8 +38,8 @@ Four things carry the flows.
 | Kind | Status | How wa handles it |
 |---|---|---|
 | `device` | implemented | The linked device is the session in wa's state directory. wa pairs it, keeps it, and reports when WhatsApp logs it out. |
-| `profile` | partial | A named set of capabilities, resolved from `$XDG_CONFIG_HOME/wa/profiles.json`. There is no command to create, edit or remove one: the file is edited by hand, and the hub reads it only at start. |
-| `token` | partial | A bearer secret bound to a profile. The human token is created on first start; agent tokens live in `tokens.json` at mode 0600. wa can mint one from the CLI and the hub can revoke one, but there is no revoke command. |
+| `profile` | implemented | A named set of capabilities, resolved from `$XDG_CONFIG_HOME/wa/profiles.json`. `wa account create`, `update`, `delete`, `list` and `select` are the supported way to write that file, and the file keeps the shape the hub reads. |
+| `token` | implemented | A bearer secret bound to a profile. The human token is created on first start; agent tokens live in `tokens.json` at mode 0600. `wa token create` mints one, `wa token list` shows them and `wa token revoke` takes one away. |
 
 **Chat** is a conversation with one contact or one group. A chat only exists for wa once WhatsApp has delivered it: wa resolves chat references against the chat directory, so there is no way to start a conversation with a number wa has never seen.
 
@@ -169,13 +169,14 @@ When the health model lands, the runtime flows will grow a state and the registr
 | `onboard.import-nchat` | Import an nchat configuration | implemented | `shipped` |
 | `onboard.warmup` | Read-only warmup after pairing | implemented | `shipped` |
 | `onboard.device-unlink` | Unlink the device | partial | `stability` |
-| `account.create` | Create a profile | not implemented | `community-use` |
-| `account.list` | List profiles | partial | `stability` |
+| `account.create` | Create a profile | implemented | `shipped` |
+| `account.list` | List profiles | implemented | `shipped` |
 | `account.select` | Select the profile a client acts as | implemented | `shipped` |
-| `account.update` | Change what a profile may do | not implemented | `community-use` |
-| `account.delete` | Remove a profile | not implemented | `community-use` |
-| `account.status` | The account's own status | not implemented | `community-use` |
-| `account.token-lifecycle` | Mint and revoke the tokens that act for the user | partial | `stability` |
+| `account.update` | Change what a profile may do | implemented | `shipped` |
+| `account.delete` | Remove a profile | implemented | `shipped` |
+| `account.status` | See the state of an account | implemented | `shipped` |
+| `account.status-text` | The account's own status | not implemented | `community-use` |
+| `account.token-lifecycle` | Mint and revoke the tokens that act for the user | implemented | `shipped` |
 | `daily.status` | Check the connection and what is allowed | implemented | `shipped` |
 | `daily.chat-list` | List the chats | implemented | `shipped` |
 | `daily.read` | Read a chat | implemented | `shipped` |
@@ -497,14 +498,14 @@ What is missing:
 
 ## Account management
 
-The account is the identity the user acts as: a capability profile and the tokens that carry it. These flows are where wa is thinnest, because the profiles file is still edited by hand.
+The account is the identity the user acts as: a capability profile and the tokens that carry it. The account commands and the token commands write the profiles file the hub reads, and the MCP server and the TUI show the same accounts.
 
 ### `account.create` Create a profile
 
-A user wants a second profile: an agent profile that may read one team chat and draft in it, or a second personal profile. Today the only way to create one is to write $XDG_CONFIG_HOME/wa/profiles.json by hand and restart the hub.
+A user wants a second profile: an agent profile that may read one team chat and draft in it, or a second personal profile. wa account create writes it to the profiles file the hub reads, and restarts a running hub so it is enforced right away.
 
-- Status: **not implemented**
-- Reason: `community-use`
+- Status: **implemented**
+- Reason: `shipped`
 - Entity: account
 
 States and actions:
@@ -527,17 +528,18 @@ States and actions:
 | `created` | `write` | `created` |  |
 | `created` | `restart` | `loaded` |  |
 
-What is missing:
+Implemented by:
 
-- There is no command to create a profile: wa profile create does not exist.
-- The profiles file is only read at hub start, so a profile written by hand needs a daemon restart to take effect.
+- `hub/src/cli/account.ts` (`createAccountProfile`, `writeProfiles`, `buildProfile`): Validates the capabilities, writes the profiles file atomically and keeps the shape the hub reads.
+- `hub/src/cli/account-command.ts` (`runAccountCommand`, `capabilitiesFrom`): The wa account create command.
+- `hub/src/cli/main.ts` (`run`): Dispatches wa account and the capability flags.
 
 ### `account.list` List profiles
 
-The user wants to see which profiles exist and what each may do. The hub has the method for it, but there is no command that calls it, so the answer today is to open the profiles file.
+The user wants to see which profiles exist and what each may do. wa account list asks the hub for the profiles and falls back to the configuration file when the hub will not serve the list, so the answer is there either way.
 
-- Status: **partial**
-- Reason: `stability`
+- Status: **implemented**
+- Reason: `shipped`
 - Entity: account
 
 States and actions:
@@ -559,10 +561,8 @@ Implemented by:
 
 - `hub/src/daemon/daemon.ts` (`Daemon`): The profiles.list method of the hub API.
 - `hub/src/daemon/main.ts` (`loadProfiles`): Reads the profiles file.
-
-What is missing:
-
-- No command reaches the hub's profiles.list method, so a user cannot list profiles from the terminal.
+- `hub/src/cli/account.ts` (`collectAccounts`, `profilesFromFile`): The accounts, with the hub as the source and the file as the fallback.
+- `hub/src/cli/output.ts` (`renderAccounts`): Renders the accounts for a human.
 
 ### `account.select` Select the profile a client acts as
 
@@ -595,13 +595,15 @@ Implemented by:
 - `hub/src/profile.ts` (`resolveProfile`, `matchesAny`, `globToRegExp`): Resolves the profile and its capability globs.
 - `hub/src/daemon/daemon.ts` (`Daemon`): Binds each client to a profile and enforces it.
 - `hub/src/cli/main.ts` (`run`): The --profile flag.
+- `hub/src/cli/account.ts` (`resolveAccount`, `writeDefaultAccount`): One notion of the account a client acts as: the flag, then WA_PROFILE, then the selected account, then the human one.
+- `hub/src/cli/account-command.ts` (`runAccountCommand`): The wa account select command.
 
 ### `account.update` Change what a profile may do
 
-The user wants to widen or narrow a profile: another chat, a longer window, one more field, a draft permission. Today the profiles file is edited by hand and the hub is restarted.
+The user wants to widen or narrow a profile: another chat, a longer window, one more field, a draft permission. wa account update changes what was named and leaves the rest as it was, and restarts a running hub so it is enforced right away.
 
-- Status: **not implemented**
-- Reason: `community-use`
+- Status: **implemented**
+- Reason: `shipped`
 - Entity: account
 
 States and actions:
@@ -624,17 +626,17 @@ States and actions:
 | `edited` | `write` | `edited` |  |
 | `edited` | `restart` | `reloaded` |  |
 
-What is missing:
+Implemented by:
 
-- There is no command to change a profile, and wa does not write the profiles file at all.
-- The hub reads the profiles file only at start, so even a hand edit needs a daemon restart.
+- `hub/src/cli/account.ts` (`updateAccountProfile`, `applyCapabilities`, `validateCapabilities`): Applies the capabilities that were named and validates them before they are written.
+- `hub/src/cli/account-command.ts` (`runAccountCommand`, `capabilitiesFrom`): The wa account update command.
 
 ### `account.delete` Remove a profile
 
-The user wants to retire a profile and the token that goes with it. Removing the entry from the profiles file by hand leaves the token in tokens.json, so the credential outlives the profile it was minted for.
+The user wants to retire a profile and the token that goes with it. wa account delete revokes the tokens of that profile first and only then removes the profile, so no credential outlives the profile it was minted for. The account in use is refused.
 
-- Status: **not implemented**
-- Reason: `community-use`
+- Status: **implemented**
+- Reason: `shipped`
 - Entity: account
 
 States and actions:
@@ -655,12 +657,44 @@ States and actions:
 | `linked` | `remove` | `removed` |  |
 | `removed` | `revoke` | `token-revoked` |  |
 
-What is missing:
+Implemented by:
 
-- There is no command to delete a profile.
-- Deleting a profile does not revoke the tokens that were minted for it, because nothing runs both steps.
+- `hub/src/cli/account.ts` (`removeAccountProfile`, `readAgentTokens`): Removes the profile and reads the tokens that belong to it.
+- `hub/src/cli/account-command.ts` (`runAccountCommand`): The wa account delete command: the tokens go first, and the account in use is refused.
+- `hub/src/daemon/tokens.ts` (`TokenStore`): Revokes a token so it no longer resolves.
 
-### `account.status` The account's own status
+### `account.status` See the state of an account
+
+The user wants to know where an account stands: unpaired, pairing, linked, warming-up or logged-out, next to the health of the connection. wa account status reports that for every account or for one, and the state comes from the hub.
+
+- Status: **implemented**
+- Reason: `shipped`
+- Entity: account
+
+States and actions:
+
+| State | What it means |
+|---|---|
+| `linked` | The device is linked and a session exists. |
+| `reported` | The state of the accounts is on screen. |
+
+| Action | What it means |
+|---|---|
+| `ask` | The client asks the hub for the state. |
+| `report` | The state is rendered. |
+
+| From | Action | To | Guard |
+|---|---|---|---|
+| `linked` | `ask` | `reported` |  |
+| `reported` | `report` | `reported` |  |
+
+Implemented by:
+
+- `hub/src/cli/account.ts` (`accountState`, `deviceFacts`, `collectAccounts`): Maps the hub's health onto the states the flow model names.
+- `hub/src/cli/account-command.ts` (`runAccountCommand`): The wa account status command.
+- `hub/src/cli/output.ts` (`renderAccountStatus`): Renders the state and the health next to it.
+
+### `account.status-text` The account's own status
 
 WhatsApp accounts carry a status text, the short line about the person that friends see. wa reads and writes messages; it does not read or set that line, and the sidecar protocol has no method for it.
 
@@ -692,10 +726,10 @@ What is missing:
 
 ### `account.token-lifecycle` Mint and revoke the tokens that act for the user
 
-A user runs wa token create --profile assistant to mint an agent token and hands it to an agent. The token is stored in tokens.json with mode 0600, is bound to its profile and can be revoked. Minting works from the command line; revoking works over the hub API but has no command.
+A user runs wa token create --profile assistant to mint an agent token and hands it to an agent. The token is stored in tokens.json with mode 0600, is bound to its profile and can be revoked. wa token list shows the tokens that exist and wa token revoke takes one away, even while a client is presenting it. The human token cannot be revoked.
 
-- Status: **partial**
-- Reason: `stability`
+- Status: **implemented**
+- Reason: `shipped`
 - Entity: account
 
 States and actions:
@@ -711,7 +745,7 @@ States and actions:
 |---|---|
 | `create` | wa token create, or the hub's token.create. |
 | `use` | A client presents the token. |
-| `revoke` | The hub's token.revoke. |
+| `revoke` | wa token revoke, which calls the hub's token.revoke. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
@@ -724,12 +758,9 @@ Implemented by:
 
 - `hub/src/daemon/tokens.ts` (`TokenStore`): Creates, resolves and revokes tokens, and keeps them at mode 0600.
 - `hub/src/cli/main.ts` (`run`): The wa token create command.
+- `hub/src/cli/account-command.ts` (`runTokenCommand`): The wa token list and wa token revoke commands.
+- `hub/src/cli/account.ts` (`readAgentTokens`): Reads the tokens the daemon keeps, without their secrets.
 - `hub/src/daemon/daemon.ts` (`Daemon`): The token.create and token.revoke methods of the hub API.
-
-What is missing:
-
-- There is no wa token revoke command: revoking is only possible over the hub API.
-- wa token list does not exist, so a user cannot see which tokens they have minted.
 
 ## Daily use
 

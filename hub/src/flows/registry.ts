@@ -73,22 +73,25 @@ const accountEntity: EntityDefinition = {
     {
       id: "profile",
       label: "Capability profile",
-      status: "partial",
-      reason: "stability",
-      how: "A profile is a named set of capabilities (which chats, which window, which fields, which chats may be drafted in). The hub resolves profiles from $XDG_CONFIG_HOME/wa/profiles.json and the CLI selects one with --profile. There is no command to create, edit or remove a profile: the file is edited by hand.",
+      status: "implemented",
+      reason: "shipped",
+      how: "A profile is a named set of capabilities (which chats, which window, which fields, which chats may be drafted in). The hub resolves profiles from $XDG_CONFIG_HOME/wa/profiles.json, and wa account create, update, delete, list and select are the supported way to write that file.",
       implementedBy: [
         { module: "hub/src/profile.ts", exports: ["resolveProfile", "canRead", "canDraft", "projectMessage"], note: "Resolves a profile and enforces it." },
         { module: "hub/src/daemon/main.ts", exports: ["loadProfiles", "defaultProfilesPath"], note: "Reads the profiles file." },
+        { module: "hub/src/cli/account.ts", exports: ["createAccountProfile", "updateAccountProfile", "removeAccountProfile", "resolveAccount"], note: "The operations the account commands and the MCP tools share." },
+        { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand"], note: "The wa account commands." },
       ],
     },
     {
       id: "token",
       label: "Bearer token",
-      status: "partial",
-      reason: "stability",
-      how: "A token is a bearer secret that binds a client to a profile. The human token lives in human.token and is created on first start; agent tokens live in tokens.json. wa can mint an agent token from the CLI, and the hub can revoke one, but the CLI has no revoke command.",
+      status: "implemented",
+      reason: "shipped",
+      how: "A token is a bearer secret that binds a client to a profile. The human token lives in human.token and is created on first start; agent tokens live in tokens.json. wa token create mints one, wa token list shows them and wa token revoke takes one away.",
       implementedBy: [
         { module: "hub/src/daemon/tokens.ts", exports: ["TokenStore", "TokenIdentity"], note: "Creates, resolves and revokes tokens." },
+        { module: "hub/src/cli/account-command.ts", exports: ["runTokenCommand"], note: "The wa token list and wa token revoke commands." },
       ],
     },
   ],
@@ -657,9 +660,9 @@ const accountFlows: FlowDefinition[] = [
     entity: "account",
     title: "Create a profile",
     summary:
-      "A user wants a second profile: an agent profile that may read one team chat and draft in it, or a second personal profile. Today the only way to create one is to write $XDG_CONFIG_HOME/wa/profiles.json by hand and restart the hub.",
-    status: "not-implemented",
-    reason: "community-use",
+      "A user wants a second profile: an agent profile that may read one team chat and draft in it, or a second personal profile. wa account create writes it to the profiles file the hub reads, and restarts a running hub so it is enforced right away.",
+    status: "implemented",
+    reason: "shipped",
     initial: "unpaired",
     states: [
       { id: "unpaired", description: "The profile does not exist." },
@@ -676,20 +679,21 @@ const accountFlows: FlowDefinition[] = [
       { from: "created", action: "write", to: "created" },
       { from: "created", action: "restart", to: "loaded" },
     ],
-    implementedBy: [],
-    gaps: [
-      "There is no command to create a profile: wa profile create does not exist.",
-      "The profiles file is only read at hub start, so a profile written by hand needs a daemon restart to take effect.",
+    implementedBy: [
+      { module: "hub/src/cli/account.ts", exports: ["createAccountProfile", "writeProfiles", "buildProfile"], note: "Validates the capabilities, writes the profiles file atomically and keeps the shape the hub reads." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand", "capabilitiesFrom"], note: "The wa account create command." },
+      { module: "hub/src/cli/main.ts", exports: ["run"], note: "Dispatches wa account and the capability flags." },
     ],
+    gaps: [],
   },
   {
     id: "account.list",
     entity: "account",
     title: "List profiles",
     summary:
-      "The user wants to see which profiles exist and what each may do. The hub has the method for it, but there is no command that calls it, so the answer today is to open the profiles file.",
-    status: "partial",
-    reason: "stability",
+      "The user wants to see which profiles exist and what each may do. wa account list asks the hub for the profiles and falls back to the configuration file when the hub will not serve the list, so the answer is there either way.",
+    status: "implemented",
+    reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The hub is running with its profiles." },
@@ -702,10 +706,10 @@ const accountFlows: FlowDefinition[] = [
     implementedBy: [
       { module: "hub/src/daemon/daemon.ts", exports: ["Daemon"], note: "The profiles.list method of the hub API." },
       { module: "hub/src/daemon/main.ts", exports: ["loadProfiles"], note: "Reads the profiles file." },
+      { module: "hub/src/cli/account.ts", exports: ["collectAccounts", "profilesFromFile"], note: "The accounts, with the hub as the source and the file as the fallback." },
+      { module: "hub/src/cli/output.ts", exports: ["renderAccounts"], note: "Renders the accounts for a human." },
     ],
-    gaps: [
-      "No command reaches the hub's profiles.list method, so a user cannot list profiles from the terminal.",
-    ],
+    gaps: [],
   },
   {
     id: "account.select",
@@ -733,6 +737,8 @@ const accountFlows: FlowDefinition[] = [
       { module: "hub/src/profile.ts", exports: ["resolveProfile", "matchesAny", "globToRegExp"], note: "Resolves the profile and its capability globs." },
       { module: "hub/src/daemon/daemon.ts", exports: ["Daemon"], note: "Binds each client to a profile and enforces it." },
       { module: "hub/src/cli/main.ts", exports: ["run"], note: "The --profile flag." },
+      { module: "hub/src/cli/account.ts", exports: ["resolveAccount", "writeDefaultAccount"], note: "One notion of the account a client acts as: the flag, then WA_PROFILE, then the selected account, then the human one." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand"], note: "The wa account select command." },
     ],
     gaps: [],
   },
@@ -741,9 +747,9 @@ const accountFlows: FlowDefinition[] = [
     entity: "account",
     title: "Change what a profile may do",
     summary:
-      "The user wants to widen or narrow a profile: another chat, a longer window, one more field, a draft permission. Today the profiles file is edited by hand and the hub is restarted.",
-    status: "not-implemented",
-    reason: "community-use",
+      "The user wants to widen or narrow a profile: another chat, a longer window, one more field, a draft permission. wa account update changes what was named and leaves the rest as it was, and restarts a running hub so it is enforced right away.",
+    status: "implemented",
+    reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The profile is in force." },
@@ -760,20 +766,20 @@ const accountFlows: FlowDefinition[] = [
       { from: "edited", action: "write", to: "edited" },
       { from: "edited", action: "restart", to: "reloaded" },
     ],
-    implementedBy: [],
-    gaps: [
-      "There is no command to change a profile, and wa does not write the profiles file at all.",
-      "The hub reads the profiles file only at start, so even a hand edit needs a daemon restart.",
+    implementedBy: [
+      { module: "hub/src/cli/account.ts", exports: ["updateAccountProfile", "applyCapabilities", "validateCapabilities"], note: "Applies the capabilities that were named and validates them before they are written." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand", "capabilitiesFrom"], note: "The wa account update command." },
     ],
+    gaps: [],
   },
   {
     id: "account.delete",
     entity: "account",
     title: "Remove a profile",
     summary:
-      "The user wants to retire a profile and the token that goes with it. Removing the entry from the profiles file by hand leaves the token in tokens.json, so the credential outlives the profile it was minted for.",
-    status: "not-implemented",
-    reason: "community-use",
+      "The user wants to retire a profile and the token that goes with it. wa account delete revokes the tokens of that profile first and only then removes the profile, so no credential outlives the profile it was minted for. The account in use is refused.",
+    status: "implemented",
+    reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The profile exists." },
@@ -788,14 +794,43 @@ const accountFlows: FlowDefinition[] = [
       { from: "linked", action: "remove", to: "removed" },
       { from: "removed", action: "revoke", to: "token-revoked" },
     ],
-    implementedBy: [],
-    gaps: [
-      "There is no command to delete a profile.",
-      "Deleting a profile does not revoke the tokens that were minted for it, because nothing runs both steps.",
+    implementedBy: [
+      { module: "hub/src/cli/account.ts", exports: ["removeAccountProfile", "readAgentTokens"], note: "Removes the profile and reads the tokens that belong to it." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand"], note: "The wa account delete command: the tokens go first, and the account in use is refused." },
+      { module: "hub/src/daemon/tokens.ts", exports: ["TokenStore"], note: "Revokes a token so it no longer resolves." },
     ],
+    gaps: [],
   },
   {
     id: "account.status",
+    entity: "account",
+    title: "See the state of an account",
+    summary:
+      "The user wants to know where an account stands: unpaired, pairing, linked, warming-up or logged-out, next to the health of the connection. wa account status reports that for every account or for one, and the state comes from the hub.",
+    status: "implemented",
+    reason: "shipped",
+    initial: "linked",
+    states: [
+      { id: "linked", description: "The device is linked and a session exists." },
+      { id: "reported", description: "The state of the accounts is on screen." },
+    ],
+    actions: [
+      { id: "ask", description: "The client asks the hub for the state." },
+      { id: "report", description: "The state is rendered." },
+    ],
+    transitions: [
+      { from: "linked", action: "ask", to: "reported" },
+      { from: "reported", action: "report", to: "reported" },
+    ],
+    implementedBy: [
+      { module: "hub/src/cli/account.ts", exports: ["accountState", "deviceFacts", "collectAccounts"], note: "Maps the hub's health onto the states the flow model names." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runAccountCommand"], note: "The wa account status command." },
+      { module: "hub/src/cli/output.ts", exports: ["renderAccountStatus"], note: "Renders the state and the health next to it." },
+    ],
+    gaps: [],
+  },
+  {
+    id: "account.status-text",
     entity: "account",
     title: "The account's own status",
     summary:
@@ -826,9 +861,9 @@ const accountFlows: FlowDefinition[] = [
     entity: "account",
     title: "Mint and revoke the tokens that act for the user",
     summary:
-      "A user runs wa token create --profile assistant to mint an agent token and hands it to an agent. The token is stored in tokens.json with mode 0600, is bound to its profile and can be revoked. Minting works from the command line; revoking works over the hub API but has no command.",
-    status: "partial",
-    reason: "stability",
+      "A user runs wa token create --profile assistant to mint an agent token and hands it to an agent. The token is stored in tokens.json with mode 0600, is bound to its profile and can be revoked. wa token list shows the tokens that exist and wa token revoke takes one away, even while a client is presenting it. The human token cannot be revoked.",
+    status: "implemented",
+    reason: "shipped",
     initial: "linked",
     states: [
       { id: "linked", description: "The hub is running." },
@@ -839,7 +874,7 @@ const accountFlows: FlowDefinition[] = [
     actions: [
       { id: "create", description: "wa token create, or the hub's token.create." },
       { id: "use", description: "A client presents the token." },
-      { id: "revoke", description: "The hub's token.revoke." },
+      { id: "revoke", description: "wa token revoke, which calls the hub's token.revoke." },
     ],
     transitions: [
       { from: "linked", action: "create", to: "minted" },
@@ -850,12 +885,11 @@ const accountFlows: FlowDefinition[] = [
     implementedBy: [
       { module: "hub/src/daemon/tokens.ts", exports: ["TokenStore"], note: "Creates, resolves and revokes tokens, and keeps them at mode 0600." },
       { module: "hub/src/cli/main.ts", exports: ["run"], note: "The wa token create command." },
+      { module: "hub/src/cli/account-command.ts", exports: ["runTokenCommand"], note: "The wa token list and wa token revoke commands." },
+      { module: "hub/src/cli/account.ts", exports: ["readAgentTokens"], note: "Reads the tokens the daemon keeps, without their secrets." },
       { module: "hub/src/daemon/daemon.ts", exports: ["Daemon"], note: "The token.create and token.revoke methods of the hub API." },
     ],
-    gaps: [
-      "There is no wa token revoke command: revoking is only possible over the hub API.",
-      "wa token list does not exist, so a user cannot see which tokens they have minted.",
-    ],
+    gaps: [],
   },
 ]
 

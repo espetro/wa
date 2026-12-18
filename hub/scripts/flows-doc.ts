@@ -23,7 +23,7 @@ const areas: { id: string; title: string; blurb: string }[] = [
     id: "account",
     title: "Account management",
     blurb:
-      "The account is the identity the user acts as: a capability profile and the tokens that carry it. These flows are where wa is thinnest, because the profiles file is still edited by hand.",
+      "The account is the identity the user acts as: a capability profile and the tokens that carry it. The account commands and the token commands write the profiles file the hub reads, and the MCP server and the TUI show the same accounts.",
   },
   {
     id: "daily",
