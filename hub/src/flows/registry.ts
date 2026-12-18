@@ -886,7 +886,7 @@ const dailyFlows: FlowDefinition[] = [
       { module: "hub/src/status.ts", exports: ["shapeStatus"], note: "Shapes the status for a client." },
       { module: "hub/src/cli/output.ts", exports: ["renderStatus"], note: "Renders the status for a human." },
       { module: "hub/src/cli/main.ts", exports: ["run"], note: "The wa status command." },
-      { module: "hub/src/cli/sidecar.ts", exports: ["runSidecarCommand"], note: "wa sidecar status." },
+      { module: "hub/src/cli/sidecar-restart.ts", exports: ["sidecarStatus", "renderStatusText"], note: "wa sidecar status." },
     ],
     gaps: [],
   },
@@ -1515,7 +1515,7 @@ const runtimeFlows: FlowDefinition[] = [
     ],
     implementedBy: [
       { module: "hub/src/sidecar/supervisor.ts", exports: ["spawnSidecar", "extractSidecar", "sidecarBinaryPath"], note: "Extracts and starts the sidecar." },
-      { module: "hub/src/cli/sidecar.ts", exports: ["ensureSidecar", "runSidecarCommand"], note: "The wa sidecar start command." },
+      { module: "hub/src/cli/sidecar.ts", exports: ["ensureSidecar", "startSidecar"], note: "The wa sidecar start command." },
     ],
     gaps: [],
   },
@@ -1542,7 +1542,7 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "running", action: "hub-stop", to: "stopped" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/sidecar.ts", exports: ["runSidecarCommand"], note: "Refuses to kill a sidecar it does not own." },
+      { module: "hub/src/cli/sidecar.ts", exports: ["stopSidecar"], note: "Refuses to kill a sidecar it does not own." },
       { module: "hub/src/sidecar/supervisor.ts", exports: ["spawnSidecar"], note: "The handle the hub uses to stop the sidecar it started." },
     ],
     gaps: [
@@ -1577,7 +1577,8 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "running", action: "ask", to: "busy", guard: "socket-busy" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/sidecar.ts", exports: ["runSidecarCommand", "probeSidecar"], note: "The wa sidecar status command." },
+      { module: "hub/src/cli/sidecar.ts", exports: ["probeSidecar"], note: "Probes the sidecar socket." },
+      { module: "hub/src/cli/sidecar-restart.ts", exports: ["sidecarStatus"], note: "The wa sidecar status command." },
       { module: "hub/src/adapters/wa-sidecar.ts", exports: ["WaSidecar"], note: "Asks the sidecar for its status." },
     ],
     gaps: [],

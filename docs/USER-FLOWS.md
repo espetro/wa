@@ -766,7 +766,7 @@ Implemented by:
 - `hub/src/status.ts` (`shapeStatus`): Shapes the status for a client.
 - `hub/src/cli/output.ts` (`renderStatus`): Renders the status for a human.
 - `hub/src/cli/main.ts` (`run`): The wa status command.
-- `hub/src/cli/sidecar.ts` (`runSidecarCommand`): wa sidecar status.
+- `hub/src/cli/sidecar-restart.ts` (`sidecarStatus`, `renderStatusText`): wa sidecar status.
 
 ### `daily.chat-list` List the chats
 
@@ -1454,7 +1454,7 @@ States and actions:
 Implemented by:
 
 - `hub/src/sidecar/supervisor.ts` (`spawnSidecar`, `extractSidecar`, `sidecarBinaryPath`): Extracts and starts the sidecar.
-- `hub/src/cli/sidecar.ts` (`ensureSidecar`, `runSidecarCommand`): The wa sidecar start command.
+- `hub/src/cli/sidecar.ts` (`ensureSidecar`, `startSidecar`): The wa sidecar start command.
 
 ### `runtime.sidecar-stop` Stop the sidecar
 
@@ -1484,7 +1484,7 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/sidecar.ts` (`runSidecarCommand`): Refuses to kill a sidecar it does not own.
+- `hub/src/cli/sidecar.ts` (`stopSidecar`): Refuses to kill a sidecar it does not own.
 - `hub/src/sidecar/supervisor.ts` (`spawnSidecar`): The handle the hub uses to stop the sidecar it started.
 
 What is missing:
@@ -1524,7 +1524,8 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/sidecar.ts` (`runSidecarCommand`, `probeSidecar`): The wa sidecar status command.
+- `hub/src/cli/sidecar.ts` (`probeSidecar`): Probes the sidecar socket.
+- `hub/src/cli/sidecar-restart.ts` (`sidecarStatus`): The wa sidecar status command.
 - `hub/src/adapters/wa-sidecar.ts` (`WaSidecar`): Asks the sidecar for its status.
 
 ### `runtime.sidecar-restart` Restart the sidecar
