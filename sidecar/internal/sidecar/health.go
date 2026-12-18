@@ -21,6 +21,7 @@ const (
 	healthSyncing      = "syncing"
 	healthReady        = "ready"
 	healthDisconnected = "disconnected"
+	healthStateError   = "error"
 )
 
 // healthError is the last failure the sidecar saw.
@@ -51,6 +52,13 @@ func (s *Server) healthStateOf(connected bool, paired bool) string {
 		return healthLoggedOut
 	case !paired:
 		return healthLoggedOut
+	case s.healthPermanent && !connected:
+		// A permanent failure (a ban, a replaced stream, a rejected
+		// client) outranks the state of the link: the link would say
+		// "reconnecting", and that is a lie, because nothing will retry
+		// into the same failure. It only outranks it while the link is
+		// down: a link that came back up is a link that works.
+		return healthStateError
 	case s.reconnecting:
 		return healthReconnecting
 	case connected && s.healthSyncingNow():
@@ -136,6 +144,9 @@ func (s *Server) healthSnapshot() map[string]any {
 	if !s.healthReconnectNextAt.IsZero() {
 		reconnect["next_at"] = s.healthReconnectNextAt.Unix()
 	}
+	if s.healthPermanent {
+		reconnect["permanent_failure"] = true
+	}
 	health["reconnect"] = reconnect
 
 	sync := map[string]any{
@@ -199,6 +210,10 @@ func (s *Server) healthSetState(state string) {
 }
 
 // healthSetError records the last failure.
+//
+// A permanent failure is remembered as such: it is the difference between a
+// link that is retrying and a link that cannot work. It is cleared when the
+// link comes back up, because a link that works is not a failure anymore.
 func (s *Server) healthSetError(code string, message string, permanent bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,4 +223,5 @@ func (s *Server) healthSetError(code string, message string, permanent bool) {
 		At:        s.healthNow().Unix(),
 		Permanent: permanent,
 	}
+	s.healthPermanent = permanent
 }

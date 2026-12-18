@@ -116,6 +116,7 @@ type Server struct {
 	healthHistoryLastAt      time.Time
 	healthKeepAliveErrors    int
 	healthKeepAliveLastOK    time.Time
+	healthPermanent          bool
 
 	sendMu    sync.Mutex
 	sendTimes []time.Time
