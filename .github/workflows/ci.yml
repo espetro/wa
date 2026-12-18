@@ -357,7 +357,10 @@ jobs:
   windows:
     name: windows binary (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 45
+    # A hang must fail in minutes, not in the runner's default hour. Every
+    # step below carries its own limit too, so the log names the step that
+    # hung instead of the job as a whole.
+    timeout-minutes: 30
     env:
       # The scriptc runtime pack for Windows is built with zig 0.16.0 (clang
       # 21.1.0), and the pack's objects are linked by the local zig. A zig with
@@ -377,6 +380,7 @@ jobs:
         run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
       - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference = "Stop"
           $tarball = "scriptc-$env:SCRIPTC_VERSION-win32-x64-msvc.tar.gz"
@@ -392,6 +396,7 @@ jobs:
           "$dest\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Install zig ${{ env.ZIG_VERSION }}
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference = "Stop"
           $zip = "zig-x86_64-windows-$env:ZIG_VERSION.zip"
@@ -408,15 +413,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Vet the Go sidecar on Windows
         working-directory: sidecar
+        timeout-minutes: 10
         run: go vet ./...
       - name: Test the Go sidecar on Windows
         working-directory: sidecar
+        timeout-minutes: 10
         run: go test ./...
       - name: Build wa.exe
         shell: bash
+        timeout-minutes: 20
         env:
           SCRIPTC_TARGET: x86_64-windows-gnu
         run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
       - name: Run the smoke test against wa.exe
         shell: bash
+        timeout-minutes: 10
         run: bash scripts/windows-smoke.sh ./dist/wa.exe
