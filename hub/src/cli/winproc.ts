@@ -78,6 +78,10 @@ export async function readWindowsProcess(pid: number): Promise<WindowsProcessQue
     `  $lines += "exe=$($p.ExecutablePath)"`,
     `  $lines += "cmd=$($p.CommandLine)"`,
     `}`,
+    // The last line says the query is over. Without it an empty file could
+    // mean "the query has not written yet" or "the pid names nothing", and
+    // the two must not be confused.
+    `$lines += "done=1"`,
     `[System.IO.File]::WriteAllText('${outPath}', ($lines -join [Environment]::NewLine))`,
   ].join("; ")
   try {
@@ -96,12 +100,12 @@ export async function readWindowsProcess(pid: number): Promise<WindowsProcessQue
       } catch {
         raw = ""
       }
-      if (raw.length > 0) {
+      const fields = parseFields(raw)
+      if (fields.has("done")) {
+        // The query is over. An empty answer means the pid names nothing.
         rmSync(out, { force: true })
-        const fields = parseFields(raw)
         const name = fields.get("name")
-        if (name === undefined) {
-          // The query ran and the pid names nothing.
+        if (name === undefined || name.length === 0) {
           return { ok: true, process: null }
         }
         const reportedPid = Number(fields.get("pid") ?? "")
