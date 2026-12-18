@@ -7,6 +7,7 @@
 package sidecar
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -44,6 +45,14 @@ func SocketPath() string {
 	return DefaultPaths().SocketPath()
 }
 
+// DefaultAddrFile returns the sidecar's published loopback endpoint file.
+//
+// It is empty on macOS and Linux, where the sidecar serves a unix socket,
+// and <state dir>/sidecar.addr on Windows.
+func DefaultAddrFile() string {
+	return DefaultPaths().AddrFile()
+}
+
 // StateDir returns wa's state directory (never whatsapp-tui's).
 func StateDir() string {
 	return DefaultPaths().StateDir()
@@ -63,6 +72,11 @@ type Config struct {
 	Debug       bool
 	LogOut      io.Writer
 	Now         func() time.Time
+	// AddrFile, when set, makes the server serve a loopback TCP endpoint and
+	// publish its port and token in that file instead of serving a unix
+	// socket. It is empty on macOS and Linux, where the socket's 0600 mode
+	// is the access control.
+	AddrFile string
 }
 
 // Server is the NDJSON sidecar.
@@ -81,6 +95,12 @@ type Server struct {
 	reconnecting bool
 	stopping     bool
 	sessionDB    string
+	// token is the transport token of the loopback endpoint; empty on a
+	// unix socket.
+	token string
+	// done is closed when the server has been asked to stop.
+	done     chan struct{}
+	stopOnce sync.Once
 
 	obsMu sync.Mutex
 	obs   map[int]func(Event)
@@ -107,7 +127,12 @@ func New(cfg Config) *Server {
 	if cfg.LogOut == nil {
 		cfg.LogOut = io.Discard
 	}
-	return &Server{cfg: cfg, obs: make(map[int]func(Event))}
+	return &Server{cfg: cfg, obs: make(map[int]func(Event)), done: make(chan struct{})}
+}
+
+// Done is closed when the server has been asked to stop.
+func (s *Server) Done() <-chan struct{} {
+	return s.done
 }
 
 func (s *Server) logger() waLog.Logger {
@@ -162,8 +187,18 @@ func (s *Server) Open(ctx context.Context) error {
 	return nil
 }
 
-// Start connects to WhatsApp (if paired) and starts listening on the socket.
+// Start connects to WhatsApp (if paired) and starts listening.
 func (s *Server) Start(ctx context.Context) error {
+	if s.cfg.AddrFile != "" {
+		return s.startTCP(ctx)
+	}
+	return s.startUnix(ctx)
+}
+
+// startUnix serves the NDJSON protocol on a unix socket.
+//
+// The socket's 0600 mode is the access control: only the user can open it.
+func (s *Server) startUnix(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700); err != nil {
 		return err
 	}
@@ -190,7 +225,58 @@ func (s *Server) Start(ctx context.Context) error {
 	s.ln = ln
 	s.mu.Unlock()
 	go s.accept()
+	s.connectIfPaired(ctx)
+	return nil
+}
 
+// startTCP serves the NDJSON protocol on a loopback TCP endpoint.
+//
+// Windows has no unix socket to serve on, so the sidecar binds 127.0.0.1 on
+// an ephemeral port and publishes the port and a per-session token in the
+// address file. A Windows socket has no 0600 mode, so the token is the
+// access control: every connection presents it before it may speak.
+func (s *Server) startTCP(ctx context.Context) error {
+	// Refuse to hijack a live endpoint, exactly like a live unix socket is
+	// never taken over: another sidecar owns it.
+	if addr, ok := ReadAddrFile(s.cfg.AddrFile); ok {
+		if EndpointAlive(addr, 300*time.Millisecond) {
+			return fmt.Errorf("sidecar endpoint %s:%d is already in use", addr.Host, addr.Port)
+		}
+		// A stale file of a dead sidecar is not an endpoint any more.
+		_ = os.Remove(s.cfg.AddrFile)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	port := 0
+	if ta, ok := ln.Addr().(*net.TCPAddr); ok {
+		port = ta.Port
+	}
+	if port <= 0 {
+		_ = ln.Close()
+		return fmt.Errorf("the sidecar could not bind a loopback port")
+	}
+	token, err := NewToken()
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	if err := WriteAddrFile(s.cfg.AddrFile, Address{Host: "127.0.0.1", Port: port, Token: token}); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.token = token
+	s.mu.Unlock()
+	go s.accept()
+	s.connectIfPaired(ctx)
+	return nil
+}
+
+// connectIfPaired connects to WhatsApp when the device is already linked.
+func (s *Server) connectIfPaired(ctx context.Context) {
 	s.mu.RLock()
 	client := s.client
 	paired := client != nil && client.Store.ID != nil
@@ -198,7 +284,6 @@ func (s *Server) Start(ctx context.Context) error {
 	if paired {
 		go s.connectWithRetry(ctx)
 	}
-	return nil
 }
 
 // Close disconnects WhatsApp and closes the socket and databases.
@@ -220,6 +305,11 @@ func (s *Server) Close() {
 	if ln != nil {
 		_ = ln.Close()
 		_ = os.Remove(sock)
+	}
+	if s.cfg.AddrFile != "" {
+		// The published endpoint is gone with the listener: a client that
+		// reads it now finds a dead port.
+		RemoveAddrFile(s.cfg.AddrFile)
 	}
 	if client != nil {
 		client.Disconnect()
@@ -276,6 +366,10 @@ type Request struct {
 	ID     any             `json:"id,omitempty"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params,omitempty"`
+	// Auth is the transport token. The loopback endpoint has no 0600 mode
+	// to keep it private, so every request repeats the token the
+	// connection already presented.
+	Auth string `json:"auth,omitempty"`
 }
 
 // Response answers a Request.
@@ -298,6 +392,24 @@ func (c *conn) write(v any) {
 
 func (s *Server) serve(nc net.Conn) {
 	defer nc.Close()
+	s.mu.RLock()
+	token := s.token
+	s.mu.RUnlock()
+	var source io.Reader = nc
+	if token != "" {
+		// The transport token is the access control of the loopback
+		// endpoint: a connection that does not present it is dropped
+		// before it may speak the protocol.
+		br := bufio.NewReader(nc)
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return
+		}
+		if !ValidHandshake(line, token) {
+			return
+		}
+		source = br
+	}
 	c := &conn{enc: json.NewEncoder(nc)}
 	var cancels []func()
 	defer func() {
@@ -305,10 +417,14 @@ func (s *Server) serve(nc net.Conn) {
 			f()
 		}
 	}()
-	dec := json.NewDecoder(nc)
+	dec := json.NewDecoder(source)
 	for {
 		var req Request
 		if err := dec.Decode(&req); err != nil {
+			return
+		}
+		if token != "" && req.Auth != token {
+			c.write(Response{ID: req.ID, Error: "invalid transport token"})
 			return
 		}
 		if req.Method == "subscribe" {
@@ -375,9 +491,21 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		return s.markRead(p, false)
 	case "pair":
 		return nil, errors.New("use `wa-sidecar pair` for pairing")
+	case "shutdown":
+		// The hub stops its sidecar over the protocol: a signal is not
+		// deliverable on every platform, and a request is.
+		s.requestShutdown()
+		return "stopping", nil
 	default:
 		return nil, fmt.Errorf("unknown method %q", method)
 	}
+}
+
+// requestShutdown asks the server to stop. It is safe to call twice.
+func (s *Server) requestShutdown() {
+	s.stopOnce.Do(func() {
+		close(s.done)
+	})
 }
 
 func intParam(p map[string]any, key string) int {

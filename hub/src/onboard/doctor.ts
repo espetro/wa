@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { chmodSecure, currentPlatform, isWindows } from "../platform.ts"
 import { join } from "node:path"
 import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
+import { sidecarAddrPath } from "../sidecar/addr.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
 import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli/paths.ts"
 import { hubAddrPath } from "../hubaddr.ts"
@@ -130,7 +131,9 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   // Windows: the hub endpoint is the address file the daemon publishes, not
   // a socket path.
   const hubSocket = opts.hubSocket ?? (windows ? hubAddrPath() : socketPath())
-  const sidecarSocket = opts.sidecarSocket ?? sidecarSocketDefault()
+  // Windows: the sidecar publishes a loopback endpoint in an address file,
+  // not a socket path.
+  const sidecarSocket = opts.sidecarSocket ?? (windows ? sidecarAddrPath() : sidecarSocketDefault())
   const sessionDb = opts.sessionDb ?? sessionDbPath()
   const auditPath = opts.auditPath ?? join(stateDir, "audit.jsonl")
   const now = opts.now ?? (() => Date.now())

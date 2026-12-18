@@ -2,9 +2,17 @@
 // a unix socket. Envelope {"id":N,"method":..,"params":..} -> {"id":N,"result":..}
 // | {"id":N,"error":".."}; events arrive as id-less lines on a subscribed
 // connection. Protocol reference: docs/SIDECAR.md.
+//
+// On Windows the sidecar has no unix socket: it serves a loopback TCP
+// endpoint and publishes the port and a transport token in an address file.
+// The connection presents the token as its first line, and every request
+// repeats it, because a Windows socket has no 0600 mode to keep it private.
 
 import { connect, type Socket } from "node:net"
 import { sidecarSocketPath } from "../cli/paths.ts"
+import { hubHandshake } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
+import { readSidecarAddr, sidecarAddrPath } from "../sidecar/addr.ts"
 import type {
   ChatSummary,
   NetEvent,
@@ -19,11 +27,24 @@ export function socketPath(): string {
   return sidecarSocketPath()
 }
 
+/** Where the sidecar is reachable. */
+export type SidecarEndpoint =
+  | { kind: "unix"; path: string }
+  | { kind: "tcp"; host: string; port: number; token: string }
+
 export interface WaSidecarOptions {
   path?: string // unix socket path; default socketPath()
   timeoutMs?: number // per-request timeout; default 15000
   reconnectBaseMs?: number // first backoff; default 1000
   reconnectMaxMs?: number // backoff cap; default 30000
+  /**
+   * The endpoint to use, whatever the platform.
+   *
+   * Windows always speaks TCP, so the endpoint is the published address
+   * there. This option says the same thing on another host, so the Windows
+   * path is testable everywhere.
+   */
+  endpoint?: SidecarEndpoint
 }
 
 // Wire shapes (snake_case), all fields optional: the sidecar omits empties.
@@ -66,9 +87,17 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>
 }
 
+/** One request on the wire. The token is only there for the loopback endpoint. */
+interface SidecarRequest {
+  id: number
+  method: string
+  params: Record<string, unknown>
+  auth?: string
+}
+
 /** One NDJSON connection to the sidecar. Shared by requests and the event stream. */
 class Conn {
-  private path: string
+  private resolveEndpoint: () => SidecarEndpoint
   private timeoutMs: number
   private sock: Socket | null = null
   private buf = ""
@@ -78,11 +107,13 @@ class Conn {
   private closed = false
   private didClose = false
   private resolveClosed: () => void = () => {}
+  /** The transport token of the live connection; null on a unix socket. */
+  private token: string | null = null
   readonly waitClosed: Promise<void>
   onEvent: ((msg: Record<string, unknown>) => void) | null = null
 
-  constructor(path: string, timeoutMs: number) {
-    this.path = path
+  constructor(resolveEndpoint: () => SidecarEndpoint, timeoutMs: number) {
+    this.resolveEndpoint = resolveEndpoint
     this.timeoutMs = timeoutMs
     this.waitClosed = new Promise<void>((resolve) => {
       this.resolveClosed = resolve
@@ -100,7 +131,18 @@ class Conn {
       return this.connecting
     }
     this.connecting = new Promise<Socket>((resolve, reject) => {
-      const sock = connect({ path: this.path })
+      let endpoint: SidecarEndpoint
+      try {
+        endpoint = this.resolveEndpoint()
+      } catch (e) {
+        this.connecting = null
+        reject(e instanceof Error ? e : new Error(String(e)))
+        return
+      }
+      const sock =
+        endpoint.kind === "tcp"
+          ? connect({ host: endpoint.host, port: endpoint.port })
+          : connect({ path: endpoint.path })
       sock.setEncoding("utf8")
       const fail = (error: Error) => {
         this.connecting = null
@@ -116,6 +158,13 @@ class Conn {
           return
         }
         this.sock = sock
+        if (endpoint.kind === "tcp") {
+          // The transport token is the access control on the loopback
+          // endpoint: it opens the connection, and the NDJSON framing
+          // starts after this line.
+          this.token = endpoint.token
+          sock.write(hubHandshake(endpoint.token) + "\n")
+        }
         sock.on("data", (chunk: string) => this.onData(chunk))
         sock.on("error", () => this.onClose())
         sock.on("close", () => this.onClose())
@@ -193,7 +242,13 @@ class Conn {
             reject(new Error(`timeout calling ${method}`))
           }, this.timeoutMs)
           this.pending.set(id, { resolve, reject, timer })
-          this.sock?.write(JSON.stringify({ id, method, params }) + "\n")
+          const payload: SidecarRequest = { id, method, params }
+          if (this.token !== null) {
+            // The loopback endpoint has no 0600 mode: the transport token
+            // is repeated on every request.
+            payload.auth = this.token
+          }
+          this.sock?.write(JSON.stringify(payload) + "\n")
         }),
     )
   }
@@ -316,12 +371,33 @@ export class WaSidecar implements NetworkPort {
   private closed = false
   private eventTimer: ReturnType<typeof setTimeout> | null = null
   private eventWakeResolve: (() => void) | null = null
+  private endpointOverride: SidecarEndpoint | undefined
 
   constructor(opts: WaSidecarOptions = {}) {
     this.path = opts.path ?? socketPath()
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.baseMs = opts.reconnectBaseMs ?? 1_000
     this.maxMs = opts.reconnectMaxMs ?? 30_000
+    this.endpointOverride = opts.endpoint
+  }
+
+  /**
+   * Where the sidecar is reachable right now.
+   *
+   * It is resolved on every attempt, not once: the sidecar publishes a new
+   * port when it restarts, and a client that cached the old one would talk
+   * to nothing.
+   */
+  private endpoint(): SidecarEndpoint {
+    if (this.endpointOverride) return this.endpointOverride
+    if (isWindows()) {
+      const addr = readSidecarAddr()
+      if (!addr) {
+        throw new Error(`the sidecar has published no address; ${sidecarAddrPath()} is missing`)
+      }
+      return { kind: "tcp", host: addr.host, port: addr.port, token: addr.token }
+    }
+    return { kind: "unix", path: this.path }
   }
 
   private request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
@@ -329,7 +405,7 @@ export class WaSidecar implements NetworkPort {
       return Promise.reject(new Error("adapter closed"))
     }
     if (!this.req) {
-      this.req = new Conn(this.path, this.timeoutMs)
+      this.req = new Conn(() => this.endpoint(), this.timeoutMs)
       this.conns.add(this.req)
     }
     return this.req.call(method, params)
@@ -438,7 +514,7 @@ export class WaSidecar implements NetworkPort {
       let attempt = 0
       let up = false
       while (!stop && !this.closed) {
-        const conn = new Conn(this.path, this.timeoutMs)
+        const conn = new Conn(() => this.endpoint(), this.timeoutMs)
         holder.conn = conn
         this.conns.add(conn)
         conn.onEvent = (msg) => {

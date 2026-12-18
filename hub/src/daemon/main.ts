@@ -81,13 +81,9 @@ const invokedAsScript =
 
 if (invokedAsScript) {
   main({
-    network: isWindows()
-      ? // The sidecar speaks unix sockets only, so on Windows the daemon has
-        // no network port at all.
-        async () => {
-          throw new Error("the sidecar has no Windows transport yet")
-        }
-      : async () => new WaSidecar(),
+    // The adapter resolves the endpoint: a unix socket on macOS and Linux,
+    // the published loopback endpoint on Windows.
+    network: async () => new WaSidecar(),
   })
     .then((daemon) => {
       console.log(`wa hub listening on ${daemon.socketPath}`)

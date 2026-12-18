@@ -118,6 +118,22 @@ func (p Paths) SocketPath() string {
 	return joinPath(p.Platform, p.RuntimeDir(), "sidecar.sock")
 }
 
+// AddrFile returns the sidecar's published loopback endpoint file.
+//
+// WA_SIDECAR_ADDR wins. On Windows the file is <state dir>/sidecar.addr,
+// because a Windows socket has no 0600 mode and the token in the file is
+// the access control. On the platforms that serve a unix socket the file is
+// empty: the socket's mode is the access control there.
+func (p Paths) AddrFile() string {
+	if s := p.get("WA_SIDECAR_ADDR"); s != "" {
+		return s
+	}
+	if !p.isWindows() {
+		return ""
+	}
+	return joinPath(p.Platform, p.StateDir(), "sidecar.addr")
+}
+
 // SessionDB returns the wa-owned whatsmeow session.db path.
 func (p Paths) SessionDB() string {
 	if s := p.get("WA_SESSION_DB"); s != "" {

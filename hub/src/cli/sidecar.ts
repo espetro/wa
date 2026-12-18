@@ -3,6 +3,10 @@
 // The hub only ever talks to a sidecar on wa's own socket
 // (`WA_SIDECAR_SOCKET` or `$XDG_RUNTIME_DIR/wa/sidecar.sock`). If a socket is
 // already answering, the hub attaches to it and never kills or replaces it.
+//
+// On Windows the sidecar has no unix socket: it serves a loopback TCP
+// endpoint and publishes the port and a transport token in an address file
+// under the state dir. The hub attaches to that endpoint the same way.
 
 import { connect } from "node:net"
 import { closeSync, openSync } from "node:fs"
@@ -10,14 +14,15 @@ import { join } from "node:path"
 import { sidecarSocketPath, stateDir } from "./paths.ts"
 import { isWindows, mkdirSecure } from "../platform.ts"
 import { spawnSidecar, type SidecarHandle } from "../sidecar/supervisor.ts"
+import { readSidecarAddr, sidecarAddrPath } from "../sidecar/addr.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 
 /** True when a sidecar accepts connections on `path`. */
 export function probeSidecar(path: string = sidecarSocketPath(), timeoutMs = 400): Promise<boolean> {
   if (isWindows()) {
-    // The sidecar speaks unix sockets only: it has no Windows transport yet,
-    // so it is not reachable there.
-    return Promise.resolve(false)
+    // Windows: the sidecar serves a loopback TCP endpoint. The handshake
+    // proves the endpoint is the sidecar and not something else.
+    return probeSidecarEndpoint(timeoutMs)
   }
   return new Promise((resolve) => {
     const s = connect({ path })
@@ -35,16 +40,30 @@ export function probeSidecar(path: string = sidecarSocketPath(), timeoutMs = 400
   })
 }
 
+/** True when the published sidecar endpoint answers with its status. */
+export function probeSidecarEndpoint(timeoutMs = 1500): Promise<boolean> {
+  const addr = readSidecarAddr()
+  if (!addr) return Promise.resolve(false)
+  const sc = new WaSidecar({
+    endpoint: { kind: "tcp", host: addr.host, port: addr.port, token: addr.token },
+    timeoutMs,
+  })
+  return sc
+    .status()
+    .then(() => true)
+    .catch(() => false)
+    .finally(() => sc.close())
+}
+
 /**
  * Ensures a sidecar is reachable. If one is already listening, returns null
  * (the caller must not stop it). Otherwise spawns the embedded sidecar and
  * waits up to `waitMs` for its socket.
  */
-export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null> {
-  if (isWindows()) {
-    // The sidecar has no Windows transport yet, so there is nothing to spawn.
-    return null
-  }
+export async function ensureSidecar(waitMs = 0): Promise<SidecarHandle | null> {
+  // Windows is slower here: the sidecar is extracted from the payload and
+  // opens its session database before it publishes the endpoint.
+  const limit = waitMs > 0 ? waitMs : isWindows() ? 30_000 : 4000
   if (await probeSidecar()) return null
   mkdirSecure(stateDir())
   const logFd = openSync(join(stateDir(), "sidecar.log"), "a", 0o600)
@@ -54,7 +73,7 @@ export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null
   } finally {
     closeSync(logFd)
   }
-  const deadline = Date.now() + waitMs
+  const deadline = Date.now() + limit
   while (Date.now() < deadline) {
     if (handle.child.exitCode !== null) break
     if (await probeSidecar()) return handle
@@ -66,7 +85,8 @@ export async function ensureSidecar(waitMs = 4000): Promise<SidecarHandle | null
 
 export async function runSidecarCommand(args: string[]): Promise<number> {
   const sub = args[0] ?? "status"
-  const sock = sidecarSocketPath()
+  const windows = isWindows()
+  const sock = windows ? sidecarAddrPath() : sidecarSocketPath()
   switch (sub) {
     case "status": {
       const up = await probeSidecar(sock)
@@ -74,7 +94,7 @@ export async function runSidecarCommand(args: string[]): Promise<number> {
         process.stdout.write(`sidecar stopped socket=${sock}\n`)
         return 3
       }
-      const sc = new WaSidecar({ path: sock, timeoutMs: 2000 })
+      const sc = new WaSidecar({ timeoutMs: 2000 })
       try {
         const st = await sc.status()
         process.stdout.write(`sidecar running socket=${sock} connected=${st.connected} send_allowed=${st.capabilities.send}\n`)
