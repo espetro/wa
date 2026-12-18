@@ -1,9 +1,18 @@
-// The hub daemon: NDJSON-over-unix-socket server implementing docs/PROTOCOL.md.
+// The hub daemon: the NDJSON server implementing docs/PROTOCOL.md, served over
+// the loopback TCP transport.
 // All network access goes through an injected NetworkPort factory; all state
 // (tokens, audit, alias secret) lives under stateDir.
 
-import { healthFromStatus, healthSidecarDown, healthToWire, hubHealth, type Diagnostics, type NetHealth } from "../health.ts"
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
+import {
+  healthFromStatus,
+  healthSidecarDown,
+  healthToWire,
+  hubHealth,
+  type Diagnostics,
+  type NetHealth,
+} from "../health.ts"
 import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 import {
@@ -26,13 +35,16 @@ import {
   type NetworkPort,
   type NetworkStatus,
 } from "../ports.ts"
+import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import {
+  LOGGED_OUT_ACTION,
   LOGGED_OUT_MESSAGE,
+  PAIR_ACTION,
   SIDECAR_NOT_PAIRED_REASON,
+  SIDECAR_RESTART_ACTION,
   SIDECAR_UNREACHABLE_REASON,
   SIDECAR_UP_REASON,
 } from "../status.ts"
-import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus, WARMUP_WHY } from "../onboard/warmup.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
@@ -40,6 +52,35 @@ import { TokenStore } from "./tokens.ts"
 import type { Conn, Transport } from "./transport.ts"
 
 export type ErrorCode = "denied" | "bad_request" | "unavailable" | "not_found" | "internal"
+
+// The sidecar states and their repairs live in hub/src/status.ts, so the
+// daemon, the CLI, the MCP server and the doctor say the same thing. They
+// are re-exported here because the daemon is where the reply is built.
+export {
+  PAIR_ACTION,
+  SIDECAR_NOT_PAIRED_REASON,
+  SIDECAR_RESTART_ACTION,
+  SIDECAR_UNREACHABLE_REASON,
+  SIDECAR_UP_REASON,
+} from "../status.ts"
+
+/** What a status reply says about the sidecar. */
+export interface StatusReply {
+  connected: boolean
+  send_allowed: boolean
+  profile: string
+  logged_out: boolean
+  /** connected: WhatsApp is connected. up: the sidecar answers but is not connected. unreachable: it does not answer. */
+  sidecar: "connected" | "up" | "unreachable"
+  /** Why the sidecar is not connected. */
+  reason: string
+  /** What repairs it. */
+  action: string
+  /** The coarse health state of the client. */
+  state: string
+  /** True when the session store holds a linked device; unknown when the sidecar does not say. */
+  paired?: boolean
+}
 
 export class HubError extends Error {
   code: ErrorCode
@@ -80,7 +121,8 @@ interface ClientCtx {
 
 export interface DaemonOptions {
   transport: Transport
-  socketPath: string
+  /** The endpoint file the transport publishes its loopback endpoint in. */
+  endpoint: string
   /** Factory for the network adapter; called on start and after each drop. */
   network: () => Promise<NetworkPort>
   profiles?: Record<string, RawProfile>
@@ -93,6 +135,14 @@ export interface DaemonOptions {
   aliasSecret?: string
   reconnectMs?: number
   directoryTtlMs?: number
+  /**
+   * Called when a client asks the daemon to stop.
+   *
+   * A signal is not deliverable on every platform: on Windows the daemon
+   * never sees a SIGTERM. The request over the transport is, so the daemon
+   * asks its owner to shut it down.
+   */
+  onStopRequest?: () => void
   /** Paths shown by `health` so a failure can be debugged. */
   diagnostics?: Diagnostics
 }
@@ -112,7 +162,8 @@ function toMessage(nm: NetMessage): Message {
 }
 
 export class Daemon {
-  readonly socketPath: string
+  /** The endpoint file this daemon publishes its loopback endpoint in. */
+  readonly endpoint: string
   private opts: DaemonOptions
   private transport: Transport
   private stateDir: string
@@ -137,7 +188,7 @@ export class Daemon {
   private constructor(opts: DaemonOptions) {
     this.opts = opts
     this.transport = opts.transport
-    this.socketPath = opts.socketPath
+    this.endpoint = opts.endpoint
     this.stateDir = opts.stateDir
     this.clock = opts.clock ?? { now: () => Math.floor(Date.now() / 1000) }
     this.rawProfiles = { ...(opts.profiles ?? {}), human: HUMAN_RAW }
@@ -149,9 +200,9 @@ export class Daemon {
   }
 
   private init(): void {
-    mkdirSync(this.stateDir, { recursive: true, mode: 0o700 })
+    mkdirSecure(this.stateDir)
     try {
-      chmodSync(this.stateDir, 0o700)
+      chmodSecure(this.stateDir, 0o700)
     } catch {
       // best effort
     }
@@ -165,7 +216,7 @@ export class Daemon {
         secret = randomBytes(32).toString("hex")
         writeFileSync(secretPath, secret + "\n")
         try {
-          chmodSync(secretPath, 0o600)
+          chmodSecure(secretPath, 0o600)
         } catch {
           // best effort
         }
@@ -198,7 +249,7 @@ export class Daemon {
   }
 
   async listen(): Promise<void> {
-    await this.transport.listen(this.socketPath)
+    await this.transport.listen(this.endpoint)
     void this.runNetwork()
   }
 
@@ -556,15 +607,38 @@ export class Daemon {
         return this.mTokenRevoke(ctx, params)
       case "profiles.list":
         return this.mProfilesList(ctx)
+      case "daemon.stop":
+        return this.mDaemonStop(ctx)
       default:
         throw new HubError("bad_request", `unknown method ${JSON.stringify(method)}`)
     }
   }
 
-  /** Backward compatible: `{connected, send_allowed, profile}` plus the additive `state`. Full detail is `health`. */
+  /**
+   * The stop request.
+   *
+   * Only the human may stop the hub, and the answer goes out before the
+   * daemon goes away: the client needs the acknowledgement.
+   */
+  private mDaemonStop(ctx: ClientCtx): unknown {
+    this.requireHuman(ctx)
+    const onStop = this.opts.onStopRequest
+    setTimeout(() => {
+      try {
+        onStop?.()
+      } catch {
+        // the daemon stops anyway
+      }
+    }, 50)
+    return { stopping: true }
+  }
+
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
+      // The daemon has no adapter: the sidecar is not there. That is a
+      // different problem from "the sidecar answered and WhatsApp is not
+      // connected", and the caller has to be able to tell them apart.
       return {
         connected: false,
         send_allowed: false,
@@ -572,6 +646,7 @@ export class Daemon {
         logged_out: false,
         sidecar: "unreachable",
         reason: SIDECAR_UNREACHABLE_REASON,
+        action: SIDECAR_RESTART_ACTION,
         state: "sidecar_down",
       }
     }
@@ -579,9 +654,7 @@ export class Daemon {
     try {
       st = await this.requireNet().status()
     } catch (e) {
-      // The sidecar did not answer. That is a different problem from "the
-      // sidecar answered and WhatsApp is not connected", and the caller has
-      // to be able to tell them apart.
+      // The sidecar did not answer.
       return {
         connected: false,
         send_allowed: false,
@@ -589,6 +662,7 @@ export class Daemon {
         logged_out: false,
         sidecar: "unreachable",
         reason: e instanceof Error ? e.message : String(e),
+        action: SIDECAR_RESTART_ACTION,
         state: "sidecar_down",
       }
     }
@@ -604,7 +678,7 @@ export class Daemon {
     } catch {
       // keep the coarse state
     }
-    const out: Record<string, unknown> = {
+    const out: StatusReply = {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
@@ -620,16 +694,32 @@ export class Daemon {
           : paired === false
             ? SIDECAR_NOT_PAIRED_REASON
             : SIDECAR_UP_REASON,
+      action: st.connected
+        ? ""
+        : loggedOut
+          ? LOGGED_OUT_ACTION
+          : paired === false
+            ? PAIR_ACTION
+            : SIDECAR_RESTART_ACTION,
       state,
+      paired,
     }
-    if (paired !== undefined) out.paired = paired
     return out
   }
 
+  /**
+   * The sidecar's health, or the hub's own view of it.
+   *
+   * The hub can always answer, even when the sidecar cannot: the health
+   * model has a state for the sidecar being down, and that state is more
+   * useful than an error.
+   */
   private async netHealth(): Promise<NetHealth> {
     const now = this.clock.now()
     const net = this.net
-    if (!net) return healthSidecarDown(this.lastNetError || "not connected to the sidecar", now, this.downSince)
+    if (!net) {
+      return healthSidecarDown(this.lastNetError || "not connected to the sidecar", now, this.downSince)
+    }
     try {
       const health = net.health ? await net.health() : healthFromStatus((await net.status()).connected, now)
       // The device state the sidecar knows: WhatsApp can log this device out

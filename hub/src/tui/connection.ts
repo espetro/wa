@@ -2,6 +2,8 @@
 // with backoff when the hub goes away. All hub calls go through HubClient.
 
 import { HubClient, type HubClientOptions, isHubError } from "../cli/hubclient.ts"
+import { readHubAddr } from "../hubaddr.ts"
+import { isWindows } from "../platform.ts"
 
 export type ConnectionState = "connecting" | "connected" | "reconnecting" | "offline"
 
@@ -45,6 +47,11 @@ export class HubConnection {
     if (this.opts.token !== undefined) opts.token = this.opts.token
     if (this.opts.profile !== undefined) opts.profile = this.opts.profile
     if (this.opts.timeoutMs !== undefined) opts.timeoutMs = this.opts.timeoutMs
+    if (isWindows()) {
+      // Windows: the daemon publishes a loopback TCP endpoint in an address
+      // file; the TUI re-reads it on every reconnect.
+      opts.addr = readHubAddr()
+    }
     return new HubClient(opts)
   }
 

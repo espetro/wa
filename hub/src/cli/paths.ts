@@ -1,57 +1,17 @@
-// Where the hub socket, the state dir and the token files live.
+// Where the published endpoints, the state dir and the token files live.
 // Pure path arithmetic plus the few env reads the client needs.
+//
+// There is no socket path any more: every platform speaks loopback TCP and
+// finds its peer in a published endpoint file.
+//
+// The platform and the environment are explicit inputs. Windows has its own
+// directory layout, and the tests state the platform and the environment they
+// want instead of reading the host they happen to run on.
 
 import { homedir, tmpdir } from "node:os"
 import { join, win32 } from "node:path"
 
-/** The POSIX uid, or 0 where the platform has none. */
-export function uid(): number {
-  return typeof process.getuid === "function" ? process.getuid() : 0
-}
-
-/** `$XDG_STATE_HOME/wa`, else `~/.local/state/wa`. */
-export function stateDir(): string {
-  const xdg = process.env.XDG_STATE_HOME
-  if (xdg) return join(xdg, "wa")
-  return join(homedir(), ".local", "state", "wa")
-}
-
-/** `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>`. */
-export function runtimeDir(): string {
-  const runtime = process.env.XDG_RUNTIME_DIR
-  if (runtime) return join(runtime, "wa")
-  return join(tmpdir(), `wa-${uid()}`)
-}
-
-/** `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock`. */
-export function socketPath(): string {
-  const override = process.env.WA_SOCKET
-  if (override) return override
-  return join(runtimeDir(), "hub.sock")
-}
-
-/** `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock`. */
-export function sidecarSocketPath(): string {
-  const override = process.env.WA_SIDECAR_SOCKET
-  if (override) return override
-  return join(runtimeDir(), "sidecar.sock")
-}
-
-/** The token file of a profile: `$XDG_STATE_HOME/wa/<profile>.token`. */
-export function tokenPath(profile: string): string {
-  return join(stateDir(), `${profile}.token`)
-}
-
-/** The default profile: the human one, which may send. */
-export const DEFAULT_PROFILE = "human"
-
-/**
- * The platform facts the path layer branches on.
- *
- * The platform and the environment are explicit inputs, so the Windows
- * mapping is the same on every host: a test states the platform and the
- * environment it wants and gets the paths that platform would produce.
- */
+/** The platform facts the path layer branches on. */
 export interface PathContext {
   /** `process.platform` on the host, or the platform a test states. */
   platform: string
@@ -88,7 +48,7 @@ export function joinFor(ctx: PathContext, ...parts: string[]): string {
 }
 
 /** `%LOCALAPPDATA%\wa` on Windows, else `$XDG_STATE_HOME/wa`, else `~/.local/state/wa`. */
-export function stateDirFor(ctx: PathContext = pathContext()): string {
+export function stateDir(ctx: PathContext = pathContext()): string {
   if (isWindows(ctx)) {
     const local = ctx.env.LOCALAPPDATA
     if (local) return joinFor(ctx, local, "wa")
@@ -99,12 +59,21 @@ export function stateDirFor(ctx: PathContext = pathContext()): string {
   return joinFor(ctx, ctx.home, ".local", "state", "wa")
 }
 
-/** The first of the values that is set and not empty. */
-function firstSet(...values: (string | undefined)[]): string | undefined {
-  for (const value of values) {
-    if (value && value.length > 0) return value
+/** `%APPDATA%\wa` on Windows, else `$XDG_CONFIG_HOME/wa`, else `~/.config/wa`. */
+export function configDir(ctx: PathContext = pathContext()): string {
+  if (isWindows(ctx)) {
+    const roaming = ctx.env.APPDATA
+    if (roaming) return joinFor(ctx, roaming, "wa")
+    return joinFor(ctx, ctx.home, "AppData", "Roaming", "wa")
   }
-  return undefined
+  const xdg = ctx.env.XDG_CONFIG_HOME
+  if (xdg) return joinFor(ctx, xdg, "wa")
+  return joinFor(ctx, ctx.home, ".config", "wa")
+}
+
+/** The profiles file: `$XDG_CONFIG_HOME/wa/profiles.json`, else `%APPDATA%\wa\profiles.json`. */
+export function profilesPath(ctx: PathContext = pathContext()): string {
+  return joinFor(ctx, configDir(ctx), "profiles.json")
 }
 
 /**
@@ -121,7 +90,7 @@ function firstSet(...values: (string | undefined)[]): string | undefined {
 export function hubAddrPath(ctx: PathContext = pathContext()): string {
   const override = firstSet(ctx.env.WA_HUB_ADDR, ctx.env.WA_SOCKET)
   if (override) return override
-  return joinFor(ctx, stateDirFor(ctx), "hub.addr")
+  return joinFor(ctx, stateDir(ctx), "hub.addr")
 }
 
 /**
@@ -133,5 +102,31 @@ export function hubAddrPath(ctx: PathContext = pathContext()): string {
 export function sidecarAddrPath(ctx: PathContext = pathContext()): string {
   const override = firstSet(ctx.env.WA_SIDECAR_ADDR, ctx.env.WA_SIDECAR_SOCKET)
   if (override) return override
-  return joinFor(ctx, stateDirFor(ctx), "sidecar.addr")
+  return joinFor(ctx, stateDir(ctx), "sidecar.addr")
 }
+
+/** The first of the values that is set and not empty. */
+function firstSet(...values: (string | undefined)[]): string | undefined {
+  for (const value of values) {
+    if (value && value.length > 0) return value
+  }
+  return undefined
+}
+
+/**
+ * The hub's published endpoint file.
+ *
+ * @deprecated The name is left over from the unix socket days. Use
+ *   `hubAddrPath()`: this returns the endpoint file, not a socket.
+ */
+export function socketPath(ctx: PathContext = pathContext()): string {
+  return hubAddrPath(ctx)
+}
+
+/** The token file of a profile: `$XDG_STATE_HOME/wa/<profile>.token`. */
+export function tokenPath(profile: string, ctx: PathContext = pathContext()): string {
+  return joinFor(ctx, stateDir(ctx), `${profile}.token`)
+}
+
+/** The default profile: the human one, which may send. */
+export const DEFAULT_PROFILE = "human"

@@ -1,32 +1,27 @@
-// Entry point: wires the daemon to the unix socket, the token/audit state
-// dir, the profiles file and an injected NetworkPort factory. WP1's real
-// adapter (hub/src/adapters/wa-sidecar.ts) plugs in via `network`.
+// Entry point: wires the daemon to the loopback TCP endpoint, the
+// token/audit state dir, the profiles file and an injected NetworkPort
+// factory. WP1's real adapter (hub/src/adapters/wa-sidecar.ts) plugs in via
+// `network`.
 
 import { existsSync, readFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
-import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
+import { WaSidecar } from "../adapters/wa-sidecar.ts"
+import { pathContext, profilesPath, sidecarAddrPath, stateDir } from "../cli/paths.ts"
+import { hubAddrPath } from "../hubaddr.ts"
+import type { Diagnostics } from "../health.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
-import { UnixSocketTransport } from "./transport.ts"
+import { TcpTransport, type Transport } from "./transport.ts"
 
 export function defaultStateDir(env: Record<string, string | undefined> = process.env): string {
-  const base = env.XDG_STATE_HOME || join(homedir(), ".local", "state")
-  return join(base, "wa")
-}
-
-export function defaultSocketPath(env: Record<string, string | undefined> = process.env): string {
-  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, "wa", "hub.sock")
-  const uid = typeof process.getuid === "function" ? process.getuid() : 0
-  return join(tmpdir(), `wa-${uid}`, "hub.sock")
+  return stateDir(pathContext({ env }))
 }
 
 export function defaultProfilesPath(env: Record<string, string | undefined> = process.env): string {
-  const base = env.XDG_CONFIG_HOME || join(homedir(), ".config")
-  return join(base, "wa", "profiles.json")
+  return profilesPath(pathContext({ env }))
 }
 
 /** Profiles live in $XDG_CONFIG_HOME/wa/profiles.json as { name: RawProfile }. */
@@ -50,25 +45,41 @@ export function sendPolicyFromEnv(env: Record<string, string | undefined> = proc
 export interface MainOptions {
   /** NetworkPort factory; the real whatsmeow adapter plugs in here. */
   network: () => Promise<NetworkPort>
-  socketPath?: string
+  /** The endpoint file to publish in. Default: `<stateDir>/hub.addr`. */
+  endpoint?: string
   stateDir?: string
   profilesPath?: string
   profiles?: Record<string, RawProfile>
   sendPolicy?: Partial<SendPolicy>
+  /** The transport to serve on; the platform decides the default. */
+  transport?: Transport
+  /** Called when a client asks the daemon to stop. */
+  onStopRequest?: () => void
+  /** Paths shown by `health` so a failure can be debugged. */
+  diagnostics?: Diagnostics
 }
 
 export async function main(opts: MainOptions): Promise<Daemon> {
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profiles = opts.profiles ?? loadProfiles(opts.profilesPath ?? defaultProfilesPath())
-  const hubSocket = opts.socketPath ?? defaultSocketPath()
+  // One transport on every platform: a loopback TCP endpoint published in an
+  // endpoint file.
+  const endpoint = opts.endpoint ?? hubAddrPath()
+  const transport = opts.transport ?? new TcpTransport()
   const daemon = await Daemon.create({
-    transport: new UnixSocketTransport(),
-    socketPath: hubSocket,
-    diagnostics: { hubEndpoint: hubSocket, sidecarEndpoint: sidecarSocketPath(), stateDir, hubLog: join(stateDir, "hub.log") },
+    transport,
+    endpoint,
+    diagnostics: opts.diagnostics ?? {
+      hubEndpoint: endpoint,
+      sidecarEndpoint: sidecarAddrPath(),
+      stateDir,
+      hubLog: join(stateDir, "hub.log"),
+    },
     network: opts.network,
     profiles,
     stateDir,
     sendPolicy: opts.sendPolicy ?? sendPolicyFromEnv(),
+    onStopRequest: opts.onStopRequest,
   })
   await daemon.listen()
   return daemon
@@ -79,10 +90,11 @@ const invokedAsScript =
 
 if (invokedAsScript) {
   main({
+    // The adapter resolves the endpoint: the published loopback endpoint.
     network: async () => new WaSidecar(),
   })
     .then((daemon) => {
-      console.log(`wa hub listening on ${daemon.socketPath}`)
+      console.log(`wa hub listening on ${daemon.endpoint}`)
       const shutdown = () => {
         void daemon.close().then(() => process.exit(0))
       }

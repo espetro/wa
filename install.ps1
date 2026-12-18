@@ -1,29 +1,32 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Installs wa for Windows inside WSL2 using the static Linux release build.
+Installs wa for Windows natively.
 
 .DESCRIPTION
-wa v0.1.0 has no native Windows binary because the hub and the Go sidecar talk
-over Unix sockets. This script downloads the release tarball on Windows,
-verifies its SHA-256 with Get-FileHash, and extracts the static musl binary
-(linux-x64-musl, or linux-arm64-gnu on ARM64) into your WSL2 distribution.
+Downloads the native Windows release archive, verifies its SHA-256 with
+Get-FileHash, extracts wa.exe into %LOCALAPPDATA%\Programs\wa, and offers to
+put that directory on your PATH.
+
+wa keeps its state in %LOCALAPPDATA%\wa (the device database, the token files
+and the hub log). Nothing outside that directory is written.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 .EXAMPLE
-.\install.ps1 -Distro Ubuntu -InstallDir /usr/local/bin
+.\install.ps1 -InstallDir C:\Tools\wa
 #>
 [CmdletBinding()]
 param(
   [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.1.0" }),
   [string]$InstallDir = $(if ($env:WA_INSTALL_DIR) { $env:WA_INSTALL_DIR } else { "" }),
-  [string]$Distro = "",
   [string]$BaseUrl = $(if ($env:WA_BASE_URL) { $env:WA_BASE_URL } else { "" }),
   [string]$Asset = "",
   [string]$OutDir = "",
-  [switch]$DownloadOnly
+  [switch]$DownloadOnly,
+  [switch]$AddPath,
+  [switch]$NoPath
 )
 
 Set-StrictMode -Version Latest
@@ -32,59 +35,43 @@ $ErrorActionPreference = "Stop"
 
 $Repo = "espetro/wa"
 $Version = $Version.TrimStart("v")
-if (-not $BaseUrl) {
-  if ($Version -eq "latest") {
-    $BaseUrl = "https://github.com/$Repo/releases/latest/download"
-  } else {
-    $BaseUrl = "https://github.com/$Repo/releases/download/v$Version"
-  }
-}
-$BaseUrl = $BaseUrl.TrimEnd("/")
 
 function Write-Step([string]$Message) {
   Write-Host $Message
 }
 
-function Get-WslArgs {
-  if ($Distro) { return @("-d", $Distro) }
-  return @()
-}
-
-function Assert-Wsl {
-  $wsl = Get-Command "wsl.exe" -ErrorAction SilentlyContinue
-  if (-not $wsl) {
-    Write-Error @"
-WSL2 is required to run wa on Windows, and wsl.exe was not found.
-Install WSL2 and Ubuntu from an elevated PowerShell window:
-  wsl --install -d Ubuntu
-Restart Windows if prompted, open Ubuntu once to create your Linux user, then
-re-run this script. Or pass -DownloadOnly to fetch and verify the tarball only.
-"@
-  }
-  $wslArgs = Get-WslArgs
-  & wsl.exe @wslArgs -- uname -s 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    $target = if ($Distro) { $Distro } else { "Ubuntu" }
-    $detail = if ($Distro) { " (distro '$Distro' not found)" } else { "" }
-    Write-Error @"
-WSL2 is installed, but no Linux distribution is ready$detail.
-Install and initialize one from PowerShell:
-  wsl --install -d $target
-Open $target once to finish creating your user, then re-run this script.
-"@
-  }
-}
-
-function Save-VerifiedFile([string]$Url, [string]$Dest) {
+function Save-File([string]$Url, [string]$Dest) {
   Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing
 }
 
+if (-not $BaseUrl) {
+  if ($Version -eq "latest") {
+    # The asset name holds the version, so "latest" has to be resolved to a
+    # concrete version before the archive can be named.
+    $api = "https://api.github.com/repos/$Repo/releases/latest"
+    $release = Invoke-RestMethod -Uri $api -Headers @{ "User-Agent" = "wa-installer" }
+    $Version = ([string]$release.tag_name).TrimStart("v")
+  }
+  $BaseUrl = "https://github.com/$Repo/releases/download/v$Version"
+}
+$BaseUrl = $BaseUrl.TrimEnd("/")
+
+if (-not $InstallDir) {
+  if (-not $env:LOCALAPPDATA) {
+    throw "LOCALAPPDATA is not set; pass -InstallDir to choose where wa is installed."
+  }
+  $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\wa"
+}
+if (-not $Asset) {
+  $Asset = "wa-$Version-windows-x64.zip"
+}
+
 function Get-ExpectedHash([string]$AssetName, [string]$TempDir) {
-  # The release ships one SHA256SUMS manifest for all the tarballs, so the
+  # The release ships one SHA256SUMS manifest for all the archives, so the
   # checksum of the asset we downloaded has to be in it.
   $sumsFile = Join-Path $TempDir "SHA256SUMS"
   try {
-    Save-VerifiedFile "$BaseUrl/SHA256SUMS" $sumsFile
+    Save-File "$BaseUrl/SHA256SUMS" $sumsFile
   } catch {
     throw "Could not fetch SHA256SUMS from $BaseUrl"
   }
@@ -96,33 +83,29 @@ function Get-ExpectedHash([string]$AssetName, [string]$TempDir) {
   throw "SHA256SUMS has no entry for $AssetName"
 }
 
-$wslArgs = @()
-if (-not $DownloadOnly) {
-  Assert-Wsl
-  $wslArgs = Get-WslArgs
+function Test-OnPath([string]$Dir) {
+  $user = [Environment]::GetEnvironmentVariable("Path", "User")
+  if (-not $user) { return $false }
+  foreach ($entry in $user -split ";") {
+    if ($entry.Trim().TrimEnd("\") -ieq $Dir.TrimEnd("\")) { return $true }
+  }
+  return $false
 }
 
-if (-not $Asset) {
-  if ($DownloadOnly) {
-    $Asset = "wa-$Version-linux-x64-musl.tar.gz"
-  } else {
-    $machine = (& wsl.exe @wslArgs -- uname -m).Trim()
-    switch ($machine) {
-      "x86_64" { $Asset = "wa-$Version-linux-x64-musl.tar.gz" }
-      { $_ -in @("aarch64", "arm64") } { $Asset = "wa-$Version-linux-arm64-gnu.tar.gz" }
-      default { throw "Unsupported WSL2 architecture: $machine" }
-    }
-  }
+function Add-ToUserPath([string]$Dir) {
+  $user = [Environment]::GetEnvironmentVariable("Path", "User")
+  $new = if ($user) { "$user;$Dir" } else { $Dir }
+  [Environment]::SetEnvironmentVariable("Path", $new, "User")
 }
 
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("wa-install-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TempDir | Out-Null
 try {
-  $tarPath = Join-Path $TempDir $Asset
+  $zipPath = Join-Path $TempDir $Asset
   Write-Step "Downloading $Asset from $BaseUrl"
-  Save-VerifiedFile "$BaseUrl/$Asset" $tarPath
+  Save-File "$BaseUrl/$Asset" $zipPath
   $expected = Get-ExpectedHash $Asset $TempDir
-  $actual = (Get-FileHash -Path $tarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($actual -ne $expected) {
     throw "Checksum mismatch for $Asset (expected $expected, got $actual)"
   }
@@ -132,57 +115,61 @@ try {
     if (-not $OutDir) { $OutDir = (Get-Location).Path }
     New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
     $dest = Join-Path $OutDir $Asset
-    Copy-Item -Path $tarPath -Destination $dest -Force
+    Copy-Item -Path $zipPath -Destination $dest -Force
     Write-Step "Verified archive saved to $dest"
     return
   }
 
-  $tarWsl = (& wsl.exe @wslArgs -- wslpath -a -u ($tarPath -replace '\\', '/')).Trim()
-  if ($LASTEXITCODE -ne 0 -or -not $tarWsl) {
-    throw "Could not map $tarPath into WSL2 with wslpath"
+  # The archive holds exactly one file: wa.exe. Anything else is not the
+  # archive we ship, so it is refused rather than installed.
+  $extractDir = Join-Path $TempDir "extract"
+  New-Item -ItemType Directory -Path $extractDir | Out-Null
+  Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+  $files = @(Get-ChildItem -Path $extractDir -Recurse -File)
+  if ($files.Count -ne 1) {
+    $names = ($files | ForEach-Object { $_.FullName }) -join ", "
+    throw "The archive holds $($files.Count) files, expected exactly wa.exe (found: $names)"
+  }
+  $exe = $files[0]
+  if ($exe.Name -ne "wa.exe") {
+    throw "The archive holds $($exe.Name), expected wa.exe"
+  }
+  $root = (Resolve-Path $extractDir).Path
+  if (-not $exe.FullName.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "The archive holds $($exe.FullName), which is outside the archive root"
   }
 
-  # Resolve WSL home directory once so $targetDir can be built from it.
-  $wslHome = (& wsl.exe @wslArgs -- sh -c 'printf %s "$HOME"').Trim()
-  if ($LASTEXITCODE -ne 0 -or -not $wslHome) {
-    throw "Could not resolve the WSL2 home directory"
-  }
-
-  if (-not $InstallDir) {
-    $targetDir = "$wslHome/.local/bin"
-  } elseif ($InstallDir.StartsWith("~/")) {
-    $targetDir = "$wslHome/" + $InstallDir.Substring(2)
-  } else {
-    $targetDir = $InstallDir
-  }
-
-  $installScript = @'
-set -eu
-dest="$2"
-mkdir -p "$dest"
-tar -xzf "$1" -C "$dest"
-chmod 0755 "$dest/wa"
-WA_AUTOSTART=0 "$dest/wa" --help >/dev/null
-printf '%s\n' "$dest"
-'@
-  $resolvedDir = (& wsl.exe @wslArgs -- sh -c $installScript -- $tarWsl $targetDir).Trim()
-  if ($LASTEXITCODE -ne 0 -or -not $resolvedDir) {
-    throw "Installing wa inside WSL2 failed"
-  }
-
-  $distroLabel = if ($Distro) { $Distro } else { (& wsl.exe -l -q | Select-Object -First 1).Trim() }
-  $onPath = (& wsl.exe @wslArgs -- sh -lc "case `":`$PATH:`" in *`":${resolvedDir}:`"*) echo yes ;; *) echo no ;; esac").Trim()
+  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  $target = Join-Path $InstallDir "wa.exe"
+  Copy-Item -Path $exe.FullName -Destination $target -Force
   Write-Step ""
-  Write-Step "Installed wa $Version inside WSL2 ($distroLabel) at $resolvedDir/wa"
-  if ($onPath -ne "yes") {
-    Write-Step ""
-    Write-Step "$resolvedDir is not on your WSL PATH. Add it inside WSL with:"
-    Write-Step "  echo 'export PATH=`"${resolvedDir}:\$PATH`"' >> ~/.bashrc"
-    Write-Step "  source ~/.bashrc"
+  Write-Step "Installed wa $Version at $target"
+
+  if ($env:LOCALAPPDATA) {
+    Write-Step "wa keeps its state in $(Join-Path $env:LOCALAPPDATA 'wa')"
   }
+
+  if (-not (Test-OnPath $InstallDir)) {
+    if ($NoPath) {
+      Write-Step ""
+      Write-Step "$InstallDir is not on your PATH. Add it with:"
+      Write-Step "  [Environment]::SetEnvironmentVariable('Path', `$([Environment]::GetEnvironmentVariable('Path','User')) + ';$InstallDir', 'User')"
+    } elseif ($AddPath) {
+      Add-ToUserPath $InstallDir
+      Write-Step ""
+      Write-Step "Added $InstallDir to your PATH. Open a new terminal to use wa."
+    } else {
+      Write-Step ""
+      $answer = Read-Host "Add $InstallDir to your PATH? [Y/n]"
+      if ($answer -eq "" -or $answer -match "^[Yy]") {
+        Add-ToUserPath $InstallDir
+        Write-Step "Added $InstallDir to your PATH. Open a new terminal to use wa."
+      }
+    }
+  }
+
   Write-Step ""
-  Write-Step "Next steps (inside WSL2):"
-  Write-Step "  wsl -d $distroLabel"
+  Write-Step "Next steps:"
   Write-Step "  wa pair --phone +15550000001   # link with an 8-character pair code (or: wa pair --qr)"
   Write-Step "  wa tui                         # open the terminal interface"
 } finally {

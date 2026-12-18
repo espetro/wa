@@ -1,10 +1,16 @@
 // NetworkPort adapter for wa's whatsmeow sidecar: newline-delimited JSON over
-// a unix socket. Envelope {"id":N,"method":..,"params":..} -> {"id":N,"result":..}
-// | {"id":N,"error":".."}; events arrive as id-less lines on a subscribed
-// connection. Protocol reference: docs/SIDECAR.md.
+// the sidecar's published loopback endpoint. Envelope
+// {"id":N,"method":..,"params":..} -> {"id":N,"result":..} | {"id":N,"error":".."};
+// events arrive as id-less lines on a subscribed connection. Protocol
+// reference: docs/SIDECAR.md.
+//
+// The sidecar publishes a loopback TCP endpoint and a transport token. The
+// connection presents the token as its first line, and every request repeats
+// it: a TCP port has no 0600 mode, so the token is the access control.
 
 import { connect, type Socket } from "node:net"
-import { sidecarSocketPath } from "../cli/paths.ts"
+import { hubHandshake, readEndpointFile, TRANSPORT_DENIED } from "../hubaddr.ts"
+import { readSidecarAddr, sidecarAddrPath } from "../sidecar/addr.ts"
 import { healthFromStatus, parseSidecarHealth, type NetHealth } from "../health.ts"
 import type {
   ChatSummary,
@@ -15,14 +21,20 @@ import type {
   NetworkStatus,
 } from "../ports.ts"
 
-/** The sidecar socket path: WA_SIDECAR_SOCKET wins, else wa's runtime dir. */
+/**
+ * The sidecar's published endpoint file.
+ *
+ * @deprecated The name is left over from the unix socket days: the value is
+ *   the path of the endpoint file the sidecar publishes.
+ */
 export function socketPath(): string {
-  return sidecarSocketPath()
+  return sidecarAddrPath()
 }
 
 /**
- * The sidecar did not answer: the socket path is gone, or nothing listens on
- * it. A protocol error is not this: the sidecar answered and said no.
+ * The sidecar did not answer: it published no endpoint, or nothing listens
+ * on the endpoint it published. A protocol error is not this: the sidecar
+ * answered and said no.
  */
 export class SidecarUnreachableError extends Error {
   readonly unreachable = true
@@ -32,18 +44,54 @@ export class SidecarUnreachableError extends Error {
   }
 }
 
+/** True when the error means "the sidecar did not answer". */
+export function isUnreachable(e: unknown): boolean {
+  if (e instanceof SidecarUnreachableError) return true
+  if (!(e instanceof Error)) return false
+  const msg = e.message
+  return msg.startsWith("connect ") || msg.includes("has published no endpoint") || msg.includes("does not hold a usable endpoint")
+}
+
+/** Where the sidecar is reachable. */
+export interface SidecarEndpoint {
+  kind: "tcp"
+  host: string
+  port: number
+  token: string
+}
+
+/**
+ * What the sidecar reports about itself.
+ *
+ * The paired state is the session store holding a linked device. An older
+ * sidecar does not report it, so it stays unknown when it is absent.
+ */
+export interface SidecarStatus extends NetworkStatus {
+  paired?: boolean
+}
+
 export interface WaSidecarOptions {
-  path?: string // unix socket path; default socketPath()
+  /** The published endpoint file; default: `<stateDir>/sidecar.addr`. */
+  path?: string
   timeoutMs?: number // per-request timeout; default 15000
   reconnectBaseMs?: number // first backoff; default 1000
   reconnectMaxMs?: number // backoff cap; default 30000
-  /** Extra attempts when the socket does not answer; default 2. */
+  /**
+   * The endpoint to use, whatever the platform.
+   *
+   * The endpoint is normally read from the published endpoint file. This
+   * option says the same thing on another host, so the path is testable
+   * everywhere.
+   */
+  endpoint?: SidecarEndpoint
+  /** Extra attempts when the sidecar does not answer; default 2. */
   retryAttempts?: number
   /** Delay between those attempts; default 250ms. */
   retryDelayMs?: number
   /**
-   * Called when a connection attempt finds no sidecar on the socket. The hub
-   * uses it to start a sidecar again when the one it had is gone.
+   * Called when a connection attempt finds no sidecar on the published
+   * endpoint. The hub uses it to start a sidecar again when the one it had
+   * is gone.
    */
   onUnreachable?: (error: Error) => void | Promise<void>
 }
@@ -88,9 +136,17 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>
 }
 
+/** One request on the wire. The token is only there for the loopback endpoint. */
+interface SidecarRequest {
+  id: number
+  method: string
+  params: Record<string, unknown>
+  auth?: string
+}
+
 /** One NDJSON connection to the sidecar. Shared by requests and the event stream. */
 class Conn {
-  private path: string
+  private resolveEndpoint: () => SidecarEndpoint
   private timeoutMs: number
   private sock: Socket | null = null
   private buf = ""
@@ -100,11 +156,13 @@ class Conn {
   private closed = false
   private didClose = false
   private resolveClosed: () => void = () => {}
+  /** The transport token of the live connection; null when there is none. */
+  private token: string | null = null
   readonly waitClosed: Promise<void>
   onEvent: ((msg: Record<string, unknown>) => void) | null = null
 
-  constructor(path: string, timeoutMs: number) {
-    this.path = path
+  constructor(resolveEndpoint: () => SidecarEndpoint, timeoutMs: number) {
+    this.resolveEndpoint = resolveEndpoint
     this.timeoutMs = timeoutMs
     this.waitClosed = new Promise<void>((resolve) => {
       this.resolveClosed = resolve
@@ -122,12 +180,20 @@ class Conn {
       return this.connecting
     }
     this.connecting = new Promise<Socket>((resolve, reject) => {
-      const sock = connect({ path: this.path })
+      let endpoint: SidecarEndpoint
+      try {
+        endpoint = this.resolveEndpoint()
+      } catch (e) {
+        this.connecting = null
+        reject(e instanceof Error ? e : new Error(String(e)))
+        return
+      }
+      const sock = connect({ host: endpoint.host, port: endpoint.port })
       sock.setEncoding("utf8")
       const fail = (error: Error) => {
         this.connecting = null
         sock.destroy()
-        reject(new SidecarUnreachableError(error.message))
+        reject(error)
       }
       sock.once("error", fail)
       sock.once("connect", () => {
@@ -138,6 +204,11 @@ class Conn {
           return
         }
         this.sock = sock
+        // The transport token is the access control on the loopback
+        // endpoint: it opens the connection, and the NDJSON framing starts
+        // after this line.
+        this.token = endpoint.token
+        sock.write(hubHandshake(endpoint.token) + "\n")
         sock.on("data", (chunk: string) => this.onData(chunk))
         sock.on("error", () => this.onClose())
         sock.on("close", () => this.onClose())
@@ -161,6 +232,11 @@ class Conn {
   }
 
   private onLine(line: string) {
+    if (line.trim() === TRANSPORT_DENIED) {
+      // The sidecar refused the transport token: the connection is of no use.
+      this.onClose()
+      return
+    }
     let msg: Record<string, unknown>
     try {
       msg = JSON.parse(line) as Record<string, unknown>
@@ -215,7 +291,13 @@ class Conn {
             reject(new Error(`timeout calling ${method}`))
           }, this.timeoutMs)
           this.pending.set(id, { resolve, reject, timer })
-          this.sock?.write(JSON.stringify({ id, method, params }) + "\n")
+          const payload: SidecarRequest = { id, method, params }
+          if (this.token !== null) {
+            // The loopback endpoint has no 0600 mode: the transport token
+            // is repeated on every request.
+            payload.auth = this.token
+          }
+          this.sock?.write(JSON.stringify(payload) + "\n")
         }),
     )
   }
@@ -321,18 +403,13 @@ function toNetEvent(msg: Record<string, unknown>): NetEvent | null {
   return null // reminder and anything unknown: no NetEvent equivalent
 }
 
-function backoffDelay(baseMs: number, attempt: number): number {
-  const exp = Math.min(baseMs * 2 ** attempt, 2_000_000_000)
-  return Math.round(exp * (0.75 + Math.random() * 0.5))
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** True when the error means "the sidecar did not answer". */
-export function isUnreachable(e: unknown): boolean {
-  return e instanceof SidecarUnreachableError || (e instanceof Error && e.message.startsWith("connect "))
+function backoffDelay(baseMs: number, attempt: number): number {
+  const exp = Math.min(baseMs * 2 ** attempt, 2_000_000_000)
+  return Math.round(exp * (0.75 + Math.random() * 0.5))
 }
 
 export class WaSidecar implements NetworkPort {
@@ -342,32 +419,65 @@ export class WaSidecar implements NetworkPort {
   private timeoutMs: number
   private baseMs: number
   private maxMs: number
-  private retryAttempts: number
-  private retryDelayMs: number
-  private onUnreachable: ((error: Error) => void | Promise<void>) | null
   private req: Conn | null = null
   private conns = new Set<Conn>()
   private closed = false
   private eventTimer: ReturnType<typeof setTimeout> | null = null
   private eventWakeResolve: (() => void) | null = null
+  private endpointOverride: SidecarEndpoint | undefined
+  private retryAttempts: number
+  private retryDelayMs: number
+  private onUnreachable: ((error: Error) => void | Promise<void>) | null
 
   constructor(opts: WaSidecarOptions = {}) {
     this.path = opts.path ?? socketPath()
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.baseMs = opts.reconnectBaseMs ?? 1_000
     this.maxMs = opts.reconnectMaxMs ?? 30_000
+    this.endpointOverride = opts.endpoint
     this.retryAttempts = opts.retryAttempts ?? 2
     this.retryDelayMs = opts.retryDelayMs ?? 250
     this.onUnreachable = opts.onUnreachable ?? null
   }
 
   /**
+   * Where the sidecar is reachable right now.
+   *
+   * It is resolved on every attempt, not once: the sidecar publishes a new
+   * port when it restarts, and a client that cached the old one would talk
+   * to nothing.
+   */
+  private endpoint(): SidecarEndpoint {
+    if (this.endpointOverride) return this.endpointOverride
+    const addr = readSidecarAddr(this.path)
+    if (!addr) {
+      const file = readEndpointFile(this.path)
+      if (file.kind === "missing") {
+        throw new SidecarUnreachableError(
+          `the sidecar has published no endpoint; ${this.path} is missing. Start the daemon with: wa daemon start`,
+        )
+      }
+      if (file.kind === "unreadable") {
+        throw new SidecarUnreachableError(
+          `the sidecar endpoint file ${this.path} cannot be read: ${file.reason}. Run: wa doctor`,
+        )
+      }
+      // The file is there and holds an endpoint, but the address could not be
+      // read: the port is not usable.
+      throw new SidecarUnreachableError(
+        `the sidecar endpoint file ${this.path} does not hold a usable endpoint. Repair it with: wa daemon stop && wa daemon start`,
+      )
+    }
+    return { kind: "tcp", host: addr.host, port: addr.port, token: addr.token }
+  }
+
+  /**
    * One request to the sidecar.
    *
-   * A socket that does not answer is retried: the sidecar may be restarting,
-   * or its socket file may have been re-created a moment ago. Every attempt
-   * re-dials the path, so the adapter recovers on its own once the sidecar is
-   * back. A protocol error is not retried: the sidecar answered.
+   * An endpoint that does not answer is retried: the sidecar may be
+   * restarting, or it may publish its endpoint a moment later. Every attempt
+   * resolves the endpoint again, so the adapter recovers on its own once the
+   * sidecar is back. A protocol error is not retried: the sidecar answered.
    */
   private async request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     if (this.closed) {
@@ -378,14 +488,14 @@ export class WaSidecar implements NetworkPort {
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         if (!this.req) {
-          this.req = new Conn(this.path, this.timeoutMs)
+          this.req = new Conn(() => this.endpoint(), this.timeoutMs)
           this.conns.add(this.req)
         }
         return await this.req.call(method, params)
       } catch (e) {
         last = e
         if (!isUnreachable(e)) throw e
-        // The connection is gone: drop it so the next attempt re-dials the path.
+        // The connection is gone: drop it so the next attempt re-dials.
         this.dropRequestConn()
         if (attempt < attempts - 1) {
           await sleep(this.retryDelayMs * (attempt + 1))
@@ -403,7 +513,7 @@ export class WaSidecar implements NetworkPort {
     conn.close()
   }
 
-  async status(): Promise<NetworkStatus> {
+  async status(): Promise<SidecarStatus> {
     const r = (await this.request("status")) as {
       connected?: boolean
       send_allowed?: boolean
@@ -411,7 +521,7 @@ export class WaSidecar implements NetworkPort {
       paired?: boolean
     }
     const allowed = r.send_allowed === true
-    const out: NetworkStatus = {
+    const out: SidecarStatus = {
       connected: r.connected === true,
       capabilities: {
         send: allowed,
@@ -422,10 +532,9 @@ export class WaSidecar implements NetworkPort {
       // re-pairs on its own, so the state has to reach the surfaces.
       loggedOut: r.logged_out === true,
     }
-    // Paired is a different fact from connected: the store holds a linked
-    // device, but the link may be down right now. A sidecar that does not
-    // report it leaves the fact unknown, not false.
-    if (typeof r.paired === "boolean") out.paired = r.paired
+    // Paired means the session store holds a linked device. An older sidecar
+    // does not report it, so the state stays unknown when it is absent.
+    if (r.paired !== undefined) out.paired = r.paired
     return out
   }
 
@@ -525,7 +634,7 @@ export class WaSidecar implements NetworkPort {
       let attempt = 0
       let up = false
       while (!stop && !this.closed) {
-        const conn = new Conn(this.path, this.timeoutMs)
+        const conn = new Conn(() => this.endpoint(), this.timeoutMs)
         holder.conn = conn
         this.conns.add(conn)
         conn.onEvent = (msg) => {

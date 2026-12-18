@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,8 +85,8 @@ func TestHealthTellsTheStatesApart(t *testing.T) {
 // The method is on the wire, under the name the hub asks for.
 func TestHealthMethodOverTheWire(t *testing.T) {
 	dir := t.TempDir()
-	sock := filepath.Join(dir, "s.sock")
-	srv := New(Config{SocketPath: sock, SessionDB: filepath.Join(dir, "session.db")})
+	addrFile := filepath.Join(dir, "sidecar.addr")
+	srv := New(Config{AddrFile: addrFile, SessionDB: filepath.Join(dir, "session.db")})
 	if err := srv.Open(t.Context()); err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -94,14 +95,29 @@ func TestHealthMethodOverTheWire(t *testing.T) {
 	}
 	defer srv.Close()
 
-	c, err := net.Dial("unix", sock)
+	addr, ok := ReadAddrFile(addrFile)
+	if !ok {
+		t.Fatal("the sidecar published no readable address file")
+	}
+	c, err := net.Dial("tcp", addr.Host+":"+itoa(addr.Port))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	if _, err := c.Write([]byte(HandshakeLine(addr.Token) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(line) != TransportOK {
+		t.Fatalf("the handshake was refused: %q", strings.TrimSpace(line))
+	}
 	enc := json.NewEncoder(c)
-	dec := json.NewDecoder(bufio.NewReader(c))
-	if err := enc.Encode(Request{ID: 7, Method: "health"}); err != nil {
+	dec := json.NewDecoder(br)
+	if err := enc.Encode(Request{ID: 7, Method: "health", Auth: addr.Token}); err != nil {
 		t.Fatal(err)
 	}
 	var resp Response

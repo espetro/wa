@@ -7,19 +7,20 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestSidecarProtocolOffline(t *testing.T) {
 	dir := shortTempDir(t)
-	sock := filepath.Join(dir, "s.sock")
+	addrFile := filepath.Join(dir, "sidecar.addr")
 	db := filepath.Join(dir, "session.db")
 
 	srv := New(Config{
-		SocketPath: sock,
-		SessionDB:  db,
-		AllowSend:  false,
+		AddrFile:  addrFile,
+		SessionDB: db,
+		AllowSend: false,
 	})
 	ctx := context.Background()
 	if err := srv.Open(ctx); err != nil {
@@ -50,17 +51,32 @@ func TestSidecarProtocolOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := net.Dial("unix", sock)
+	addr, ok := ReadAddrFile(addrFile)
+	if !ok {
+		t.Fatal("the sidecar published no readable address file")
+	}
+	c, err := net.Dial("tcp", net.JoinHostPort(addr.Host, itoa(addr.Port)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	if _, err := c.Write([]byte(HandshakeLine(addr.Token) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read the handshake answer: %v", err)
+	}
+	if strings.TrimSpace(line) != TransportOK {
+		t.Fatalf("the handshake was refused: %q", strings.TrimSpace(line))
+	}
 	enc := json.NewEncoder(c)
-	dec := json.NewDecoder(c)
+	dec := json.NewDecoder(br)
 
 	call := func(id int, method string, params map[string]any) Response {
 		t.Helper()
-		if err := enc.Encode(Request{ID: id, Method: method, Params: mustJSON(t, params)}); err != nil {
+		if err := enc.Encode(Request{ID: id, Method: method, Params: mustJSON(t, params), Auth: addr.Token}); err != nil {
 			t.Fatal(err)
 		}
 		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -123,22 +139,28 @@ func TestSidecarProtocolOffline(t *testing.T) {
 	}
 }
 
-func TestSidecarRefusesLiveSocketHijack(t *testing.T) {
+func TestSidecarRefusesALiveEndpointHijack(t *testing.T) {
 	dir := shortTempDir(t)
-	sock := filepath.Join(dir, "s.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-
-	srv := New(Config{SocketPath: sock, SessionDB: filepath.Join(dir, "session.db")})
+	addrFile := filepath.Join(dir, "sidecar.addr")
+	srv := New(Config{AddrFile: addrFile, SessionDB: filepath.Join(dir, "session.db")})
 	if err := srv.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	if err := srv.Start(context.Background()); err == nil {
-		t.Fatal("expected Start to refuse an already-listening socket")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, ok := ReadAddrFile(addrFile); !ok {
+		t.Fatal("the sidecar published no readable address file")
+	}
+
+	other := New(Config{AddrFile: addrFile, SessionDB: filepath.Join(dir, "other.db")})
+	if err := other.Open(context.Background()); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer other.Close()
+	if err := other.Start(context.Background()); err == nil {
+		t.Fatal("expected Start to refuse an already-live endpoint")
 	}
 }
 
@@ -149,8 +171,8 @@ func TestExtractMessageContent(t *testing.T) {
 	}
 }
 
-// shortTempDir keeps the unix socket path under the 104-byte limit macOS
-// enforces, which t.TempDir's long names can exceed.
+// shortTempDir keeps the endpoint file path short, which t.TempDir's long
+// names can make awkward on macOS.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "wa-sc-")

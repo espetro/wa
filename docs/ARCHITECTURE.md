@@ -66,6 +66,8 @@ The session database holds the device keys. It is created 0600 inside a 0700 dir
 
 `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
 
+On Windows the layout is different: the state lives in `%LOCALAPPDATA%\wa`, the config in `%APPDATA%\wa`, and the hub serves the same loopback TCP endpoint it serves everywhere else. See [WINDOWS.md](WINDOWS.md).
+
 ## Endpoint ownership
 
 Two rules, both enforced in code:

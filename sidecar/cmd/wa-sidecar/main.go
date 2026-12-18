@@ -1,12 +1,13 @@
 // wa-sidecar: wa's WhatsApp backend.
 //
-// It serves the NDJSON protocol described in docs/SIDECAR.md on a Unix socket,
-// and pairs a device with a pairing code or a QR code.
+// It serves the NDJSON protocol described in docs/SIDECAR.md on a published
+// loopback TCP endpoint, and pairs a device with a pairing code or a QR code.
 //
 // Usage:
 //
-//	wa-sidecar serve [--socket path] [--session-db path] [--allow-send] [--debug]
+//	wa-sidecar serve [--addr-file path] [--session-db path] [--allow-send] [--debug]
 //	wa-sidecar pair --phone +15550000001 [--session-db path] [--qr]
+//	wa-sidecar linked [--session-db path]
 //	wa-sidecar version
 package main
 
@@ -51,7 +52,7 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `wa-sidecar: wa's WhatsApp backend (whatsmeow)
 
-  wa-sidecar serve   [--socket path] [--session-db path] [--allow-send] [--debug]
+  wa-sidecar serve   [--addr-file path] [--session-db path] [--allow-send] [--debug]
   wa-sidecar pair    --phone +15550000001 [--session-db path] [--qr]
   wa-sidecar linked  [--session-db path]
   wa-sidecar version
@@ -83,18 +84,18 @@ func linked(args []string) int {
 
 func serve(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	socket := fs.String("socket", sidecar.SocketPath(), "unix socket path")
+	addrFile := fs.String("addr-file", sidecar.DefaultAddrFile(), "loopback endpoint file (the published port and token)")
 	sessionDB := fs.String("session-db", sidecar.DefaultSessionDB(), "whatsmeow session.db path")
 	allowSend := fs.Bool("allow-send", envBool("WA_SIDECAR_ALLOW_SEND"), "allow send/reply")
 	debug := fs.Bool("debug", envBool("WA_SIDECAR_DEBUG"), "verbose logging to stderr")
 	_ = fs.Parse(args)
 
 	srv := sidecar.New(sidecar.Config{
-		SocketPath: *socket,
-		SessionDB:  *sessionDB,
-		AllowSend:  *allowSend,
-		Debug:      *debug,
-		LogOut:     os.Stderr,
+		AddrFile:  *addrFile,
+		SessionDB: *sessionDB,
+		AllowSend: *allowSend,
+		Debug:     *debug,
+		LogOut:    os.Stderr,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -107,11 +108,16 @@ func serve(args []string) int {
 		srv.Close()
 		return 1
 	}
-	fmt.Fprintf(os.Stderr, "wa-sidecar listening on %s\n", *socket)
+	fmt.Fprintf(os.Stderr, "wa-sidecar listening on the loopback endpoint %s\n", *addrFile)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	<-sig
+	select {
+	case <-sig:
+	case <-srv.Done():
+		// The hub asked the sidecar to stop over the protocol: a signal is
+		// not deliverable on every platform.
+	}
 	srv.Close()
 	return 0
 }

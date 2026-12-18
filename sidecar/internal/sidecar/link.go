@@ -24,6 +24,7 @@ type LinkState struct {
 // It opens the store the same way the server does, but never talks to
 // WhatsApp: this is the check the pair flow uses to confirm that the pair
 // produced a link, instead of trusting the exit code of the pair process.
+// The transport does not matter here: the store is on disk.
 func LinkedState(ctx context.Context, sessionDB string) (LinkState, error) {
 	setPrivateUmask()
 	if err := os.MkdirAll(filepath.Dir(sessionDB), 0o700); err != nil {

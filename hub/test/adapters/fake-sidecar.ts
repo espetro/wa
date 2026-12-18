@@ -1,11 +1,19 @@
-// Fake whatsapp-tui sidecar for tests: a unix socket speaking the NDJSON
+// Fake sidecar for tests: a published loopback endpoint speaking the NDJSON
 // protocol (docs/SIDECAR.md). Handlers are registered per method; a handler
 // may be sync, async, or return a never-resolving promise to simulate a hang.
 // Throwing (or returning an Error) produces an {"error": "..."} envelope.
+//
+// The fake sidecar binds 127.0.0.1 on a free port and publishes the port and
+// a transport token in an endpoint file, the same way the real sidecar does.
+// `path` is that endpoint file.
 
 import { createServer, type Server, type Socket } from "node:net"
-import { rmSync } from "node:fs"
+import type { AddressInfo } from "node:net"
+import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+
+/** The transport token the fake sidecar publishes in its endpoint file. */
+export const FAKE_TRANSPORT_TOKEN = "fake-sidecar-transport-token"
 
 export interface FakeRequest {
   conn: number
@@ -29,7 +37,7 @@ export class FakeSidecar {
   private connSeq = 0
   private listening: Promise<void> | null = null
 
-  constructor(dir: string, name = "fake-sidecar.sock") {
+  constructor(dir: string, name = "fake-sidecar.addr") {
     this.path = join(dir, name)
   }
 
@@ -50,7 +58,17 @@ export class FakeSidecar {
     this.listening = new Promise<void>((resolve, reject) => {
       const server = createServer((sock) => this.serve(sock))
       server.once("error", reject)
-      server.listen(this.path, () => resolve())
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address() as AddressInfo
+        // The endpoint file is the only source of truth for where the fake
+        // sidecar listens.
+        writeFileSync(
+          this.path,
+          `host=127.0.0.1\nport=${address.port}\ntoken=${FAKE_TRANSPORT_TOKEN}\n`,
+          { mode: 0o600 },
+        )
+        resolve()
+      })
       this.server = server
     })
     return this.listening
@@ -92,13 +110,24 @@ export class FakeSidecar {
     this.sockets.add(sock)
     sock.setEncoding("utf8")
     let buf = ""
+    let handshakeDone = false
     sock.on("data", (chunk: string) => {
       buf += chunk
       let nl = buf.indexOf("\n")
       while (nl >= 0) {
         const line = buf.slice(0, nl)
         buf = buf.slice(nl + 1)
-        if (line.trim()) {
+        if (!handshakeDone) {
+          // The transport token opens the connection: a wrong one is refused
+          // before the client may speak the protocol.
+          handshakeDone = true
+          if (line.trim() !== `token ${FAKE_TRANSPORT_TOKEN}`) {
+            sock.write("denied\n")
+            sock.destroy()
+            return
+          }
+          sock.write("ok\n")
+        } else if (line.trim()) {
           this.handle(connId, sock, line)
         }
         nl = buf.indexOf("\n")

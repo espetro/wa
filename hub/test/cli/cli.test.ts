@@ -6,32 +6,37 @@ import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { test } from "node:test"
 import { HubClient, HubError, readToken } from "../../src/cli/hubclient.ts"
-import { socketPath, tokenPath } from "../../src/cli/paths.ts"
+import { hubAddrPath, socketPath, tokenPath } from "../../src/cli/paths.ts"
 import { makeIsoDir, runCli, spawnCli, stopChild } from "./child-process.ts"
-import { startFakeHub, TOKEN, type FakeHub } from "./fake-hub.ts"
+import { startFakeHub, TOKEN, TRANSPORT_TOKEN, type FakeHub } from "./fake-hub.ts"
 
 async function withHub<T>(opts: Parameters<typeof startFakeHub>[0], fn: (hub: FakeHub) => Promise<T>): Promise<T> {
   const hub = await startFakeHub(opts)
   return fn(hub).finally(() => hub.close())
 }
 
-test("paths: socketPath and tokenPath follow XDG_RUNTIME_DIR and XDG_STATE_HOME", () => {
-  const prevRuntime = process.env.XDG_RUNTIME_DIR
+test("paths: the endpoint file and the token file follow XDG_STATE_HOME", () => {
   const prevState = process.env.XDG_STATE_HOME
+  const prevHub = process.env.WA_HUB_ADDR
   const prevSock = process.env.WA_SOCKET
   try {
+    delete process.env.WA_HUB_ADDR
     delete process.env.WA_SOCKET
-    process.env.XDG_RUNTIME_DIR = "/run/user/42"
     process.env.XDG_STATE_HOME = "/home/u/.local/state"
-    assert.equal(socketPath(), "/run/user/42/wa/hub.sock")
+    assert.equal(socketPath(), "/home/u/.local/state/wa/hub.addr")
+    assert.equal(hubAddrPath(), "/home/u/.local/state/wa/hub.addr")
     assert.equal(tokenPath("reader"), "/home/u/.local/state/wa/reader.token")
-    process.env.WA_SOCKET = "/tmp/custom.sock"
-    assert.equal(socketPath(), "/tmp/custom.sock")
+    process.env.WA_HUB_ADDR = "/tmp/custom.addr"
+    assert.equal(hubAddrPath(), "/tmp/custom.addr")
+    // The legacy name still points at the endpoint file.
+    delete process.env.WA_HUB_ADDR
+    process.env.WA_SOCKET = "/tmp/custom.addr"
+    assert.equal(hubAddrPath(), "/tmp/custom.addr")
   } finally {
-    if (prevRuntime === undefined) delete process.env.XDG_RUNTIME_DIR
-    else process.env.XDG_RUNTIME_DIR = prevRuntime
     if (prevState === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = prevState
+    if (prevHub === undefined) delete process.env.WA_HUB_ADDR
+    else process.env.WA_HUB_ADDR = prevHub
     if (prevSock === undefined) delete process.env.WA_SOCKET
     else process.env.WA_SOCKET = prevSock
   }
@@ -61,7 +66,7 @@ test("readToken: $WA_TOKEN wins, else the profile token file", () => {
 
 test("status: JSON lines when piped, sends auth token", async () => {
   await withHub({}, async (hub) => {
-    const res = await runCli(["status"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const res = await runCli(["status"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.equal(res.code, 0)
     const parsed = JSON.parse(res.stdout)
     assert.deepEqual(parsed, {
@@ -81,7 +86,7 @@ test("status: JSON includes loggedOut and action when the device was logged out"
   await withHub({
     status: { connected: false, send_allowed: false, profile: "default", logged_out: true },
   }, async (hub) => {
-    const res = await runCli(["status", "--json"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const res = await runCli(["status", "--json"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.equal(res.code, 0)
     const parsed = JSON.parse(res.stdout)
     assert.deepEqual(parsed, {
@@ -97,7 +102,7 @@ test("status: JSON includes loggedOut and action when the device was logged out"
 
 test("chats, read, search: call the protocol methods and stream JSON lines", async () => {
   await withHub({}, async (hub) => {
-    const env = { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }
+    const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }
     const chats = await runCli(["chats", "--limit", "10"], env)
     assert.equal(chats.code, 0)
     const chatRows = chats.stdout.trim().split("\n").map((l) => JSON.parse(l))
@@ -121,7 +126,7 @@ test("chats, read, search: call the protocol methods and stream JSON lines", asy
 
 test("draft put, list, discard: agent-safe writes", async () => {
   await withHub({}, async (hub) => {
-    const env = { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }
+    const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }
     const put = await runCli(["draft", "put", "p_1", "see you monday at 8", "--reply-to", "m1", "--note", "check time"], env)
     assert.equal(put.code, 0)
     assert.equal(JSON.parse(put.stdout).id, "d1")
@@ -141,7 +146,7 @@ test("draft put, list, discard: agent-safe writes", async () => {
 
 test("send and token create: human-only methods", async () => {
   await withHub({}, async (hub) => {
-    const env = { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }
+    const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }
     const send = await runCli(["send", "p_1", "hello", "--reply-to", "m1"], env)
     assert.equal(send.code, 0)
     assert.deepEqual(hub.requests.at(-1)?.params, { chat: "p_1", text: "hello", replyTo: "m1" })
@@ -155,7 +160,7 @@ test("send and token create: human-only methods", async () => {
 
 test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async () => {
   await withHub({ errors: { read: { code: "denied", message: "profile forbids chat" } } }, async (hub) => {
-    const env = { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }
+    const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }
     const denied = await runCli(["read", "boss"], env)
     assert.equal(denied.code, 2)
     assert.match(denied.stderr, /profile forbids chat/)
@@ -166,20 +171,28 @@ test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async ()
   })
 
   await withHub({ errors: { status: { code: "bad_request", message: "nope" } } }, async (hub) => {
-    const badReq = await runCli(["status"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const badReq = await runCli(["status"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.equal(badReq.code, 1)
   })
 
-  const missing = await runCli(["status"], { WA_SOCKET: "/tmp/wa-definitely-missing.sock", WA_TOKEN: TOKEN, WA_AUTOSTART: "0" })
+  // No endpoint file at all: the message names the path it looked at and the
+  // command that repairs it.
+  const missing = await runCli(["status"], {
+    WA_HUB_ADDR: "/tmp/wa-definitely-missing.addr",
+    WA_TOKEN: TOKEN,
+    WA_AUTOSTART: "0",
+  })
   assert.equal(missing.code, 3)
-  assert.match(missing.stderr, /cannot reach hub/)
+  assert.match(missing.stderr, /has published no endpoint/)
+  assert.match(missing.stderr, /\/tmp\/wa-definitely-missing\.addr/)
+  assert.match(missing.stderr, /wa daemon start/)
 })
 
 test("doctor reports hub reachability without PII", async () => {
   await withHub({}, async (hub) => {
     // Isolate the state dir so a real token file on the host cannot leak in.
     const state = mkdtempSync(join(tmpdir(), "wa-doctor-state-"))
-    const res = await runCli(["doctor"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN, XDG_STATE_HOME: state }).finally(() =>
+    const res = await runCli(["doctor"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN, XDG_STATE_HOME: state }).finally(() =>
       rmSync(state, { recursive: true, force: true }),
     )
     assert.equal(res.code, 0)
@@ -200,7 +213,7 @@ test("watch streams NDJSON events to stdout until interrupted", async () => {
       ],
     },
     async (hub) => {
-      const proc = spawnCli(["watch", "--events", "message,draft.put"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+      const proc = spawnCli(["watch", "--events", "message,draft.put"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
       try {
         await proc.waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "initial events")
         hub.push({ type: "reaction", chat: "p_1", messageId: "m3", emoji: "ok", from: "p_a" })
@@ -253,7 +266,7 @@ test("watch: events coalesced with the subscribe ack still reach stdout", async 
       ],
     },
     async (hub) => {
-      const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+      const proc = spawnCli(["watch"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
       try {
         await proc.waitFor((s) => s.trim().split("\n").filter(Boolean).length >= 2, "initial events")
         const exit = await proc.stop("SIGINT")
@@ -269,7 +282,7 @@ test("watch: events coalesced with the subscribe ack still reach stdout", async 
 
 test("watch exits when the hub closes right after the subscribe ack", async () => {
   await withHub({ closeAfterSubscribe: true }, async (hub) => {
-    const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const proc = spawnCli(["watch"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     try {
       const exit = await proc.done
       assert.equal(exit.code, 3)
@@ -282,7 +295,7 @@ test("watch exits when the hub closes right after the subscribe ack", async () =
 
 test("a timed-out watch wait still reaps the child and closes the fake hub", async () => {
   const hub = await startFakeHub({})
-  const proc = spawnCli(["watch"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+  const proc = spawnCli(["watch"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
   const pid = proc.child.pid
   assert.ok(pid)
   await assert.rejects(proc.waitFor(() => false, "events that never arrive", 200), /timeout after 200ms/)
@@ -321,12 +334,14 @@ test("stopChild escalates to SIGKILL when a child ignores SIGINT", async () => {
 
 test("fake hub close destroys open client sockets instead of hanging", async () => {
   const hub = await startFakeHub({})
-  const sock = createConnection(hub.path)
+  const sock = createConnection({ host: hub.endpoint.host, port: hub.endpoint.port })
   try {
     await new Promise<void>((resolveOpen, rejectOpen) => {
       sock.once("connect", resolveOpen)
       sock.once("error", rejectOpen)
     })
+    // The transport token opens the connection; the NDJSON framing follows it.
+    sock.write(`token ${TRANSPORT_TOKEN}\n`)
     sock.write(JSON.stringify({ id: 1, method: "subscribe", params: {}, auth: TOKEN }) + "\n")
     await new Promise<void>((resolveSub, rejectSub) => {
       const timer = setTimeout(() => rejectSub(new Error("no subscribe ack")), 2000)
@@ -367,8 +382,8 @@ test("unknown command rejects before ensureHub or any filesystem side effect", a
     XDG_RUNTIME_DIR: join(iso, "run"),
     XDG_CONFIG_HOME: join(iso, "cfg"),
     TMPDIR: join(iso, "tmp"),
-    WA_SOCKET: join(iso, "run", "hub.sock"),
-    WA_SIDECAR_SOCKET: join(iso, "run", "sidecar.sock"),
+    WA_HUB_ADDR: join(iso, "run", "hub.addr"),
+    WA_SIDECAR_ADDR: join(iso, "run", "sidecar.addr"),
     WA_SESSION_DB: join(iso, "state", "session.db"),
     WA_SIDECAR_BIN: "",
     WA_AUTOSTART: "1",
@@ -383,8 +398,8 @@ test("unknown command rejects before ensureHub or any filesystem side effect", a
       "state/wa",
       "state/wa/hub.pid",
       "state/wa/hub.log",
-      "run/hub.sock",
-      "run/sidecar.sock",
+      "run/hub.addr",
+      "run/sidecar.addr",
       "state/session.db",
     ]) {
       assert.equal(existsSync(join(iso, rel)), false, `${rel} must not be created`)

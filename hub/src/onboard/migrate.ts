@@ -6,7 +6,8 @@
 // overwrite an existing wa session unless `--force` is passed, and never
 // deletes or modifies the source files.
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs"
+import { chmodSecure } from "../platform.ts"
 import { dirname, join } from "node:path"
 import { legacySessionDbPath, sessionDbPath } from "../onboard/onboard.ts"
 import { stateDir } from "../cli/paths.ts"
@@ -50,7 +51,7 @@ export function migrateFromWhatsappTui(opts: MigrateOptions = {}): MigrateResult
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 })
       copyFileSync(source, target)
       try {
-        chmodSync(target, 0o600)
+        chmodSecure(target, 0o600)
       } catch {}
     }
     result.copied.push({ source, target })

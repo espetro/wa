@@ -1,24 +1,32 @@
 // Sidecar supervisor: extracts the embedded Go whatsmeow sidecar to a private,
-// versioned cache under wa's state dir, then spawns it on wa's own socket.
+// versioned cache under wa's state dir, then spawns it on wa's own endpoint.
 //
 // Safety rules:
-// - Never connect to or kill a process on a socket we did not spawn.
-// - If the sidecar socket already answers, leave it alone.
+// - Never connect to or kill a process on an endpoint we did not spawn.
+// - If the sidecar endpoint already answers, leave it alone.
 // - The extracted binary lives in `$XDG_STATE_HOME/wa/bin/<version>-<sha256>/`
 //   with mode 0700 inside a 0700 directory.
+//
+// The sidecar serves a loopback TCP endpoint and publishes the port and a
+// transport token in an address file, the same way the hub publishes its own
+// endpoint. There is no unix socket left to serve.
 
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { connect } from "node:net"
+import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { sidecarSocketPath, stateDir } from "../cli/paths.ts"
+import { stateDir } from "../cli/paths.ts"
+import { readSidecarAddr, sidecarAddrPath } from "./addr.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
 
 export interface SidecarHandle {
   child: ChildProcess
   binaryPath: string
-  socket: string
+  /** The endpoint file the sidecar publishes its loopback endpoint in. */
+  endpoint: string
   stop: () => Promise<void>
 }
 
@@ -53,14 +61,14 @@ export async function extractSidecar(state: string = stateDir()): Promise<string
   if (digest !== SIDECAR_SHA256) {
     throw new Error(`embedded sidecar checksum mismatch: expected ${SIDECAR_SHA256}, got ${digest}`)
   }
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  mkdirSecure(dir)
   try {
-    chmodSync(dir, 0o700)
+    chmodSecure(dir, 0o700)
   } catch {}
   const tmp = `${dest}.tmp-${process.pid}`
   writeFileSync(tmp, bytes, { mode: 0o700 })
   try {
-    chmodSync(tmp, 0o700)
+    chmodSecure(tmp, 0o700)
   } catch {}
   renameSync(tmp, dest)
   return dest
@@ -73,62 +81,131 @@ export async function sidecarBinaryPath(): Promise<string> {
   return extractSidecar()
 }
 
-/** The pid file of the sidecar wa spawned. */
-function pidFile(state: string = stateDir()): string {
+/**
+ * The pid file of the sidecar wa spawned.
+ *
+ * It is what makes a sidecar that wa started findable again, and with it
+ * what makes it possible to stop or restart that sidecar without ever
+ * signalling a process wa does not own.
+ */
+export function sidecarPidFile(state: string = stateDir()): string {
   return join(state, "sidecar.pid")
 }
 
-/** Records the pid of the sidecar wa spawned, so it can find it again. */
-function recordPid(state: string, pid: number): void {
+/** Records the pid of the sidecar wa spawned. */
+export function recordSidecarPid(pid: number, state: string = stateDir()): void {
   try {
-    mkdirSync(state, { recursive: true, mode: 0o700 })
-    writeFileSync(pidFile(state), `${pid}\n`, { mode: 0o600 })
+    mkdirSecure(state)
+    writeFileSync(sidecarPidFile(state), `${pid}\n`, { mode: 0o600 })
   } catch {
     // best effort: the pid file is a convenience, not a requirement
   }
 }
 
 /** Removes the pid file, but only when it still names this sidecar. */
-function forgetPid(state: string, pid: number): void {
+export function forgetSidecarPid(pid: number, state: string = stateDir()): void {
   try {
-    const current = readFileSync(pidFile(state), "utf8").trim()
+    const current = readFileSync(sidecarPidFile(state), "utf8").trim()
     if (current !== String(pid)) return
-    rmSync(pidFile(state), { force: true })
+    rmSync(sidecarPidFile(state), { force: true })
   } catch {
     // best effort
   }
 }
 
-/** Spawns the sidecar on wa's socket. Caller must ensure no sidecar is already running. */
+/**
+ * Asks the sidecar to stop over its own transport.
+ *
+ * A signal is not deliverable on every platform: on Windows a SIGTERM never
+ * reaches the Go process. A request over the transport the hub already
+ * speaks is, so the sidecar is asked to shut itself down.
+ */
+export function requestSidecarShutdown(timeoutMs = 3000): Promise<boolean> {
+  return requestShutdown(timeoutMs)
+}
+
+function requestShutdown(timeoutMs = 3000): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let done = false
+    const finish = (ok: boolean): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try {
+        sock.destroy()
+      } catch {
+        // best effort
+      }
+      resolve(ok)
+    }
+    const addr = readSidecarAddr()
+    if (!addr) {
+      resolve(false)
+      return
+    }
+    const sock = connect({ host: addr.host, port: addr.port })
+    sock.setEncoding("utf8")
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    // The transport token opens the connection; the request follows it.
+    let handshakeDone = false
+    sock.once("connect", () => {
+      sock.write(`token ${addr.token}\n`)
+      sock.write(JSON.stringify({ id: 1, method: "shutdown", auth: addr.token }) + "\n")
+    })
+    sock.on("data", (chunk: string) => {
+      if (!handshakeDone) {
+        handshakeDone = true
+        // The first line answers the handshake. A refusal means the sidecar
+        // is not the one this hub started.
+        if (!chunk.trim().startsWith("ok")) {
+          finish(false)
+          return
+        }
+        return
+      }
+      finish(true)
+    })
+    sock.once("error", () => finish(false))
+    sock.once("close", () => finish(false))
+  })
+}
+
+/** Spawns the sidecar on wa's endpoint. Caller must ensure no sidecar is already running. */
 export async function spawnSidecar(opts: { logFd?: number } = {}): Promise<SidecarHandle> {
   const binary = await sidecarBinaryPath()
-  const socket = sidecarSocketPath()
   const session = sessionDbPath()
-  const args = ["serve", "--socket", socket, "--session-db", session]
+  // The sidecar serves a loopback TCP endpoint and publishes it in an
+  // endpoint file, on every platform.
+  const addrFile = sidecarAddrPath()
+  const args = ["serve", "--session-db", session, "--addr-file", addrFile]
   if (process.env.WA_SIDECAR_ALLOW_SEND === "1") args.push("--allow-send")
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
+  const env: Record<string, string | undefined> = { ...process.env, WA_SESSION_DB: session }
+  env.WA_SIDECAR_ADDR = addrFile
+  delete env.WA_SIDECAR_SOCKET
   const child = opts.logFd !== undefined
     ? spawn(binary, args, {
         stdio: ["ignore", opts.logFd, opts.logFd],
-        env: { ...process.env, WA_SIDECAR_SOCKET: socket, WA_SESSION_DB: session },
+        env,
       })
     : spawn(binary, args, {
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, WA_SIDECAR_SOCKET: socket, WA_SESSION_DB: session },
+        env,
       })
   if (opts.logFd === undefined && child.stderr) {
     child.stderr.on("data", () => {})
   }
-  const state = stateDir()
+  // The pid file is what lets wa find this sidecar again later, and what
+  // lets it stop it without signalling a process it does not own.
   if (child.pid !== undefined) {
-    recordPid(state, child.pid)
-    child.once("exit", () => forgetPid(state, child.pid as number))
+    recordSidecarPid(child.pid)
+    child.once("exit", () => forgetSidecarPid(child.pid as number))
   }
   let stopped = false
   return {
     child,
     binaryPath: binary,
-    socket,
+    endpoint: addrFile,
     stop: () =>
       new Promise<void>((resolve) => {
         if (stopped || child.exitCode !== null || child.signalCode !== null) {
@@ -141,17 +218,21 @@ export async function spawnSidecar(opts: { logFd?: number } = {}): Promise<Sidec
           try {
             child.kill("SIGKILL")
           } catch {}
-        }, 3000)
+          resolve()
+        }, 5000)
         child.once("exit", () => {
           clearTimeout(timer)
           resolve()
         })
-        try {
-          child.kill("SIGTERM")
-        } catch {
-          clearTimeout(timer)
-          resolve()
-        }
+        // The sidecar is asked to stop over its transport; the signal is the
+        // fallback for a sidecar that does not answer.
+        void requestShutdown().then((asked) => {
+          if (!asked) {
+            try {
+              child.kill("SIGTERM")
+            } catch {}
+          }
+        })
       }),
   }
 }

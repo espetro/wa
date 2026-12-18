@@ -36,8 +36,8 @@ function fakeEnv(dir: string): Record<string, string> {
     XDG_STATE_HOME: join(dir, "state"),
     XDG_RUNTIME_DIR: join(dir, "runtime"),
     XDG_CONFIG_HOME: join(dir, "config"),
-    WA_SOCKET: join(dir, "no-hub.sock"),
-    WA_SIDECAR_SOCKET: join(dir, "no-sidecar.sock"),
+    WA_HUB_ADDR: join(dir, "no-hub.addr"),
+    WA_SIDECAR_ADDR: join(dir, "no-sidecar.addr"),
     WA_SESSION_DB: join(dir, "session.db"),
     WA_TOKEN: "test-token",
   }

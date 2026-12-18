@@ -6,7 +6,8 @@
 // diagnostic that only says "something is wrong" costs the owner a round
 // trip; the doctor has to name the problem and the way out.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSecure, currentPlatform, isWindows } from "../platform.ts"
 import { dirname, join } from "node:path"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
@@ -95,6 +96,8 @@ export interface DoctorOptions {
   auditPath?: string
   version?: string
   now?: () => number
+  /** The platform the checks run for; defaults to the host's. */
+  platform?: string
   /** Injectable probes; tests substitute fakes. */
   hubProbe?: (endpoint: string, token: string | null) => Promise<Record<string, unknown>>
   sidecarProbe?: (endpoint: string) => Promise<{ connected: boolean; paired?: boolean }>
@@ -197,6 +200,7 @@ function endpointStatus(state: EndpointState): CheckStatus {
 }
 
 export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport> {
+  const windows = isWindows(opts.platform ?? currentPlatform())
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profile = opts.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
   const hubEndpoint = opts.hubEndpoint ?? hubAddrPath()
@@ -217,6 +221,10 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const dirMode = modeOf(stateDir)
   if (dirMode === null) {
     push("state_dir", "warn", `${stateDir} does not exist yet. Next: ${NEXT_DAEMON_START}`)
+  } else if (windows) {
+    // Windows has no POSIX modes: the per-user directory ACL is the access
+    // control, so a mode check would report a false failure there.
+    push("state_dir", "pass", `${stateDir} exists; access is controlled by the per-user directory ACL`)
   } else if ((dirMode & 0o077) !== 0) {
     push(
       "state_dir",
@@ -242,6 +250,8 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
         ? `${tokenFile} absent; WA_TOKEN set`
         : `${tokenFile} absent; no WA_TOKEN. Next: ${NEXT_DAEMON_START}`,
     )
+  } else if (windows) {
+    push("token_file", "pass", `${tokenFile} present; access is controlled by the per-user directory ACL`)
   } else if (tokMode !== 0o600) {
     push(
       "token_file",
@@ -403,6 +413,8 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
         ? `${sessionDb} is missing but onboard.json exists; the device keys are gone. Next: ${NEXT_PAIR_FORCE}`
         : `${sessionDb} does not exist yet; not paired. Next: ${NEXT_PAIR}`,
     )
+  } else if (windows) {
+    push("session_db", "pass", `${sessionDb} present`)
   } else {
     const dirNote = dbDirMode === null ? "dir missing" : `dir ${sessionDbDir} mode ${dbDirMode.toString(8)}`
     // SQLite writes the same keys into its -wal and -shm siblings, so those
@@ -508,7 +520,7 @@ export function writeBundle(dir: string, report: DoctorReport, stateDir: string,
     }
   }
   try {
-    chmodSync(dir, 0o700)
+    chmodSecure(dir, 0o700)
   } catch {
     // best effort
   }

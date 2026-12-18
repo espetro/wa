@@ -15,7 +15,7 @@ import {
 } from "./helpers.ts"
 
 async function agentToken(rig: Rig, profile: string): Promise<{ id: string; token: string }> {
-  const human = await Client.connect(rig.sockPath)
+  const human = await Client.connect(rig.addrFile)
   const res = (await human.request("token.create", { profile }, rig.humanToken)) as {
     id: string
     token: string
@@ -27,7 +27,7 @@ async function agentToken(rig: Rig, profile: string): Promise<{ id: string; toke
 test("auth failure: missing and bad tokens are denied", async () => {
   const rig = await setup()
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     await expectCode(c.request("status"), "denied")
     await expectCode(c.request("status", {}, "wrong-token"), "denied")
     c.close()
@@ -39,7 +39,7 @@ test("auth failure: missing and bad tokens are denied", async () => {
 test("status and profiles.list work for human", async () => {
   const rig = await setup()
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const st = (await c.request("status", {}, rig.humanToken)) as Record<string, unknown>
     assert.equal(st.connected, true)
     assert.equal(st.send_allowed, true)
@@ -57,7 +57,7 @@ test("scope filtering: agent chats hide out-of-scope chats and alias jids", asyn
   const rig = await setup()
   try {
     const { token } = await agentToken(rig, "reader")
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const chats = (await c.request("chats", {}, token)) as Record<string, unknown>[]
     assert.equal(chats.length, 1)
     assert.equal(chats[0].name, FAMILY.name)
@@ -84,7 +84,7 @@ test("agent send, mark_read and draft.approve are denied and never reach the por
   const rig = await setup()
   try {
     const { token } = await agentToken(rig, "drafter")
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     await expectCode(c.request("send", { chat: FAMILY.id, text: "hi" }, token), "denied")
     await expectCode(c.request("mark_read", { chat: FAMILY.id, read: true }, token), "denied")
 
@@ -107,7 +107,7 @@ test("draft put by agent, approve by human sends once via the port", async () =>
   })
   try {
     const { token } = await agentToken(rig, "drafter")
-    const agent = await Client.connect(rig.sockPath)
+    const agent = await Client.connect(rig.addrFile)
     const draft = (await agent.request("draft.put", { chat: FAMILY.id, text: "see you monday" }, token)) as {
       id: string
       state: string
@@ -115,7 +115,7 @@ test("draft put by agent, approve by human sends once via the port", async () =>
     }
     assert.equal(draft.state, "pending")
 
-    const human = await Client.connect(rig.sockPath)
+    const human = await Client.connect(rig.addrFile)
     const approved = (await human.request("draft.approve", { id: draft.id }, rig.humanToken)) as {
       state: string
     }
@@ -138,11 +138,11 @@ test("incoming message stales a pending draft; approve then fails", async () => 
   const rig = await setup()
   try {
     const { token } = await agentToken(rig, "drafter")
-    const agent = await Client.connect(rig.sockPath)
+    const agent = await Client.connect(rig.addrFile)
     const draft = (await agent.request("draft.put", { chat: FAMILY.id, text: "stale me" }, token)) as {
       id: string
     }
-    const watcher = await Client.connect(rig.sockPath)
+    const watcher = await Client.connect(rig.addrFile)
     await watcher.request("subscribe", {}, token)
     rig.net.push({ type: "message", message: netMessage({ id: "inc1", text: "new reply" }) })
 
@@ -152,7 +152,7 @@ test("incoming message stales a pending draft; approve then fails", async () => 
     assert.equal(data.draft.id, draft.id)
     assert.equal(data.draft.state, "stale")
 
-    const human = await Client.connect(rig.sockPath)
+    const human = await Client.connect(rig.addrFile)
     await expectCode(human.request("draft.approve", { id: draft.id }, rig.humanToken), "bad_request")
     assert.equal(rig.net.sent.length, 0)
     agent.close()
@@ -167,7 +167,7 @@ test("subscribe fan-out filters events per profile", async () => {
   const rig = await setup()
   try {
     const { token } = await agentToken(rig, "reader")
-    const agent = await Client.connect(rig.sockPath)
+    const agent = await Client.connect(rig.addrFile)
     await agent.request("subscribe", { events: ["message"] }, token)
 
     rig.net.push({ type: "message", message: netMessage({ id: "ok1", chat: FAMILY.id, chatName: FAMILY.name }) })
@@ -199,7 +199,7 @@ test("sendguard rate limit rejects the second send inside the window", async () 
   })
   const rig = await setup({ sendGuard: guard })
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     await c.request("send", { chat: FAMILY.id, text: "first" }, rig.humanToken)
     await expectCode(c.request("send", { chat: FAMILY.id, text: "second" }, rig.humanToken), "denied")
     assert.equal(rig.net.sent.length, 1)
@@ -214,7 +214,7 @@ test("human send and mark_read reach the port", async () => {
   const guard = new SendGuard({ policy: { minIntervalS: 0, jitterS: 0 }, sleep: async () => {} })
   const rig = await setup({ sendGuard: guard })
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const res = (await c.request("send", { chat: FAMILY.id, text: "hello there", replyTo: "m1" }, rig.humanToken)) as {
       ok: boolean
     }
@@ -234,12 +234,12 @@ test("audit log contains no message text and no raw jids", async () => {
   })
   try {
     const { token } = await agentToken(rig, "drafter")
-    const agent = await Client.connect(rig.sockPath)
+    const agent = await Client.connect(rig.addrFile)
     await agent.request("read", { chat: FAMILY.id }, token)
     await agent.request("draft.put", { chat: FAMILY.id, text: "draft body xyz" }, token)
     agent.close()
 
-    const human = await Client.connect(rig.sockPath)
+    const human = await Client.connect(rig.addrFile)
     await human.request("send", { chat: FAMILY.id, text: "secret outbound body" }, rig.humanToken)
     const drafts = (await human.request("draft.list", {}, rig.humanToken)) as { id: string }[]
     assert.equal(drafts.length, 1)

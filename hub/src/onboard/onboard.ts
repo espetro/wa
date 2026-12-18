@@ -3,9 +3,11 @@
 // write and never rewritten (ARCHITECTURE.md: "a stable per-install identity,
 // never regenerated on reconnect").
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync, copyFileSync, rmSync } from "node:fs"
-import { homedir, platform } from "node:os"
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync, rmSync } from "node:fs"
+import { chmodSecure } from "../platform.ts"
+import { platform } from "node:os"
 import { join } from "node:path"
+import { joinFor, pathContext, stateDir, type PathContext } from "../cli/paths.ts"
 
 export interface PairIdentity {
   os: string
@@ -68,7 +70,7 @@ export function recordOnboard(
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   writeFileSync(onboardPath(stateDir), JSON.stringify(state, null, 2) + "\n")
   try {
-    chmodSync(onboardPath(stateDir), 0o600)
+    chmodSecure(onboardPath(stateDir), 0o600)
   } catch {
     // best effort
   }
@@ -84,22 +86,25 @@ export function recordOnboard(
  * whatsapp-tui's old path is never read automatically; `wa migrate` copies it
  * explicitly when asked.
  */
-export function sessionDbPath(): string {
-  const override = process.env.WA_SESSION_DB
+export function sessionDbPath(ctx: PathContext = pathContext()): string {
+  const override = ctx.env.WA_SESSION_DB
   if (override) return override
-  if (platform() === "darwin") {
-    return join(homedir(), "Library", "Application Support", "wa", "session.db")
+  if (ctx.platform === "darwin") {
+    return join(ctx.home, "Library", "Application Support", "wa", "session.db")
   }
-  const base = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")
-  return join(base, "wa", "session.db")
+  return joinFor(ctx, stateDir(ctx), "session.db")
 }
 
 /** Where whatsapp-tui kept its session.db (read only by explicit `wa migrate`). */
-export function legacySessionDbPath(): string {
-  if (platform() === "darwin") {
-    return join(homedir(), "Library", "Application Support", "whatsapp-tui", "session.db")
+export function legacySessionDbPath(ctx: PathContext = pathContext()): string {
+  if (ctx.platform === "darwin") {
+    return join(ctx.home, "Library", "Application Support", "whatsapp-tui", "session.db")
   }
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+  if (ctx.platform === "win32") {
+    const roaming = ctx.env.APPDATA || join(ctx.home, "AppData", "Roaming")
+    return joinFor(ctx, roaming, "whatsapp-tui", "session.db")
+  }
+  const base = ctx.env.XDG_CONFIG_HOME || join(ctx.home, ".config")
   return join(base, "whatsapp-tui", "session.db")
 }
 
@@ -137,7 +142,7 @@ export function backupSessionDb(stateDir: string, src: string = sessionDbPath(),
   }
   copyFileSync(src, dest)
   try {
-    chmodSync(dest, 0o600)
+    chmodSecure(dest, 0o600)
   } catch {
     // best effort
   }

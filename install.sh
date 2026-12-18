@@ -7,7 +7,7 @@
 #
 # The installer verifies the SHA-256 checksum before installing anything and
 # never uses sudo. Windows users: run install.ps1 from PowerShell to install
-# the static Linux build inside WSL2.
+# the native Windows build, or install-wsl.ps1 for the WSL2 path.
 
 set -eu
 
@@ -103,7 +103,7 @@ ARCH="$(uname -m)"
 case "$OS" in
   Darwin) OS="darwin" ;;
   Linux) OS="linux" ;;
-  *) fail "unsupported operating system: $OS (Windows: run install.ps1 inside PowerShell for WSL2)" ;;
+  *) fail "unsupported operating system: $OS (Windows: run install.ps1 inside PowerShell)" ;;
 esac
 case "$ARCH" in
   arm64|aarch64) ARCH="arm64" ;;

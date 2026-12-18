@@ -1,18 +1,26 @@
-// A fake hub for the TUI tests: the same unix-socket NDJSON protocol as
+// A fake hub for the TUI tests: the same published-endpoint NDJSON protocol as
 // hub/test/cli/fake-hub.ts, with mutable chats, messages, drafts, SendGuard
 // delays and errors, and a way to drop connections to test reconnects.
 //
+// The fake hub is a TCP server that publishes its host, its port and a
+// transport token in an endpoint file, the same way the real daemon does.
+// `path` is that endpoint file.
+//
 // Fake names only. Never touches the real WhatsApp daemon.
 
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer, type Server, type Socket } from "node:net"
+import type { AddressInfo } from "node:net"
 
 import type { HealthState } from "../../src/health.ts"
 import { hubWire } from "../health-fixtures.ts"
 
 export const TUI_TOKEN = "tui-test-token"
+
+/** The transport token the fake hub publishes in its endpoint file. */
+export const TUI_TRANSPORT_TOKEN = "tui-fake-hub-transport-token"
 
 export interface FakeChat {
   chat: string
@@ -85,8 +93,11 @@ export interface FakeHubExtOptions {
 }
 
 export interface FakeHubExt {
+  /** The endpoint file the fake hub publishes its loopback endpoint in. */
   path: string
   dir: string
+  /** The host and the port the fake hub listens on. */
+  endpoint: { host: string; port: number }
   chats: FakeChat[]
   messages: Record<string, FakeMessage[]>
   drafts: FakeDraft[]
@@ -102,7 +113,7 @@ export interface FakeHubExt {
 
 export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<FakeHubExt> {
   const dir = mkdtempSync(join(tmpdir(), "wa-tui-fake-"))
-  const path = join(dir, "hub.sock")
+  const path = join(dir, "hub.addr")
   const requests: FakeHubExt["requests"] = []
   const sockets = new Set<Socket>()
   const subscribers = new Set<Socket>()
@@ -119,6 +130,7 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
   const server: Server = createServer((sock) => {
     sockets.add(sock)
     let buf = ""
+    let handshakeDone = false
     sock.setEncoding("utf8")
     sock.on("data", (chunk: string) => {
       buf += chunk
@@ -126,7 +138,19 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
       while (nl >= 0) {
         const line = buf.slice(0, nl)
         buf = buf.slice(nl + 1)
-        if (line.trim()) handle(sock, line)
+        if (!handshakeDone) {
+          // The transport token opens the connection: a wrong one is refused
+          // before the client may speak the protocol.
+          handshakeDone = true
+          if (line.trim() !== `token ${TUI_TRANSPORT_TOKEN}`) {
+            sock.write("denied\n")
+            sock.destroy()
+            return
+          }
+          sock.write("ok\n")
+        } else if (line.trim()) {
+          handle(sock, line)
+        }
         nl = buf.indexOf("\n")
       }
     })
@@ -311,11 +335,16 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
     }
   }
 
-  await new Promise<void>((resolve) => server.listen(path, resolve))
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen))
+  const address = server.address() as AddressInfo
+  // The endpoint file is the only source of truth for where the fake hub
+  // listens: the port and the transport token are in it.
+  writeFileSync(path, `host=127.0.0.1\nport=${address.port}\ntoken=${TUI_TRANSPORT_TOKEN}\n`, { mode: 0o600 })
 
   return {
     path,
     dir,
+    endpoint: { host: "127.0.0.1", port: address.port },
     chats,
     messages,
     drafts,
