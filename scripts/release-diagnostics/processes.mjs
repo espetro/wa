@@ -54,7 +54,7 @@ async function stopChild(child, expectedCommand) {
   }
 }
 
-async function waitForEndpoint(path, child, timeoutMs = 10000) {
+async function waitForSocket(path, child, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (existsSync(path)) return true
@@ -95,7 +95,7 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
   let ownedRows = [{ pid: child.pid, ppid: null, command: observedCommand }]
   let remainingAfterStop = []
   try {
-    const endpointReady = await waitForEndpoint(env.WA_HUB_ADDR, child)
+    const socketReady = await waitForSocket(env.WA_SOCKET, child)
     const accepted = looksLikeWaDaemon(child.pid, observedCommand)
     const children = processSnapshot(child.pid)
     ownedRows = [...ownedRows, ...children]
@@ -103,7 +103,7 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
     await done
     remainingAfterStop = remainingRecorded(ownedRows)
     const remainingAfterCleanup = remainingAfterStop.length ? await stopRecorded(remainingAfterStop) : []
-    return { label, spawned: [command, ...args], pid: child.pid, endpointReady, observedCommand, accepted, children, remainingAfterStop, remainingAfterCleanup, stdout, stderr }
+    return { label, spawned: [command, ...args], pid: child.pid, socketReady, observedCommand, accepted, children, remainingAfterStop, remainingAfterCleanup, stdout, stderr }
   } finally {
     if (child.exitCode === null && child.signalCode === null && observedCommand) {
       await stopChild(child, observedCommand)
@@ -151,8 +151,8 @@ function stateSnapshot(root, env) {
     stateHomeExists: existsSync(env.XDG_STATE_HOME),
     runtimeHomeExists: existsSync(env.XDG_RUNTIME_DIR),
     configHomeExists: existsSync(env.XDG_CONFIG_HOME),
-    hubEndpointExists: existsSync(env.WA_HUB_ADDR),
-    sidecarEndpointExists: existsSync(env.WA_SIDECAR_ADDR),
+    hubSocketExists: existsSync(env.WA_SOCKET),
+    sidecarSocketExists: existsSync(env.WA_SIDECAR_SOCKET),
     sessionDbExists: existsSync(env.WA_SESSION_DB),
     pidFileExists: existsSync(pidPath),
     daemonPid,
