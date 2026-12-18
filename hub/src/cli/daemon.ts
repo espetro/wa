@@ -4,10 +4,17 @@ import { spawn, execFileSync } from "node:child_process"
 import { closeSync, existsSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { isAbsolute, join, resolve } from "node:path"
-import { socketPath, sidecarSocketPath, stateDir } from "./paths.ts"
+import { socketPath, stateDir } from "./paths.ts"
 import { hubAddrPath, readHubAddr } from "../hubaddr.ts"
 import { isWindows, mkdirSecure } from "../platform.ts"
-import { probeHubEndpoint } from "./hubclient.ts"
+import { HubClient, probeHubEndpoint } from "./hubclient.ts"
+import {
+  isWaDaemonProcess,
+  readWindowsProcess,
+  taskkill,
+  windowsProcessAlive,
+  type DaemonIdentity,
+} from "./winproc.ts"
 
 const pidFile = () => join(stateDir(), "hub.pid")
 const logFile = () => join(stateDir(), "hub.log")
@@ -135,21 +142,36 @@ function canonicalPath(path: string | null | undefined): string | null {
   }
 }
 
-/** The executable and development entrypoint identities that belong to this wa installation. */
-export interface DaemonIdentity {
-  /** Canonical path of this compiled wa binary. */
-  execPath?: string | null
-  /** Canonical path of the allowed Node executable for development runs. */
-  nodePath?: string | null
-  /** Path of the resolved hub/src/cli/main.ts development entrypoint. */
-  mainPath?: string | null
+/** The three identities that belong to this wa installation. */
+export interface ResolvedIdentity {
+  execPath: string | null
+  nodePath: string | null
+  mainPath: string | null
 }
 
-function selfIdentity(): Required<DaemonIdentity> {
+function selfIdentity(): ResolvedIdentity {
   const exe = canonicalPath(process.execPath)
   const mainPath = canonicalPath(resolve(import.meta.dirname, "main.ts"))
   if (runningScript() !== null) return { execPath: null, nodePath: exe, mainPath }
   return { execPath: exe, nodePath: null, mainPath }
+}
+
+/**
+ * The identity of this wa installation, as the Windows check needs it.
+ *
+ * The image name is the name of the running binary: the compiled runtime may
+ * report a relative path, and the image name is what tells two programs
+ * apart when the path cannot.
+ */
+function windowsIdentity(): DaemonIdentity {
+  const self = selfIdentity()
+  const name = (process.argv[0] ?? "").split(/[\\/]/).pop() ?? ""
+  return {
+    execPath: self.execPath,
+    nodePath: self.nodePath,
+    mainPath: self.mainPath,
+    imageName: name.length > 0 ? name : null,
+  }
 }
 
 /**
@@ -201,7 +223,7 @@ export function looksLikeWaDaemon(
   if (head.length === 0) return false
 
   const self = selfIdentity()
-  const expected: Required<DaemonIdentity> = {
+  const expected: ResolvedIdentity = {
     execPath: identity.execPath !== undefined ? canonicalPath(identity.execPath) : self.execPath,
     nodePath: identity.nodePath !== undefined ? canonicalPath(identity.nodePath) : self.nodePath,
     mainPath: identity.mainPath !== undefined ? canonicalPath(identity.mainPath) : self.mainPath,
@@ -227,7 +249,10 @@ export function looksLikeWaDaemon(
 }
 
 /** Start the hub detached and wait (up to waitMs) for its socket. */
-export async function startDetached(waitMs = 6000): Promise<boolean> {
+export async function startDetached(waitMs = 0): Promise<boolean> {
+  // On Windows the daemon extracts the sidecar and opens its session
+  // database before it answers, so the wait is longer there.
+  const limit = waitMs > 0 ? waitMs : isWindows() ? 45_000 : 6000
   if (await probe()) return true
   mkdirSecure(stateDir())
   const out = openSync(logFile(), "a", 0o600)
@@ -236,7 +261,7 @@ export async function startDetached(waitMs = 6000): Promise<boolean> {
   child.unref()
   closeSync(out)
   if (child.pid) writeFileSync(pidFile(), String(child.pid), { mode: 0o600 })
-  const deadline = Date.now() + waitMs
+  const deadline = Date.now() + limit
   while (Date.now() < deadline) {
     if (await probe()) return true
     await new Promise((r) => setTimeout(r, 150))
@@ -249,6 +274,121 @@ export async function ensureHub(): Promise<boolean> {
   return (await probe()) || (await startDetached())
 }
 
+/** The human token the daemon wrote, or null when there is none. */
+function readHumanToken(): string | null {
+  try {
+    const raw = readFileSync(join(stateDir(), "human.token"), "utf8").trim()
+    return raw.length > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Asks the running daemon to stop over its transport.
+ *
+ * On Windows no signal reaches the daemon: `process.kill(pid, "SIGTERM")`
+ * does not deliver a catchable one there, and the daemon's own SIGTERM
+ * handler never fires. The request over the transport does.
+ */
+async function requestDaemonStop(): Promise<boolean> {
+  const token = readHumanToken()
+  if (!token) return false
+  const client = new HubClient({ token })
+  try {
+    await client.call("daemon.stop")
+    return true
+  } catch {
+    return false
+  } finally {
+    client.close()
+  }
+}
+
+/** Waits until the pid names no live process any more. */
+async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (!(await windowsProcessAlive(pid))) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
+/**
+ * Waits until the daemon is gone.
+ *
+ * The daemon is gone when the operating system says the pid names no live
+ * process, or when it has closed its published endpoint: a daemon that
+ * closed its transport is on its way out.
+ */
+async function waitForDaemonGone(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (!(await windowsProcessAlive(pid))) return true
+    if (!existsSync(hubAddrPath())) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
+/**
+ * `wa daemon stop` on Windows.
+ *
+ * The daemon is asked to stop over its transport first. Only when it does
+ * not answer may it be killed, and then only after its identity has been
+ * verified: a pid that belongs to another program is never touched.
+ */
+async function stopWindowsDaemon(): Promise<number> {
+  const pid = readPid()
+  if (pid === null) {
+    process.stdout.write("hub not running\n")
+    return 0
+  }
+  if (!(await windowsProcessAlive(pid))) {
+    try {
+      unlinkSync(pidFile())
+    } catch {}
+    process.stdout.write("hub not running\n")
+    return 0
+  }
+  if (await requestDaemonStop()) {
+    if (await waitForDaemonGone(pid, 30_000)) {
+      try {
+        unlinkSync(pidFile())
+      } catch {}
+      process.stdout.write("hub stopped\n")
+      return 0
+    }
+    process.stdout.write(`hub did not stop; see ${logFile()}\n`)
+    return 1
+  }
+  // The daemon did not answer. It may still be stopped, but only after the
+  // operating system has confirmed that the pid is this wa daemon.
+  const query = await readWindowsProcess(pid)
+  if (!isWaDaemonProcess(query, windowsIdentity())) {
+    const what = query.process
+      ? `${query.process.name} (${query.process.executablePath ?? "unknown path"})`
+      : "a process that could not be identified"
+    process.stdout.write(`refusing to stop pid ${pid}: it is not this wa daemon (${what})\n`)
+    process.stdout.write(`stop it by hand with: taskkill /PID ${pid} /F\n`)
+    return 1
+  }
+  if (!(await taskkill(pid))) {
+    process.stdout.write(`could not stop pid ${pid}; stop it by hand with: taskkill /PID ${pid} /F\n`)
+    return 1
+  }
+  if (!(await waitForProcessExit(pid, 15_000))) {
+    process.stdout.write(`hub did not stop; see ${logFile()}\n`)
+    return 1
+  }
+  try {
+    unlinkSync(pidFile())
+  } catch {}
+  process.stdout.write("hub stopped\n")
+  return 0
+}
+
 export async function runDaemon(args: string[]): Promise<number> {
   const sub = args[0] ?? "status"
   switch (sub) {
@@ -258,25 +398,28 @@ export async function runDaemon(args: string[]): Promise<number> {
       const { ensureSidecar } = await import("./sidecar.ts")
       const windows = isWindows()
       const sidecar = await ensureSidecar()
-      const daemon = await main({
-        socketPath: windows ? hubAddrPath() : socketPath(),
-        network: windows
-          ? // The sidecar speaks unix sockets only, so on Windows the daemon
-            // has no network port at all: it reports connected:false instead
-            // of failing every call.
-            async () => {
-              throw new Error("the sidecar has no Windows transport yet")
-            }
-          : async () => new WaSidecar({ path: sidecarSocketPath() }),
-      })
-      process.stdout.write(`wa hub listening on ${hubLabel(daemon.socketPath)}\n`)
+      // The stop request comes over the transport: on Windows no signal
+      // reaches the daemon, so it has to be asked to shut itself down.
+      let stopping = false
+      let daemonRef: { close: () => Promise<void> } | null = null
       const shutdown = () => {
+        if (stopping) return
+        stopping = true
         void (async () => {
-          await daemon.close()
+          if (daemonRef) await daemonRef.close()
           if (sidecar) await sidecar.stop()
           process.exit(0)
         })()
       }
+      const daemon = await main({
+        socketPath: windows ? hubAddrPath() : socketPath(),
+        // The adapter resolves the endpoint: a unix socket on macOS and
+        // Linux, the published loopback endpoint on Windows.
+        network: async () => new WaSidecar(),
+        onStopRequest: shutdown,
+      })
+      daemonRef = daemon
+      process.stdout.write(`wa hub listening on ${hubLabel(daemon.socketPath)}\n`)
       process.on("SIGINT", shutdown)
       process.on("SIGTERM", shutdown)
       await new Promise<void>(() => {})
@@ -290,17 +433,7 @@ export async function runDaemon(args: string[]): Promise<number> {
     }
     case "stop": {
       if (isWindows()) {
-        // Windows: the identity check reads /proc or `ps`, so it cannot tell
-        // this daemon from an unrelated process that recycled the pid. The
-        // daemon is never signalled here: it is stopped by hand.
-        const pid = readPid()
-        const running = pid !== null && alive(pid)
-        process.stdout.write(
-          running
-            ? `hub stop is not supported on Windows yet; the daemon (pid ${pid}) keeps running. Stop it with: taskkill /PID ${pid} /F\n`
-            : "hub not running\n",
-        )
-        return running ? 1 : 0
+        return await stopWindowsDaemon()
       }
       const pid = readPid()
       if (pid === null || !alive(pid)) {

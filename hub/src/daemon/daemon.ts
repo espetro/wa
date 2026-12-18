@@ -86,6 +86,14 @@ export interface DaemonOptions {
   aliasSecret?: string
   reconnectMs?: number
   directoryTtlMs?: number
+  /**
+   * Called when a client asks the daemon to stop.
+   *
+   * A signal is not deliverable on every platform: on Windows the daemon
+   * never sees a SIGTERM. The request over the transport is, so the daemon
+   * asks its owner to shut it down.
+   */
+  onStopRequest?: () => void
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -540,9 +548,30 @@ export class Daemon {
         return this.mTokenRevoke(ctx, params)
       case "profiles.list":
         return this.mProfilesList(ctx)
+      case "daemon.stop":
+        return this.mDaemonStop(ctx)
       default:
         throw new HubError("bad_request", `unknown method ${JSON.stringify(method)}`)
     }
+  }
+
+  /**
+   * The stop request.
+   *
+   * Only the human may stop the hub, and the answer goes out before the
+   * daemon goes away: the client needs the acknowledgement.
+   */
+  private mDaemonStop(ctx: ClientCtx): unknown {
+    this.requireHuman(ctx)
+    const onStop = this.opts.onStopRequest
+    setTimeout(() => {
+      try {
+        onStop?.()
+      } catch {
+        // the daemon stops anyway
+      }
+    }, 50)
+    return { stopping: true }
   }
 
   private async mStatus(ctx: ClientCtx): Promise<unknown> {

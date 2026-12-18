@@ -54,6 +54,8 @@ export interface MainOptions {
   sendPolicy?: Partial<SendPolicy>
   /** The transport to serve on; the platform decides the default. */
   transport?: Transport
+  /** Called when a client asks the daemon to stop. */
+  onStopRequest?: () => void
 }
 
 export async function main(opts: MainOptions): Promise<Daemon> {
@@ -71,6 +73,7 @@ export async function main(opts: MainOptions): Promise<Daemon> {
     profiles,
     stateDir,
     sendPolicy: opts.sendPolicy ?? sendPolicyFromEnv(),
+    onStopRequest: opts.onStopRequest,
   })
   await daemon.listen()
   return daemon
