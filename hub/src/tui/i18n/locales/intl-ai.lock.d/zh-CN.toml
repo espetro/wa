@@ -721,12 +721,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.errorOutdated"]
-value = "WhatsApp 拒绝了此客户端版本。请更新 whatsapp-tui 并重新构建辅助进程。"
-source_hash = "f3e83862fbc89b28a5d2a8f76d754bc2ac8654dc"
+value = "WhatsApp 拒绝了此客户端版本。请更新 wa 并重新构建辅助进程。"
+source_hash = "5a72025310daec8a2413864e6965c9e7864670b7"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.errorReplaced"]
 value = "另一个客户端接管了此会话。请关闭使用同一会话的其他客户端,然后重启辅助进程。"
@@ -777,12 +777,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.sidecarDown"]
-value = "hub 无法连接 WhatsApp 辅助进程。请启动 whatsapp-tui,或运行 wa doctor。"
-source_hash = "febf3d3cef53236d0a047f7551952719c33a7185"
+value = "hub 无法连接 WhatsApp 辅助进程。请启动 wa(辅助进程),或运行 wa doctor。"
+source_hash = "607d25b82258ac953c74aaa949c6c4650ca829c1"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.syncing"]
 value = "已连接,正在追赶同步。完成前聊天和历史记录可能不完整。"
@@ -840,17 +840,16 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
+[entries."health.line.hubEndpoint"]
+value = "hub 端点:{path}"
+source_hash = "85e675694d5572e288daad6fa34661e6ed634662"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-18T22:34:10Z"
+
 [entries."health.line.hubLog"]
 value = "hub 日志:{path}"
 source_hash = "506cfe2dab8a37d410f0bc7abe258b110bb052cb"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
-
-[entries."health.line.hubSocket"]
-value = "hub 套接字:{path}"
-source_hash = "a6ea157ecf3daebe1b446eb451ff0e44712817f7"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -936,13 +935,12 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."health.line.sidecarSocket"]
-value = "辅助进程套接字:{path}"
-source_hash = "5c69537b2af93e0007326c95422c8ce834e13619"
-origin = "ai"
+[entries."health.line.sidecarEndpoint"]
+value = "辅助进程端点:{path}"
+source_hash = "9838979460a1f5eec64336bfa874d65e00063a1e"
+origin = "human"
 reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:10Z"
 
 [entries."health.line.since"]
 value = "处于此状态自 {when}"

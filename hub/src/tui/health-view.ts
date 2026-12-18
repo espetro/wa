@@ -111,8 +111,8 @@ export function healthLines(health: HubHealth | null, i18n: I18n, now: number): 
   const d = health.diagnostics
   const paths: [string, string | undefined][] = [
     ["health.line.hubLog", d.hubLog],
-    ["health.line.sidecarSocket", d.sidecarSocket],
-    ["health.line.hubSocket", d.hubSocket],
+    ["health.line.sidecarEndpoint", d.sidecarEndpoint],
+    ["health.line.hubEndpoint", d.hubEndpoint],
   ]
   const shown = paths.filter(([, v]) => v)
   if (shown.length > 0) {

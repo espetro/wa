@@ -721,12 +721,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.errorOutdated"]
-value = "WhatsApp rechazó esta versión del cliente. Actualiza whatsapp-tui y recompila el sidecar."
-source_hash = "f3e83862fbc89b28a5d2a8f76d754bc2ac8654dc"
+value = "WhatsApp rechazó esta versión del cliente. Actualiza wa y recompila el sidecar."
+source_hash = "5a72025310daec8a2413864e6965c9e7864670b7"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.errorReplaced"]
 value = "Otro cliente tomó esta sesión. Cierra el otro cliente que usa la misma sesión y reinicia el sidecar."
@@ -777,12 +777,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.sidecarDown"]
-value = "El hub no puede llegar al sidecar de WhatsApp. Inicia whatsapp-tui o ejecuta wa doctor."
-source_hash = "febf3d3cef53236d0a047f7551952719c33a7185"
+value = "El hub no puede llegar al sidecar de WhatsApp. Inicia wa (el sidecar) o ejecuta wa doctor."
+source_hash = "607d25b82258ac953c74aaa949c6c4650ca829c1"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.syncing"]
 value = "Conectado y poniéndose al día. Los chats y el historial pueden estar incompletos hasta que termine."
@@ -840,17 +840,16 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
+[entries."health.line.hubEndpoint"]
+value = "endpoint del hub: {path}"
+source_hash = "85e675694d5572e288daad6fa34661e6ed634662"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-18T22:34:10Z"
+
 [entries."health.line.hubLog"]
 value = "registro del hub: {path}"
 source_hash = "506cfe2dab8a37d410f0bc7abe258b110bb052cb"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
-
-[entries."health.line.hubSocket"]
-value = "socket del hub: {path}"
-source_hash = "a6ea157ecf3daebe1b446eb451ff0e44712817f7"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -936,13 +935,12 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."health.line.sidecarSocket"]
-value = "socket del sidecar: {path}"
-source_hash = "5c69537b2af93e0007326c95422c8ce834e13619"
-origin = "ai"
+[entries."health.line.sidecarEndpoint"]
+value = "endpoint del sidecar: {path}"
+source_hash = "9838979460a1f5eec64336bfa874d65e00063a1e"
+origin = "human"
 reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:10Z"
 
 [entries."health.line.since"]
 value = "en este estado desde {when}"

@@ -97,8 +97,8 @@ export function hubWire(state: HealthState, profile = "reader", sendAllowed = tr
       profile,
       redactAccount: !sendAllowed,
       diagnostics: {
-        hubSocket: "/tmp/wa-fixture/hub.sock",
-        sidecarSocket: "/tmp/whatsapp-tui-api.sock",
+        hubEndpoint: "/tmp/wa-fixture/hub.sock",
+        sidecarEndpoint: "/tmp/whatsapp-tui-api.sock",
         stateDir: "/tmp/wa-fixture/state",
         hubLog: "/tmp/wa-fixture/state/hub.log",
       },

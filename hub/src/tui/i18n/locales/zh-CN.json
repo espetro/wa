@@ -175,14 +175,14 @@
       "disconnected": "未连接 WhatsApp,且此辅助进程无法说明原因。请检查网络和辅助进程日志。",
       "error": "永久性故障:不会自动重试。修复原因后请重启辅助进程;详见日志。",
       "errorBanned": "WhatsApp 已暂时封禁此账号。请停止发送并等待封禁到期。",
-      "errorOutdated": "WhatsApp 拒绝了此客户端版本。请更新 whatsapp-tui 并重新构建辅助进程。",
+      "errorOutdated": "WhatsApp 拒绝了此客户端版本。请更新 wa 并重新构建辅助进程。",
       "errorReplaced": "另一个客户端接管了此会话。请关闭使用同一会话的其他客户端,然后重启辅助进程。",
       "loggedOut": "没有已关联的 WhatsApp 会话。按 L 关联此设备并扫描二维码。",
       "ready": "已连接且空闲。无需操作。",
       "readyOld": "已连接。此辅助进程较旧,不报告同步或错误详情。",
       "readyShaky": "已连接,但 keepalive 心跳失败:连接可能很快断开。请检查网络。",
       "reconnecting": "连接已断开,正在按退避策略重试。恢复前发送会失败。若持续如此,请检查网络和日志。",
-      "sidecarDown": "hub 无法连接 WhatsApp 辅助进程。请启动 whatsapp-tui,或运行 wa doctor。",
+      "sidecarDown": "hub 无法连接 WhatsApp 辅助进程。请启动 wa(辅助进程),或运行 wa doctor。",
       "syncing": "已连接,正在追赶同步。完成前聊天和历史记录可能不完整。"
     },
     "line": {
@@ -193,7 +193,7 @@
       "historyChunks": "{count, plural, other {已收到 # 个历史数据块}}",
       "historyUnknown": "历史同步:进度未知",
       "hubLog": "hub 日志:{path}",
-      "hubSocket": "hub 套接字:{path}",
+      "hubEndpoint": "hub 端点:{path}",
       "keepalive": "{count, plural, other {# 次 keepalive 心跳失败}}",
       "lastConnected": "上次连接:{when}",
       "lastDisconnect": "上次断开:{when}",
@@ -204,7 +204,7 @@
       "oldSidecar": "此辅助进程早于结构化健康状态:只知道是否已连接。",
       "reconnect": "重连尝试第 {attempt} 次",
       "reconnectNext": "重连尝试第 {attempt} 次,{seconds} 秒后再试",
-      "sidecarSocket": "辅助进程套接字:{path}",
+      "sidecarEndpoint": "辅助进程端点:{path}",
       "since": "处于此状态自 {when}"
     },
     "unknown": "此 hub 不报告客户端健康状态。请更新 hub(wa 守护进程)以获取详情。"

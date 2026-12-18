@@ -61,8 +61,10 @@ export interface NetHealth {
 }
 
 export interface Diagnostics {
-  hubSocket?: string
-  sidecarSocket?: string
+  /** The endpoint file the hub published: `$WA_HUB_ADDR`, else `<state>/hub.addr`. */
+  hubEndpoint?: string
+  /** The endpoint file the sidecar published: `$WA_SIDECAR_ADDR`, else `<state>/sidecar.addr`. */
+  sidecarEndpoint?: string
   stateDir?: string
   hubLog?: string
   sidecarLog?: string
@@ -186,7 +188,7 @@ export function healthSidecarDown(message: string, now: number, since?: number):
 
 /** The actionable hint for a health snapshot. */
 export function hintFor(h: NetHealth, d: Diagnostics = {}): string {
-  const logs = [d.hubLog, d.sidecarLog ?? "the whatsapp-tui server.log (in its cache dir)"].filter(Boolean).join(" and ")
+  const logs = [d.hubLog, d.sidecarLog ?? "the sidecar server.log (in its cache dir)"].filter(Boolean).join(" and ")
   switch (h.state) {
     case "logged_out":
       // The same contract the CLI, the MCP server and the doctor use: wa
@@ -213,23 +215,23 @@ export function hintFor(h: NetHealth, d: Diagnostics = {}): string {
       return h.warnings.includes("keepalive_timeout")
         ? "Connected, but keepalive pings are failing: the link may be about to drop. Check the network."
         : h.source === "status-fallback"
-          ? "Connected. The sidecar is older and reports no sync or error detail; update whatsapp-tui for full health."
+          ? "Connected. The sidecar is older and reports no sync or error detail; update wa for full health."
           : "Connected and idle. Nothing to do."
     case "error": {
       const code = h.lastError?.code
       const detail = h.lastError ? ` (${h.lastError.message})` : ""
       if (code === "stream_replaced")
-        return `Another client took over this session${detail}. Close the other whatsapp-tui/whatsmeow process using the same session, then run \`wa sidecar restart\`.`
+        return `Another client took over this session${detail}. Close the other wa/whatsmeow process using the same session, then run \`wa sidecar restart\`.`
       if (code === "client_outdated")
-        return `WhatsApp rejected this client version${detail}. Update whatsapp-tui (whatsmeow) and rebuild the sidecar.`
+        return `WhatsApp rejected this client version${detail}. Update wa (whatsmeow) and rebuild the sidecar.`
       if (code === "temporary_ban")
         return `WhatsApp temporarily banned this account${detail}. Stop sending and wait for the ban to expire; do not retry in a loop.`
       return `Permanent failure${detail}; it will not retry on its own. Restart the sidecar after fixing the cause (\`wa sidecar restart\`); see ${logs}.`
     }
     case "sidecar_down":
-      return `The hub cannot reach the WhatsApp sidecar${d.sidecarSocket ? ` at ${d.sidecarSocket}` : ""}. Start whatsapp-tui (the sidecar) or run \`wa doctor\`; see ${logs}.`
+      return `The hub cannot reach the WhatsApp sidecar${d.sidecarEndpoint ? ` at ${d.sidecarEndpoint}` : ""}. Start wa (the sidecar) or run \`wa doctor\`; see ${logs}.`
     case "disconnected":
-      return "Not connected to WhatsApp (this sidecar cannot say why). Check the network and the sidecar log; update whatsapp-tui for detailed health."
+      return "Not connected to WhatsApp (this sidecar cannot say why). Check the network and the sidecar log; update wa for detailed health."
   }
 }
 
@@ -355,8 +357,8 @@ export function healthToWire(h: HubHealth): Record<string, unknown> {
     diagnostics: {
       // Every key is created, in the order the type enumerates them: the
       // native build and Node must agree on the key order.
-      hub_socket: h.diagnostics.hubSocket,
-      sidecar_socket: h.diagnostics.sidecarSocket,
+      hub_endpoint: h.diagnostics.hubEndpoint,
+      sidecar_endpoint: h.diagnostics.sidecarEndpoint,
       state_dir: h.diagnostics.stateDir,
       hub_log: h.diagnostics.hubLog,
       sidecar_log: h.diagnostics.sidecarLog,
@@ -380,8 +382,8 @@ export function healthFromWire(raw: unknown): HubHealth | null {
   if (!net) return null
   const diag = rec(r.diagnostics)
   const d: Diagnostics = {
-    hubSocket: str(diag.hub_socket) ? String(diag.hub_socket) : undefined,
-    sidecarSocket: str(diag.sidecar_socket) ? String(diag.sidecar_socket) : undefined,
+    hubEndpoint: str(diag.hub_endpoint) ? String(diag.hub_endpoint) : undefined,
+    sidecarEndpoint: str(diag.sidecar_endpoint) ? String(diag.sidecar_endpoint) : undefined,
     stateDir: str(diag.state_dir) ? String(diag.state_dir) : undefined,
     hubLog: str(diag.hub_log) ? String(diag.hub_log) : undefined,
     sidecarLog: str(diag.sidecar_log) ? String(diag.sidecar_log) : undefined,
@@ -449,8 +451,8 @@ export function renderHealthLines(h: HubHealth): string[] {
   lines.push(`source: ${h.source}`)
   const d = h.diagnostics
   for (const [k, v] of [
-    ["hub_socket", d.hubSocket],
-    ["sidecar_socket", d.sidecarSocket],
+    ["hub_endpoint", d.hubEndpoint],
+    ["sidecar_endpoint", d.sidecarEndpoint],
     ["hub_log", d.hubLog],
     ["sidecar_log", d.sidecarLog],
     ["state_dir", d.stateDir],

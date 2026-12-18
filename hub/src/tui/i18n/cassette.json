@@ -183,7 +183,11 @@
     "not paired": "sin emparejar",
     "pairing": "emparejando",
     "warming up": "preparando",
-    "unknown": "desconocido"
+    "unknown": "desconocido",
+    "hub endpoint: {path}": "endpoint del hub: {path}",
+    "sidecar endpoint: {path}": "endpoint del sidecar: {path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp rechazó esta versión del cliente. Actualiza wa y recompila el sidecar.",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "El hub no puede llegar al sidecar de WhatsApp. Inicia wa (el sidecar) o ejecuta wa doctor."
   },
   "de": {
     "archive": "archivieren",
@@ -369,7 +373,11 @@
     "not paired": "nicht gekoppelt",
     "pairing": "koppelt",
     "warming up": "wird warm",
-    "unknown": "unbekannt"
+    "unknown": "unbekannt",
+    "hub endpoint: {path}": "Hub-Endpunkt: {path}",
+    "sidecar endpoint: {path}": "Sidecar-Endpunkt: {path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp hat diese Client-Version abgelehnt. Aktualisiere wa und baue den Sidecar neu.",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Der Hub erreicht den WhatsApp-Sidecar nicht. Starte wa (der Sidecar) oder führe wa doctor aus."
   },
   "fr": {
     "archive": "archiver",
@@ -555,7 +563,11 @@
     "not paired": "non appairé",
     "pairing": "appairage",
     "warming up": "prêt à l'emploi",
-    "unknown": "inconnu"
+    "unknown": "inconnu",
+    "hub endpoint: {path}": "point de terminaison du hub : {path}",
+    "sidecar endpoint: {path}": "point de terminaison du sidecar : {path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp a refusé cette version du client. Mettez à jour wa et recompilez le sidecar.",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Le hub ne peut pas joindre le sidecar WhatsApp. Lancez wa (le sidecar) ou exécutez wa doctor."
   },
   "pt-BR": {
     "archive": "arquivar",
@@ -741,7 +753,11 @@
     "not paired": "não pareado",
     "pairing": "pareando",
     "warming up": "aquecendo",
-    "unknown": "desconhecido"
+    "unknown": "desconhecido",
+    "hub endpoint: {path}": "endpoint do hub: {path}",
+    "sidecar endpoint: {path}": "endpoint do sidecar: {path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "O WhatsApp recusou esta versão do cliente. Atualize o wa e recompile o sidecar.",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "O hub não consegue alcançar o sidecar do WhatsApp. Inicie o wa (o sidecar) ou execute wa doctor."
   },
   "hi": {
     "archive": "आर्काइव करें",
@@ -927,7 +943,11 @@
     "not paired": "पेयर नहीं है",
     "pairing": "पेयर हो रहा है",
     "warming up": "तैयार हो रहा है",
-    "unknown": "अज्ञात"
+    "unknown": "अज्ञात",
+    "hub endpoint: {path}": "हब एंडपॉइंट: {path}",
+    "sidecar endpoint: {path}": "साइडकार एंडपॉइंट: {path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp ने इस क्लाइंट संस्करण को अस्वीकार कर दिया। wa अपडेट करें और साइडकार दोबारा बनाएँ।",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "हब WhatsApp साइडकार तक नहीं पहुँच पा रहा। wa (साइडकार) शुरू करें या wa doctor चलाएँ।"
   },
   "zh-CN": {
     "archive": "存档",
@@ -1113,6 +1133,10 @@
     "not paired": "未配对",
     "pairing": "配对中",
     "warming up": "预热中",
-    "unknown": "未知"
+    "unknown": "未知",
+    "hub endpoint: {path}": "hub 端点:{path}",
+    "sidecar endpoint: {path}": "辅助进程端点:{path}",
+    "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp 拒绝了此客户端版本。请更新 wa 并重新构建辅助进程。",
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "hub 无法连接 WhatsApp 辅助进程。请启动 wa(辅助进程),或运行 wa doctor。"
   }
 }

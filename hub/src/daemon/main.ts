@@ -64,7 +64,7 @@ export async function main(opts: MainOptions): Promise<Daemon> {
   const daemon = await Daemon.create({
     transport: new UnixSocketTransport(),
     socketPath: hubSocket,
-    diagnostics: { hubSocket, sidecarSocket: sidecarSocketPath(), stateDir, hubLog: join(stateDir, "hub.log") },
+    diagnostics: { hubEndpoint: hubSocket, sidecarEndpoint: sidecarSocketPath(), stateDir, hubLog: join(stateDir, "hub.log") },
     network: opts.network,
     profiles,
     stateDir,

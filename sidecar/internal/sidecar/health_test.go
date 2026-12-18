@@ -1,0 +1,150 @@
+package sidecar
+
+import (
+	"bufio"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// The health method has to answer without the network: a health call that
+// waits for WhatsApp is useless exactly when the user needs it.
+func TestHealthAnswersWithoutTheNetwork(t *testing.T) {
+	srv := New(Config{SessionDB: filepath.Join(t.TempDir(), "session.db")})
+	res := srv.health()
+	h, ok := res["health"].(map[string]any)
+	if !ok {
+		t.Fatalf("health is not an object: %#v", res["health"])
+	}
+	// No device is linked: the fact is "logged_out", not "disconnected".
+	if h["state"] != healthLoggedOut {
+		t.Fatalf("state = %v, want %v", h["state"], healthLoggedOut)
+	}
+	if h["connected"] != false {
+		t.Fatalf("connected = %v, want false", h["connected"])
+	}
+	if h["logged_in"] != false {
+		t.Fatalf("logged_in = %v, want false", h["logged_in"])
+	}
+	if _, ok := res["send_allowed"]; !ok {
+		t.Fatalf("send_allowed is missing: %#v", res)
+	}
+	// The answer is complete: the hub parses every one of these keys.
+	for _, key := range []string{"state", "connected", "logged_in", "since", "now", "reconnect", "sync", "warnings"} {
+		if _, ok := h[key]; !ok {
+			t.Fatalf("health has no %q: %#v", key, h)
+		}
+	}
+}
+
+// Every state the sidecar can be in is told apart, because each one has its
+// own repair.
+func TestHealthTellsTheStatesApart(t *testing.T) {
+	srv := New(Config{SessionDB: filepath.Join(t.TempDir(), "session.db")})
+
+	if got := srv.healthStateOf(false, false); got != healthLoggedOut {
+		t.Fatalf("an unpaired device is %v, want %v", got, healthLoggedOut)
+	}
+
+	srv.healthEverConnected = true
+	if got := srv.healthStateOf(false, true); got != healthDisconnected {
+		t.Fatalf("a dropped link is %v, want %v", got, healthDisconnected)
+	}
+
+	srv.reconnecting = true
+	if got := srv.healthStateOf(false, true); got != healthReconnecting {
+		t.Fatalf("a retrying link is %v, want %v", got, healthReconnecting)
+	}
+
+	srv.reconnecting = false
+	if got := srv.healthStateOf(true, true); got != healthReady {
+		t.Fatalf("a live link is %v, want %v", got, healthReady)
+	}
+
+	srv.healthOfflinePending = 7
+	if got := srv.healthStateOf(true, true); got != healthSyncing {
+		t.Fatalf("a catching-up link is %v, want %v", got, healthSyncing)
+	}
+
+	srv.healthOfflinePending = 0
+	srv.healthHistoryChunks = 2
+	srv.healthHistoryProgress = 40
+	if got := srv.healthStateOf(true, true); got != healthSyncing {
+		t.Fatalf("a syncing history is %v, want %v", got, healthSyncing)
+	}
+
+	srv.healthHistoryProgress = 100
+	if got := srv.healthStateOf(true, true); got != healthReady {
+		t.Fatalf("a finished history is %v, want %v", got, healthReady)
+	}
+}
+
+// The method is on the wire, under the name the hub asks for.
+func TestHealthMethodOverTheWire(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "s.sock")
+	srv := New(Config{SocketPath: sock, SessionDB: filepath.Join(dir, "session.db")})
+	if err := srv.Open(t.Context()); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := srv.Start(t.Context()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer srv.Close()
+
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	enc := json.NewEncoder(c)
+	dec := json.NewDecoder(bufio.NewReader(c))
+	if err := enc.Encode(Request{ID: 7, Method: "health"}); err != nil {
+		t.Fatal(err)
+	}
+	var resp Response
+	if err := dec.Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Error != "" {
+		t.Fatalf("health answered with an error: %s", resp.Error)
+	}
+	result, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("the result is not an object: %#v", resp.Result)
+	}
+	if _, ok := result["health"]; !ok {
+		t.Fatalf("the result has no health: %#v", result)
+	}
+	if _, ok := result["send_allowed"]; !ok {
+		t.Fatalf("the result has no send_allowed: %#v", result)
+	}
+}
+
+// The keepalive warning is the one the hub shows as "the link may drop".
+func TestHealthReportsTheKeepaliveFailures(t *testing.T) {
+	srv := New(Config{SessionDB: filepath.Join(t.TempDir(), "session.db"), Now: func() time.Time {
+		return time.Unix(1700000000, 0)
+	}})
+	srv.healthKeepAliveErrors = 2
+	srv.healthKeepAliveLastOK = time.Unix(1700000000, 0)
+	h := srv.healthSnapshot()
+	warnings, ok := h["warnings"].([]string)
+	if !ok {
+		t.Fatalf("warnings is not a list: %#v", h["warnings"])
+	}
+	found := false
+	for _, w := range warnings {
+		if w == "keepalive_timeout" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the keepalive warning is missing: %#v", warnings)
+	}
+	if _, ok := h["keepalive"]; !ok {
+		t.Fatalf("the keepalive facts are missing: %#v", h)
+	}
+}

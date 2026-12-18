@@ -55,7 +55,7 @@ test("every state has a distinct, actionable hint", () => {
   assert.match(hintFor(netHealthFor("logged_out")), /wa pair/)
   assert.match(hintFor(netHealthFor("error"), { hubLog: "/x/hub.log" }), /Another client took over/)
   assert.match(hintFor(netHealthFor("reconnecting")), /no such host/)
-  assert.match(hintFor(netHealthFor("sidecar_down"), { sidecarSocket: "/s.sock" }), /\/s\.sock/)
+  assert.match(hintFor(netHealthFor("sidecar_down"), { sidecarEndpoint: "/s.sock" }), /\/s\.sock/)
   const ka = netHealthFor("ready")
   ka.warnings = ["keepalive_timeout"]
   assert.match(hintFor(ka), /keepalive/)

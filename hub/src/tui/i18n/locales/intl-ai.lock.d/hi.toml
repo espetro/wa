@@ -721,12 +721,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.errorOutdated"]
-value = "WhatsApp ने इस क्लाइंट संस्करण को अस्वीकार कर दिया। whatsapp-tui अपडेट करें और साइडकार दोबारा बनाएँ।"
-source_hash = "f3e83862fbc89b28a5d2a8f76d754bc2ac8654dc"
+value = "WhatsApp ने इस क्लाइंट संस्करण को अस्वीकार कर दिया। wa अपडेट करें और साइडकार दोबारा बनाएँ।"
+source_hash = "5a72025310daec8a2413864e6965c9e7864670b7"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.errorReplaced"]
 value = "किसी दूसरे क्लाइंट ने यह सत्र ले लिया। उसी सत्र वाला दूसरा क्लाइंट बंद करें, फिर साइडकार फिर शुरू करें।"
@@ -777,12 +777,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.sidecarDown"]
-value = "हब WhatsApp साइडकार तक नहीं पहुँच पा रहा। whatsapp-tui शुरू करें या wa doctor चलाएँ।"
-source_hash = "febf3d3cef53236d0a047f7551952719c33a7185"
+value = "हब WhatsApp साइडकार तक नहीं पहुँच पा रहा। wa (साइडकार) शुरू करें या wa doctor चलाएँ।"
+source_hash = "607d25b82258ac953c74aaa949c6c4650ca829c1"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:22Z"
 
 [entries."health.hint.syncing"]
 value = "जुड़ा हुआ है और अपडेट हो रहा है। पूरा होने तक चैट और इतिहास अधूरे हो सकते हैं।"
@@ -840,17 +840,16 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
+[entries."health.line.hubEndpoint"]
+value = "हब एंडपॉइंट: {path}"
+source_hash = "85e675694d5572e288daad6fa34661e6ed634662"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-18T22:34:10Z"
+
 [entries."health.line.hubLog"]
 value = "हब लॉग: {path}"
 source_hash = "506cfe2dab8a37d410f0bc7abe258b110bb052cb"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
-
-[entries."health.line.hubSocket"]
-value = "हब सॉकेट: {path}"
-source_hash = "a6ea157ecf3daebe1b446eb451ff0e44712817f7"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -936,13 +935,12 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."health.line.sidecarSocket"]
-value = "साइडकार सॉकेट: {path}"
-source_hash = "5c69537b2af93e0007326c95422c8ce834e13619"
-origin = "ai"
+[entries."health.line.sidecarEndpoint"]
+value = "साइडकार एंडपॉइंट: {path}"
+source_hash = "9838979460a1f5eec64336bfa874d65e00063a1e"
+origin = "human"
 reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-18T22:34:10Z"
 
 [entries."health.line.since"]
 value = "इस स्थिति में {when} से"

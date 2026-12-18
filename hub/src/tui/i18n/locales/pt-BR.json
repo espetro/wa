@@ -175,14 +175,14 @@
       "disconnected": "Sem conexão com o WhatsApp, e este sidecar não sabe dizer por quê. Verifique a rede e o log do sidecar.",
       "error": "Falha permanente: não há nova tentativa automática. Reinicie o sidecar depois de corrigir a causa; veja os logs.",
       "errorBanned": "O WhatsApp baniu temporariamente esta conta. Pare de enviar e aguarde o banimento expirar.",
-      "errorOutdated": "O WhatsApp recusou esta versão do cliente. Atualize o whatsapp-tui e recompile o sidecar.",
+      "errorOutdated": "O WhatsApp recusou esta versão do cliente. Atualize o wa e recompile o sidecar.",
       "errorReplaced": "Outro cliente assumiu esta sessão. Feche o outro cliente que usa a mesma sessão e reinicie o sidecar.",
       "loggedOut": "Nenhuma sessão do WhatsApp vinculada. Pressione L para vincular este dispositivo e escaneie o código QR.",
       "ready": "Conectado e ocioso. Nada a fazer.",
       "readyOld": "Conectado. Este sidecar é antigo e não informa detalhes de sincronização nem de erro.",
       "readyShaky": "Conectado, mas os pings de keepalive estão falhando: a conexão pode cair em breve. Verifique a rede.",
       "reconnecting": "A conexão caiu e está sendo retomada com espera crescente. O envio falha até voltar. Se persistir, verifique a rede e os logs.",
-      "sidecarDown": "O hub não consegue alcançar o sidecar do WhatsApp. Inicie o whatsapp-tui ou execute wa doctor.",
+      "sidecarDown": "O hub não consegue alcançar o sidecar do WhatsApp. Inicie o wa (o sidecar) ou execute wa doctor.",
       "syncing": "Conectado e se atualizando. Conversas e histórico podem ficar incompletos até terminar."
     },
     "line": {
@@ -193,7 +193,7 @@
       "historyChunks": "{count, plural, one {# bloco de histórico recebido} other {# blocos de histórico recebidos}}",
       "historyUnknown": "sincronização do histórico: progresso desconhecido",
       "hubLog": "log do hub: {path}",
-      "hubSocket": "socket do hub: {path}",
+      "hubEndpoint": "endpoint do hub: {path}",
       "keepalive": "{count, plural, one {# ping de keepalive falhou} other {# pings de keepalive falharam}}",
       "lastConnected": "última conexão: {when}",
       "lastDisconnect": "última desconexão: {when}",
@@ -204,7 +204,7 @@
       "oldSidecar": "Este sidecar é anterior à saúde estruturada: só se sabe se está conectado ou não.",
       "reconnect": "tentativa de reconexão {attempt}",
       "reconnectNext": "tentativa de reconexão {attempt}, próxima em {seconds} s",
-      "sidecarSocket": "socket do sidecar: {path}",
+      "sidecarEndpoint": "endpoint do sidecar: {path}",
       "since": "neste estado desde {when}"
     },
     "unknown": "Este hub não informa a saúde do cliente. Atualize o hub (daemon wa) para ver os detalhes."
