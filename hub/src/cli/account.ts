@@ -228,6 +228,79 @@ export function applyCapabilities(raw: RawProfile | undefined, caps: Capabilitie
   return next
 }
 
+/** The rules an agent account has to follow. Throws when the name breaks them. */
+export function assertAgentAccount(name: string): void {
+  validateAccountName(name)
+  if (name === HUMAN_ACCOUNT) {
+    throw new HubError(
+      "denied",
+      `the ${HUMAN_ACCOUNT} account is built into the hub and always exists`,
+    )
+  }
+}
+
+/**
+ * The may-send answer.
+ *
+ * The answer is always no: only the human account may send. The rule is
+ * enforced here and in the hub, not left to the file.
+ */
+export function assertMaySend(name: string): void {
+  if (maySend(name)) return
+  throw new HubError(
+    "denied",
+    `the account ${JSON.stringify(name)} may not send: only the ${HUMAN_ACCOUNT} account sends, an agent account reads and drafts`,
+  )
+}
+
+/** Creates an agent account in the profiles file and returns what was written. */
+export function createAccountProfile(name: string, caps: Capabilities): RawProfile {
+  assertAgentAccount(name)
+  validateCapabilities(caps)
+  const profiles = readProfiles()
+  if (profiles[name]) {
+    throw new HubError(
+      "bad_request",
+      `the account ${JSON.stringify(name)} already exists; use wa account update`,
+    )
+  }
+  const profile = buildProfile(caps)
+  profiles[name] = profile
+  writeProfiles(profiles)
+  return profile
+}
+
+/** Changes what an account may do and returns the profile that was written. */
+export function updateAccountProfile(name: string, caps: Capabilities): RawProfile {
+  assertAgentAccount(name)
+  validateCapabilities(caps)
+  const profiles = readProfiles()
+  if (!profiles[name]) {
+    throw new HubError("not_found", `no such account: ${JSON.stringify(name)}`)
+  }
+  const next = applyCapabilities(profiles[name], caps)
+  profiles[name] = next
+  writeProfiles(profiles)
+  return next
+}
+
+/** Removes an account from the profiles file. */
+export function removeAccountProfile(name: string): void {
+  assertAgentAccount(name)
+  const profiles = readProfiles()
+  if (!profiles[name]) {
+    throw new HubError("not_found", `no such account: ${JSON.stringify(name)}`)
+  }
+  delete profiles[name]
+  writeProfiles(profiles)
+}
+
+/** Whether an account exists: the human one, or a profile in the file. */
+export function accountExists(name: string): boolean {
+  if (name === HUMAN_ACCOUNT) return true
+  return Object.keys(readProfiles()).includes(name)
+}
+
 /** A token the daemon keeps, without its secret. */
 export interface AgentTokenRow {
   id: string

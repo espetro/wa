@@ -4,11 +4,31 @@
 // It exposes ONLY read and draft tools. There is deliberately no send or
 // approve tool: agents may prepare a draft, a human reviews and sends it.
 
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
-import { DEFAULT_PROFILE } from "./paths.ts"
+import { DEFAULT_PROFILE, stateDir } from "./paths.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
 import { waVersion } from "../version.ts"
+import {
+  type Capabilities,
+  HUMAN_ACCOUNT,
+  accountExists,
+  assertAgentAccount,
+  assertMayActAs,
+  assertMaySend,
+  collectAccounts,
+  createAccountProfile,
+  readAgentTokens,
+  removeAccountProfile,
+  resolveAccount,
+  updateAccountProfile,
+  validateAccountName,
+  writeDefaultAccount,
+} from "./account.ts"
+import type { Field } from "../profile.ts"
 
 const PROTOCOL_VERSION = "2025-03-26"
 // The version is the one baked into this binary, not a hardcoded string.
@@ -114,6 +134,107 @@ export const TOOLS: ToolDefinition[] = [
       required: ["id"],
     },
   },
+  {
+    name: "wa_account_list",
+    description:
+      "List the accounts on this machine: the human account, which may send, and every agent account, " +
+      "which may read and draft and never sends. Each row carries the role, the state of the device, the " +
+      "health of the connection and whether the account has a token.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "wa_account_status",
+    description:
+      "The state of one account, or of every account: unpaired, pairing, linked, warming-up or logged-out, " +
+      "next to the health of the connection. The state comes from the hub.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the account to report on; every account when it is missing" },
+      },
+    },
+  },
+  {
+    name: "wa_account_select",
+    description:
+      "Choose the account clients act as by default. The choice is the same one wa account select makes, " +
+      "so the terminal and the agents act as the same account.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the account to act as" },
+      },
+      required: ["account"],
+    },
+  },
+  {
+    name: "wa_account_create",
+    description:
+      "Create an agent account: a named set of capabilities in the profiles file the hub reads. An agent " +
+      "account may read and draft and never sends; there is no way to make one send. Only the human " +
+      "session may do this.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the name of the account" },
+        readChats: { type: "array", items: { type: "string" }, description: "chats it may read" },
+        readWindow: { type: "string", description: "how far back it may read, like 30d" },
+        readFields: { type: "array", items: { type: "string" }, description: "fields it may read" },
+        draftChats: { type: "array", items: { type: "string" }, description: "chats it may draft in" },
+      },
+      required: ["account"],
+    },
+  },
+  {
+    name: "wa_account_update",
+    description:
+      "Change what an agent account may do. The capabilities that are not named stay as they were. Only the " +
+      "human session may do this.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the name of the account" },
+        readChats: { type: "array", items: { type: "string" }, description: "chats it may read" },
+        readWindow: { type: "string", description: "how far back it may read, like 30d" },
+        readFields: { type: "array", items: { type: "string" }, description: "fields it may read" },
+        draftChats: { type: "array", items: { type: "string" }, description: "chats it may draft in" },
+      },
+      required: ["account"],
+    },
+  },
+  {
+    name: "wa_account_delete",
+    description:
+      "Remove an agent account and revoke the tokens that were minted for it, so no token outlives the " +
+      "account it belongs to. The account in use cannot be removed. Only the human session may do this.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the name of the account" },
+      },
+      required: ["account"],
+    },
+  },
+  {
+    name: "wa_token_list",
+    description:
+      "The agent tokens this machine has minted, without their secrets: the id, the account, when it was " +
+      "created and whether it is still active.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "wa_token_revoke",
+    description:
+      "Revoke an agent token. A client presenting it is refused from that moment on, even while it is in " +
+      "use. The human token cannot be revoked. Only the human session may do this.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "the token id" },
+      },
+      required: ["id"],
+    },
+  },
 ]
 
 function toolNames(): string[] {
@@ -195,9 +316,126 @@ export async function callTool(
       if (!id) throw new HubError("bad_request", "wa_draft_discard needs a draft id")
       return client.call("draft.discard", { id })
     }
+    case "wa_account_list": {
+      const collected = await collectAccounts(client, { current: resolveAccount(undefined) })
+      return collected.accounts
+    }
+    case "wa_account_status": {
+      const collected = await collectAccounts(client, { current: resolveAccount(undefined) })
+      const only = strArg(args.account)
+      if (!only) return collected.accounts
+      const accounts = collected.accounts.filter((a) => a.name === only)
+      if (accounts.length === 0) throw new HubError("not_found", `no such account: ${JSON.stringify(only)}`)
+      return accounts
+    }
+    case "wa_account_select": {
+      const name = strArg(args.account)
+      if (!name) throw new HubError("bad_request", "wa_account_select needs an account")
+      requireHumanSession(client)
+      validateAccountName(name)
+      if (!accountExists(name)) throw new HubError("not_found", `no such account: ${JSON.stringify(name)}`)
+      assertMayActAs(name)
+      const previous = resolveAccount(undefined)
+      const path = writeDefaultAccount(name)
+      return { account: name, previous, path }
+    }
+    case "wa_account_create": {
+      const name = strArg(args.account)
+      if (!name) throw new HubError("bad_request", "wa_account_create needs an account")
+      requireHumanSession(client)
+      assertAgentAccount(name)
+      if (args.maySend === true) assertMaySend(name)
+      const profile = createAccountProfile(name, capabilitiesFromArgs(args))
+      return { account: name, role: "agent", maySend: false, profile }
+    }
+    case "wa_account_update": {
+      const name = strArg(args.account)
+      if (!name) throw new HubError("bad_request", "wa_account_update needs an account")
+      requireHumanSession(client)
+      assertAgentAccount(name)
+      if (args.maySend === true) assertMaySend(name)
+      const profile = updateAccountProfile(name, capabilitiesFromArgs(args))
+      return { account: name, updated: true, profile }
+    }
+    case "wa_account_delete": {
+      const name = strArg(args.account)
+      if (!name) throw new HubError("bad_request", "wa_account_delete needs an account")
+      requireHumanSession(client)
+      assertAgentAccount(name)
+      if (resolveAccount(undefined) === name) {
+        throw new HubError("denied", `the account ${JSON.stringify(name)} is in use; select another one first`)
+      }
+      const tokens = readAgentTokens().filter((t) => t.profile === name && t.active)
+      // The tokens go first: an account must never leave a token behind.
+      for (const token of tokens) {
+        await client.call("token.revoke", { id: token.id })
+      }
+      removeAccountProfile(name)
+      return { account: name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
+    }
+    case "wa_token_list": {
+      return readAgentTokens()
+    }
+    case "wa_token_revoke": {
+      const id = strArg(args.id)
+      if (!id) throw new HubError("bad_request", "wa_token_revoke needs a token id")
+      requireHumanSession(client)
+      if (id === HUMAN_ACCOUNT) {
+        throw new HubError("denied", "the human token cannot be revoked; it is the credential of the person at the keyboard")
+      }
+      const known = readAgentTokens().find((t) => t.id === id)
+      if (!known) throw new HubError("not_found", `no such token: ${id}`)
+      await client.call("token.revoke", { id })
+      return { id, revoked: true, profile: known.profile }
+    }
     default:
       throw new HubError("not_found", `unknown tool ${JSON.stringify(name)}`)
   }
+}
+
+/** The capabilities a tool call asked for. */
+function capabilitiesFromArgs(args: Record<string, unknown>): Capabilities {
+  const caps: Capabilities = {}
+  const readChats = strList(args.readChats)
+  if (readChats.length > 0) caps.readChats = readChats
+  const readFields = strList(args.readFields)
+  if (readFields.length > 0) caps.readFields = readFields as Field[]
+  const draftChats = strList(args.draftChats)
+  if (draftChats.length > 0) caps.draftChats = draftChats
+  const readWindow = strArg(args.readWindow)
+  if (readWindow !== undefined) caps.readWindow = readWindow
+  return caps
+}
+
+function strList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((v): v is string => typeof v === "string" && v.length > 0)
+}
+
+/**
+ * Whether this MCP session acts as the human at the keyboard.
+ *
+ * The hub decides what a token may do, and an agent token can never send. The
+ * account and token tools are the human's tools, so the session that calls
+ * them has to be the human one, and the client checks it before it touches
+ * the configuration.
+ */
+function isHumanSession(client: HubClient): boolean {
+  let human = ""
+  try {
+    human = readFileSync(join(stateDir(), "human.token"), "utf8").trim()
+  } catch {
+    return false
+  }
+  return human !== "" && human === client.bearer
+}
+
+function requireHumanSession(client: HubClient): void {
+  if (isHumanSession(client)) return
+  throw new HubError(
+    "denied",
+    "only the human session may manage accounts and tokens; an agent reads and drafts",
+  )
 }
 
 /** Handle one JSON-RPC request; returns the response object, or null for a notification. */
@@ -222,7 +460,8 @@ export async function handleRequest(
           serverInfo: SERVER_INFO,
           instructions:
             "Read WhatsApp chats and prepare drafts. Drafts are reviewed and sent by the human; " +
-            "there is no send or approve tool.",
+            "there is no send or approve tool. The account and token tools are the human's tools: an " +
+            "agent session is refused when it calls them, and an agent account never sends.",
         },
       }
     }

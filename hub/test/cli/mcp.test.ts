@@ -20,6 +20,14 @@ test("MCP tool list has NO send or approve tool", () => {
     "wa_draft_put",
     "wa_draft_list",
     "wa_draft_discard",
+    "wa_account_list",
+    "wa_account_status",
+    "wa_account_select",
+    "wa_account_create",
+    "wa_account_update",
+    "wa_account_delete",
+    "wa_token_list",
+    "wa_token_revoke",
   ])
   for (const name of names) {
     assert.ok(!name.includes("send"), `forbidden tool ${name}`)
@@ -49,7 +57,7 @@ test("MCP handshake, tools/list and tools/call over handleRequest", async () => 
 
       const list = await handleRequest(client, { jsonrpc: "2.0", id: 2, method: "tools/list" })
       const tools = (list?.result as { tools: { name: string }[] }).tools
-      assert.equal(tools.length, 7)
+      assert.equal(tools.length, TOOLS.length)
 
       const status = await handleRequest(client, {
         jsonrpc: "2.0",

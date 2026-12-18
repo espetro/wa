@@ -83,6 +83,11 @@ export class HubClient {
     this.timeoutMs = opts.timeoutMs ?? 15_000
   }
 
+  /** The bearer token this client presents to the hub. */
+  get bearer(): string {
+    return this.token
+  }
+
   private connect(): Promise<Socket> {
     if (this.closed) return Promise.reject(new HubError("unavailable", "client is closed"))
     if (this.sock) return Promise.resolve(this.sock)

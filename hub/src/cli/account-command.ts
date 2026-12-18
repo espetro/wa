@@ -3,6 +3,9 @@
 // The commands edit the profiles file the hub reads, so what they write is
 // what the hub enforces after the next start. Every write is atomic and
 // validated first, and the file keeps the shape the hub has always read.
+//
+// The MCP server and the TUI use the same operations from hub/src/cli/account.ts,
+// so there is one implementation of what an account is and one way to change it.
 
 import { existsSync, rmSync } from "node:fs"
 
@@ -11,19 +14,20 @@ import {
   type Capabilities,
   HUMAN_ACCOUNT,
   accountRole,
-  applyCapabilities,
+  assertAgentAccount,
   assertMayActAs,
-  buildProfile,
+  assertMaySend,
   collectAccounts,
+  createAccountProfile,
   errorText,
   profilesPath,
   readAgentTokens,
   readProfiles,
+  removeAccountProfile,
   resolveAccount,
+  updateAccountProfile,
   validateAccountName,
-  validateCapabilities,
   writeDefaultAccount,
-  writeProfiles,
 } from "./account.ts"
 import { ensureHub, probe, startDetached, stopOwnedDaemon } from "./daemon.ts"
 import { HubClient, HubError } from "./hubclient.ts"
@@ -182,46 +186,20 @@ async function listAccounts(flags: AccountFlags, only: string[], statusOnly = fa
   return 0
 }
 
-/**
- * The may-send answer.
- *
- * The answer is always no: only the human account may send. A flag that says
- * yes is refused here, in the command, and not left to the hub to catch later.
- */
-function refuseMaySend(name: string): void {
-  throw new HubError(
-    "denied",
-    `the account ${JSON.stringify(name)} may not send: only the ${HUMAN_ACCOUNT} account sends, an agent account reads and drafts`,
-  )
-}
-
 async function createAccount(name: string | undefined, flags: AccountFlags): Promise<number> {
   if (!name) {
     process.stderr.write(USAGE)
     return 2
   }
-  validateAccountName(name)
-  if (name === HUMAN_ACCOUNT) {
-    process.stderr.write(`error: the ${HUMAN_ACCOUNT} account is built into the hub and always exists\n`)
-    return 2
-  }
-  if (flags.maySend) {
-    try {
-      refuseMaySend(name)
-    } catch (e) {
-      process.stderr.write(`error: ${errorText(e)}\n`)
-      return 2
-    }
-  }
-  const profiles = readProfiles()
-  if (profiles[name]) {
-    process.stderr.write(`error: the account ${JSON.stringify(name)} already exists; use wa account update\n`)
-    return 2
-  }
   const caps = capabilitiesFrom(flags)
-  validateCapabilities(caps)
-  profiles[name] = buildProfile(caps)
-  writeProfiles(profiles)
+  try {
+    assertAgentAccount(name)
+    if (flags.maySend) assertMaySend(name)
+    createAccountProfile(name, caps)
+  } catch (e) {
+    process.stderr.write(`error: ${errorText(e)}\n`)
+    return 2
+  }
   const restarted = await restartHub()
   const row: AccountRow = {
     name,
@@ -257,30 +235,16 @@ async function updateAccount(name: string | undefined, flags: AccountFlags): Pro
     process.stderr.write(USAGE)
     return 2
   }
-  validateAccountName(name)
-  if (name === HUMAN_ACCOUNT) {
-    process.stderr.write(`error: the ${HUMAN_ACCOUNT} account is built into the hub and cannot be edited\n`)
+  try {
+    assertAgentAccount(name)
+    if (flags.maySend) assertMaySend(name)
+    updateAccountProfile(name, capabilitiesFrom(flags))
+  } catch (e) {
+    process.stderr.write(`error: ${errorText(e)}\n`)
     return 2
   }
-  if (flags.maySend) {
-    try {
-      refuseMaySend(name)
-    } catch (e) {
-      process.stderr.write(`error: ${errorText(e)}\n`)
-      return 2
-    }
-  }
-  const profiles = readProfiles()
-  if (!profiles[name]) {
-    process.stderr.write(`error: no such account: ${JSON.stringify(name)}\n`)
-    return 1
-  }
-  const caps = capabilitiesFrom(flags)
-  validateCapabilities(caps)
-  profiles[name] = applyCapabilities(profiles[name], caps)
-  writeProfiles(profiles)
   const restarted = await restartHub()
-  if (asJson(flags)) emitJson({ name, updated: true, profile: profiles[name] })
+  if (asJson(flags)) emitJson({ name, updated: true })
   else {
     process.stdout.write(`updated the account ${name}\n`)
     process.stdout.write(
@@ -297,17 +261,20 @@ async function selectAccount(name: string | undefined, flags: AccountFlags): Pro
     process.stderr.write(USAGE)
     return 2
   }
-  validateAccountName(name)
-  const profiles = readProfiles()
-  if (name !== HUMAN_ACCOUNT && !profiles[name]) {
-    process.stderr.write(`error: no such account: ${JSON.stringify(name)}\n`)
+  try {
+    validateAccountName(name)
+    const profiles = readProfiles()
+    if (name !== HUMAN_ACCOUNT && !profiles[name]) {
+      throw new HubError("not_found", `no such account: ${JSON.stringify(name)}`)
+    }
+    assertMayActAs(name)
+  } catch (e) {
+    process.stderr.write(`error: ${errorText(e)}\n`)
     return 1
   }
-  assertMayActAs(name)
   const previous = resolveAccount(undefined)
   const path = writeDefaultAccount(name)
-  const tokens = readAgentTokens()
-  const hasToken = tokens.some((t) => t.profile === name && t.active)
+  const hasToken = readAgentTokens().some((t) => t.profile === name && t.active)
   if (asJson(flags)) {
     emitJson({ account: name, previous, token: hasToken, path })
   } else {
@@ -325,9 +292,10 @@ async function deleteAccount(name: string | undefined, flags: AccountFlags): Pro
     process.stderr.write(USAGE)
     return 2
   }
-  validateAccountName(name)
-  if (name === HUMAN_ACCOUNT) {
-    process.stderr.write(`error: the ${HUMAN_ACCOUNT} account is built into the hub and cannot be deleted\n`)
+  try {
+    assertAgentAccount(name)
+  } catch (e) {
+    process.stderr.write(`error: ${errorText(e)}\n`)
     return 2
   }
   const profiles = readProfiles()
@@ -362,8 +330,7 @@ async function deleteAccount(name: string | undefined, flags: AccountFlags): Pro
       client?.close()
     }
   }
-  delete profiles[name]
-  writeProfiles(profiles)
+  removeAccountProfile(name)
   removeTokenFile(name)
   const restarted = await restartHub()
   if (asJson(flags)) {
@@ -415,7 +382,9 @@ async function revokeToken(id: string | undefined, flags: AccountFlags): Promise
   // credential of the person at the keyboard, and a mistyped id must not take
   // it away.
   if (id === HUMAN_ACCOUNT || id === "human.token") {
-    process.stderr.write(`error: the ${HUMAN_ACCOUNT} token cannot be revoked; it is the credential of the person at the keyboard\n`)
+    process.stderr.write(
+      `error: the ${HUMAN_ACCOUNT} token cannot be revoked; it is the credential of the person at the keyboard\n`,
+    )
     return 2
   }
   const known = readAgentTokens().find((t) => t.id === id)
