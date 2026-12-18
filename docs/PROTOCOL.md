@@ -19,7 +19,9 @@ Every connection sends `auth` on its first request (a token). Tokens map to a pr
 
 Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 
-- `status` -> `{connected, send_allowed, profile}`
+- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, reason}`
+
+`sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the socket). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
 - `read {chat, limit?, before?}` -> messages
 - `search {query, chat?, limit?}` -> messages

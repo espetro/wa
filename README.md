@@ -79,6 +79,8 @@ wa tui
 
 `wa tui` starts the hub daemon and the embedded sidecar automatically. Right after linking, WhatsApp delivers history in the background; `wa status` and `wa sidecar status` show whether the session is connected.
 
+If the socket ever goes missing, `wa status` says which of the three states the stack is in: `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers on the socket). `wa sidecar restart` brings an unreachable sidecar back, and `wa doctor` names the exact command that repairs whatever it finds.
+
 ## CLI examples
 
 ```sh
@@ -89,7 +91,11 @@ wa search "release notes"              # search message text
 wa draft put 12345@g.us "On my way" --note "check before sending"
 wa draft list                          # drafts waiting for your review
 wa daemon status                       # hub daemon state
+wa sidecar status                      # sidecar state: connected, up or unreachable
+wa sidecar restart                     # bring an unreachable sidecar back
 wa doctor --json                       # diagnostics for bug reports
+wa doctor --repair                     # repair the sidecar, then report
+wa version                             # the version baked into this binary
 ```
 
 When stdout is a pipe (or when you pass `--json`), commands emit JSON: one JSON object for `status` and `draft put`, and NDJSON (one JSON object per line) for lists like `chats`, `read`, `search`, and `draft list`. `wa watch` streams live message, mention, reaction, and draft events as NDJSON until you press Ctrl-C.
@@ -149,6 +155,7 @@ The hub daemon owns the session, permissions, SendGuard, and the only store. The
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): hub, sidecar, and state layout
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): hub socket protocol
 - [docs/SIDECAR.md](docs/SIDECAR.md): sidecar socket protocol
+- [docs/SOCKET-PATH.md](docs/SOCKET-PATH.md): where the sockets live, why they are not moving yet
 - [docs/I18N.md](docs/I18N.md): TUI locales
 - [docs/PREVIEW.md](docs/PREVIEW.md): fixture-only browser preview of the TUI
 - [docs/RELEASE.md](docs/RELEASE.md): how releases are built and published

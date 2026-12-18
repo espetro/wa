@@ -23,7 +23,7 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 
 | Method | Params | Result |
 |---|---|---|
-| `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "version": string}` |
+| `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "paired": bool, "version": string}` |
 | `chats` | `limit` (optional int) | `[Chat]`, pinned first then newest |
 | `messages` | `chat` (required); `limit` (default 50, max 1000); `before` (unix seconds, older pages) | `[Message]`, oldest first |
 | `search` | `query` (required); `chat` (optional, one chat only); `limit` (optional) | `[Message]` with every word, newest first |
@@ -39,6 +39,13 @@ Notes:
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
 - `pair` is a subcommand of the binary (`wa-sidecar pair`), not a socket method.
+- `linked` is a subcommand of the binary (`wa-sidecar linked --session-db <path>`). It reads the session store and reports whether it holds a linked device. It never talks to WhatsApp, so it is safe to run right after a pairing. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process.
+
+## The socket path
+
+The sidecar owns its socket path. It checks the path every second and re-creates it when the file disappears, which is what the operating system does to the per-user temporary directory. The old listener does not unlink the path of the listener that replaced it.
+
+`Close()` only removes the socket file when nothing else answers on it, so a sidecar that is shutting down never deletes the socket of the sidecar that took over.
 
 ## Shapes
 

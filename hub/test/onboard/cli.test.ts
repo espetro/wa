@@ -91,6 +91,8 @@ test("wa pair drives a fake pair binary end to end", async () => {
     assert.equal(res.code, 0, res.stderr)
     assert.match(res.stderr, /enter code FAKE-CODE-1/)
     assert.match(res.stderr, /pair: done/)
+    // The pair tells the owner what to do next.
+    assert.match(res.stderr, /next: run `wa (daemon start|tui)`/)
     const ob = JSON.parse(readFileSync(join(dir, "state", "wa", "onboard.json"), "utf8"))
     assert.equal(ob.identity.browser, "Chrome")
     assert.ok(ob.linkedAt)
@@ -179,6 +181,37 @@ test("wa doctor prints checks and writes a scrubbed bundle", async () => {
     assert.equal(parsedJson.hub_reachable, false)
     assert.equal(parsedJson.env_token_set, true)
     assert.ok(Array.isArray(parsedJson.checks))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("wa version prints the version of the build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-cli-version-"))
+  try {
+    const res = await runCli(["version"], fakeEnv(dir))
+    assert.equal(res.code, 0, res.stderr)
+    assert.match(res.stdout.trim(), /^wa \S+$/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("wa doctor names the sidecar failure and the command that repairs it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-cli-doctor-sidecar-"))
+  try {
+    const res = await runCli(["doctor", "--json"], fakeEnv(dir))
+    const parsed = JSON.parse(res.stdout)
+    assert.equal(parsed.sidecar_state, "unreachable")
+    const sidecar = parsed.checks.find((c: { name: string }) => c.name === "sidecar")
+    assert.ok(sidecar, "the doctor has no sidecar check")
+    assert.equal(sidecar.status, "warn")
+    assert.match(sidecar.detail, /Next: wa sidecar restart$/)
+    // Every warn and fail names the command that fixes it.
+    for (const c of parsed.checks) {
+      if (c.status === "pass") continue
+      assert.match(c.detail, /Next: /, `${c.name} does not name a next command: ${c.detail}`)
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

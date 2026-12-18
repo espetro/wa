@@ -237,12 +237,23 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     facts.logged_out = status.logged_out === true
     push("hub", "pass", `reachable; connected=${facts.connected} send_allowed=${facts.send_allowed}`)
   } catch (e) {
-    facts.hub_error = isHubError(e) ? e.code : e instanceof Error ? e.message : String(e)
-    push(
-      "hub",
-      "warn",
-      `unreachable at ${hubSocket} (${facts.hub_error}); the hub daemon is not answering. Next: ${NEXT_DAEMON_START}`,
-    )
+    const code = isHubError(e) ? e.code : e instanceof Error ? e.message : String(e)
+    facts.hub_error = code
+    // Without a token the hub is never even contacted: saying "unreachable"
+    // would blame the daemon for a missing token file.
+    if (code === "denied" && !tokExists && !envToken) {
+      push(
+        "hub",
+        "warn",
+        `not probed: no token for profile ${JSON.stringify(profile)} at ${tokenFile}. Next: ${NEXT_DAEMON_START}`,
+      )
+    } else {
+      push(
+        "hub",
+        "warn",
+        `unreachable at ${hubSocket} (${code}); the hub daemon is not answering. Next: ${NEXT_DAEMON_START}`,
+      )
+    }
   }
 
   // sidecar: three different failures, three different repairs
