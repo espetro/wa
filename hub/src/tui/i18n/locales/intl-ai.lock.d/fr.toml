@@ -1,5 +1,125 @@
 version = 1
 
+[entries."accounts.agent"]
+value = "agent, peut lire et rédiger"
+source_hash = "b4c82726bd6c267581bb64c96cba200760694665"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.current"]
+value = "actuel"
+source_hash = "405ab5d2b930fe3725b3cb1ace051f9fd3d6d7af"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.fromConfig"]
+value = "le hub n'a pas fourni la liste des profils ; voici ce que contient le fichier de configuration"
+source_hash = "8e437f013af82f4d1b846080794bac7398921151"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.human"]
+value = "humain, peut envoyer"
+source_hash = "0c75f4a41c00b89262282e1eeb063235c9f05e6d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.noToken"]
+value = "aucun jeton"
+source_hash = "a38dd7c75585e5b0ab635d29e50bab96d5dc53a0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.none"]
+value = "aucun compte"
+source_hash = "7bfa11e970da98bcfe4321ea3cf4abbb456a4d30"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.loggedOut"]
+value = "non associé"
+source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.pairing"]
+value = "appairage"
+source_hash = "782e4a39d0f250ff75a6769933e48bd8d3761bc0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unknown"]
+value = "inconnu"
+source_hash = "50d8b4a941c26b89482c94ab324b5a274f9ced66"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unpaired"]
+value = "non appairé"
+source_hash = "0ad9f6af9dd17bb656177e4b1f2436b865374cff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.warmingUp"]
+value = "prêt à l'emploi"
+source_hash = "2ea151c9e543538ab3997127745012134706b8da"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switchHint"]
+value = "enter changer · esc fermer"
+source_hash = "d5773d30450f43ecdcccc6965eaa63c610d39945"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switched"]
+value = "le compte par défaut est maintenant {account}"
+source_hash = "5b0d7dd279b2dbb5e0911c40684b03ba5d0e04cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.token"]
+value = "jeton"
+source_hash = "ee977806d7286510da8b9a7492ba58e2484c0ecc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."action.accounts"]
+value = "les comptes et celui que tu utilises"
+source_hash = "0eee8642af8c34c9aa49f29e1d585a0998100fbc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
 [entries."action.archive_chat"]
 value = "archiver"
 source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
@@ -343,6 +463,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.accountsTitle"]
+value = "comptes"
+source_hash = "10db2797df2c0ce92cbbae414e8a6b8a2352e0ee"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
 
 [entries."dialog.authBigger"]
 value = "Agrandissez le terminal pour afficher le code QR"

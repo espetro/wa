@@ -32,7 +32,8 @@
     "toggle_help": "aide",
     "top": "début",
     "up": "haut",
-    "health": "santé du client et diagnostic"
+    "health": "santé du client et diagnostic",
+    "accounts": "les comptes et celui que tu utilises"
   },
   "composer": {
     "compose": "rédiger",
@@ -62,7 +63,8 @@
     "discardTitle": "abandonner le brouillon",
     "helpTitle": "touches de wa",
     "nothingToDiscard": "Rien à abandonner",
-    "healthTitle": "Santé de WhatsApp"
+    "healthTitle": "Santé de WhatsApp",
+    "accountsTitle": "comptes"
   },
   "footer": {
     "auth": "r qr · c code · o déconnexion · esc fermer",
@@ -206,5 +208,23 @@
       "since": "dans cet état depuis {when}"
     },
     "unknown": "Ce hub ne signale pas la santé du client. Mettez à jour le hub (démon wa) pour les détails."
+  },
+  "accounts": {
+    "agent": "agent, peut lire et rédiger",
+    "current": "actuel",
+    "fromConfig": "le hub n'a pas fourni la liste des profils ; voici ce que contient le fichier de configuration",
+    "human": "humain, peut envoyer",
+    "noToken": "aucun jeton",
+    "none": "aucun compte",
+    "state": {
+      "loggedOut": "non associé",
+      "pairing": "appairage",
+      "unknown": "inconnu",
+      "unpaired": "non appairé",
+      "warmingUp": "prêt à l'emploi"
+    },
+    "switchHint": "enter changer · esc fermer",
+    "switched": "le compte par défaut est maintenant {account}",
+    "token": "jeton"
   }
 }

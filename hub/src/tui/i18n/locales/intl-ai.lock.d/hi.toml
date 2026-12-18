@@ -1,5 +1,125 @@
 version = 1
 
+[entries."accounts.agent"]
+value = "एजेंट, पढ़ सकता है और मसौदा लिख सकता है"
+source_hash = "b4c82726bd6c267581bb64c96cba200760694665"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.current"]
+value = "वर्तमान"
+source_hash = "405ab5d2b930fe3725b3cb1ace051f9fd3d6d7af"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.fromConfig"]
+value = "हब ने प्रोफ़ाइल सूची नहीं दी; यह कॉन्फ़िगरेशन फ़ाइल में है"
+source_hash = "8e437f013af82f4d1b846080794bac7398921151"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.human"]
+value = "मानवीय, भेज सकता है"
+source_hash = "0c75f4a41c00b89262282e1eeb063235c9f05e6d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.noToken"]
+value = "कोई टोकन नहीं"
+source_hash = "a38dd7c75585e5b0ab635d29e50bab96d5dc53a0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.none"]
+value = "कोई खाता नहीं"
+source_hash = "7bfa11e970da98bcfe4321ea3cf4abbb456a4d30"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.loggedOut"]
+value = "लिंक नहीं है"
+source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.pairing"]
+value = "पेयर हो रहा है"
+source_hash = "782e4a39d0f250ff75a6769933e48bd8d3761bc0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unknown"]
+value = "अज्ञात"
+source_hash = "50d8b4a941c26b89482c94ab324b5a274f9ced66"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unpaired"]
+value = "पेयर नहीं है"
+source_hash = "0ad9f6af9dd17bb656177e4b1f2436b865374cff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.warmingUp"]
+value = "तैयार हो रहा है"
+source_hash = "2ea151c9e543538ab3997127745012134706b8da"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switchHint"]
+value = "enter बदलें · esc बंद करें"
+source_hash = "d5773d30450f43ecdcccc6965eaa63c610d39945"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switched"]
+value = "डिफ़ॉल्ट खाता अब {account} है"
+source_hash = "5b0d7dd279b2dbb5e0911c40684b03ba5d0e04cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.token"]
+value = "टोकन"
+source_hash = "ee977806d7286510da8b9a7492ba58e2484c0ecc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."action.accounts"]
+value = "खाते और वह जिसका आप इस्तेमाल करते हैं"
+source_hash = "0eee8642af8c34c9aa49f29e1d585a0998100fbc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
 [entries."action.archive_chat"]
 value = "आर्काइव करें"
 source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
@@ -343,6 +463,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.accountsTitle"]
+value = "खाते"
+source_hash = "10db2797df2c0ce92cbbae414e8a6b8a2352e0ee"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
 
 [entries."dialog.authBigger"]
 value = "QR कोड दिखाने के लिए टर्मिनल बड़ा करें"

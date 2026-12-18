@@ -46,6 +46,7 @@ export const ACTIONS = {
   copy_name: { nchat: "copy_name", keys: ["Y"], description: "copy chat name", scope: "normal" },
   auth: { nchat: "auth", keys: ["L"], description: "log in / log out (link WhatsApp)", scope: "normal" },
   health: { nchat: "health", keys: ["H"], description: "client health and diagnostics", scope: "normal" },
+  accounts: { nchat: "accounts", keys: ["ctrl+a", "@"], description: "the accounts and the one you act as", scope: "normal" },
   delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
   auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
   discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },

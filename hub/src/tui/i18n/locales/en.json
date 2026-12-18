@@ -1,5 +1,24 @@
 {
+  "accounts": {
+    "current": "current",
+    "human": "human, may send",
+    "agent": "agent, may read and draft",
+    "token": "token",
+    "noToken": "no token",
+    "switchHint": "enter switch · esc close",
+    "switched": "the default account is now {account}",
+    "fromConfig": "the hub did not serve the profile list; this is the configuration file",
+    "none": "no accounts",
+    "state": {
+      "unpaired": "not paired",
+      "pairing": "pairing",
+      "warmingUp": "warming up",
+      "loggedOut": "not linked",
+      "unknown": "unknown"
+    }
+  },
   "action": {
+    "accounts": "the accounts and the one you act as",
     "archive_chat": "archive",
     "auth": "log in / log out (link WhatsApp)",
     "auto_compose": "compose",
@@ -47,6 +66,7 @@
     "staleDraftDiscard": "new message since this draft; discard it first (x)"
   },
   "dialog": {
+    "accountsTitle": "accounts",
     "authBigger": "Make the terminal larger to show the QR code",
     "authCode": "On the phone: Linked devices > Link with phone number, then enter",
     "authLinked": "Linked to WhatsApp {phone}",

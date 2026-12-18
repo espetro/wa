@@ -32,7 +32,8 @@
     "toggle_help": "帮助",
     "top": "顶部",
     "up": "向上",
-    "health": "客户端健康状态与诊断"
+    "health": "客户端健康状态与诊断",
+    "accounts": "账号以及你正在使用的账号"
   },
   "composer": {
     "compose": "撰写",
@@ -62,7 +63,8 @@
     "discardTitle": "丢弃草稿",
     "helpTitle": "wa 按键",
     "nothingToDiscard": "没有可丢弃的内容",
-    "healthTitle": "WhatsApp 健康状态"
+    "healthTitle": "WhatsApp 健康状态",
+    "accountsTitle": "账号"
   },
   "footer": {
     "auth": "r 二维码 · c 配对码 · o 退出登录 · esc 关闭",
@@ -206,5 +208,23 @@
       "since": "处于此状态自 {when}"
     },
     "unknown": "此 hub 不报告客户端健康状态。请更新 hub(wa 守护进程)以获取详情。"
+  },
+  "accounts": {
+    "agent": "代理，可以读取和起草",
+    "current": "当前",
+    "fromConfig": "hub 没有提供账号列表；这是配置文件里的内容",
+    "human": "真人，可以发送",
+    "noToken": "没有令牌",
+    "none": "没有账号",
+    "state": {
+      "loggedOut": "未关联",
+      "pairing": "配对中",
+      "unknown": "未知",
+      "unpaired": "未配对",
+      "warmingUp": "预热中"
+    },
+    "switchHint": "enter 切换 · esc 关闭",
+    "switched": "默认账号现在是 {account}",
+    "token": "令牌"
   }
 }

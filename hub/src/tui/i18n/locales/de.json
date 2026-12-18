@@ -32,7 +32,8 @@
     "toggle_help": "Hilfe",
     "top": "Anfang",
     "up": "nach oben",
-    "health": "Client-Zustand und Diagnose"
+    "health": "Client-Zustand und Diagnose",
+    "accounts": "die Konten und die, als der du handelst"
   },
   "composer": {
     "compose": "schreiben",
@@ -62,7 +63,8 @@
     "discardTitle": "Entwurf verwerfen",
     "helpTitle": "wa-Tasten",
     "nothingToDiscard": "Nichts zu verwerfen",
-    "healthTitle": "WhatsApp-Zustand"
+    "healthTitle": "WhatsApp-Zustand",
+    "accountsTitle": "Konten"
   },
   "footer": {
     "auth": "r qr · c Code · o abmelden · esc schließen",
@@ -206,5 +208,23 @@
       "since": "in diesem Zustand seit {when}"
     },
     "unknown": "Dieser Hub meldet keinen Client-Zustand. Aktualisiere den Hub (wa-Daemon) für Details."
+  },
+  "accounts": {
+    "agent": "Agent, darf lesen und entwerfen",
+    "current": "aktuell",
+    "fromConfig": "der Hub lieferte die Profilliste nicht; das ist, was die Konfigurationsdatei enthält",
+    "human": "menschlich, darf senden",
+    "noToken": "kein Token",
+    "none": "keine Konten",
+    "state": {
+      "loggedOut": "nicht verknüpft",
+      "pairing": "koppelt",
+      "unknown": "unbekannt",
+      "unpaired": "nicht gekoppelt",
+      "warmingUp": "wird warm"
+    },
+    "switchHint": "enter wechseln · esc schließen",
+    "switched": "das Standardkonto ist jetzt {account}",
+    "token": "Token"
   }
 }

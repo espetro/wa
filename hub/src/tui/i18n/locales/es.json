@@ -32,7 +32,8 @@
     "toggle_help": "ayuda",
     "top": "inicio",
     "up": "arriba",
-    "health": "salud del cliente y diagnóstico"
+    "health": "salud del cliente y diagnóstico",
+    "accounts": "las cuentas y la que usas"
   },
   "composer": {
     "compose": "redactar",
@@ -62,7 +63,8 @@
     "discardTitle": "descartar borrador",
     "helpTitle": "teclas de wa",
     "nothingToDiscard": "Nada que descartar",
-    "healthTitle": "Salud de WhatsApp"
+    "healthTitle": "Salud de WhatsApp",
+    "accountsTitle": "cuentas"
   },
   "footer": {
     "auth": "r qr · c código · o cerrar sesión · esc cerrar",
@@ -206,5 +208,23 @@
       "since": "en este estado desde {when}"
     },
     "unknown": "Este hub no informa de la salud del cliente. Actualiza el hub (demonio wa) para ver detalles."
+  },
+  "accounts": {
+    "agent": "agente, puede leer y redactar",
+    "current": "actual",
+    "fromConfig": "el hub no sirvió la lista de perfiles; esto es lo que tiene el archivo de configuración",
+    "human": "humana, puede enviar",
+    "noToken": "sin token",
+    "none": "sin cuentas",
+    "state": {
+      "loggedOut": "sin vincular",
+      "pairing": "emparejando",
+      "unknown": "desconocido",
+      "unpaired": "sin emparejar",
+      "warmingUp": "preparando"
+    },
+    "switchHint": "enter cambiar · esc cerrar",
+    "switched": "la cuenta predeterminada ahora es {account}",
+    "token": "token"
   }
 }
