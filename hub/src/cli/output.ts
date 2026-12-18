@@ -47,7 +47,17 @@ export function renderStatus(status: Record<string, unknown>): void {
   write(`profile: ${text(status.profile)}`)
   // A logged-out device is not a transient glitch: wa never re-pairs on its
   // own, so the user has to unlink it and pair again.
-  if (status.loggedOut === true || status.logged_out === true) write(LOGGED_OUT_MESSAGE)
+  if (status.loggedOut === true || status.logged_out === true) {
+    write(LOGGED_OUT_MESSAGE)
+    return
+  }
+  // "not connected" has three causes, and each one has its own repair.
+  const sidecar = text(status.sidecar)
+  if (sidecar !== "") write(`sidecar: ${sidecar}`)
+  const reason = text(status.reason)
+  if (reason !== "") write(`reason: ${reason}`)
+  const action = text(status.action)
+  if (action !== "") write(`next: ${action}`)
 }
 
 export function renderChats(chats: Record<string, unknown>[]): void {

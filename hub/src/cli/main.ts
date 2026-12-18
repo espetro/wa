@@ -3,6 +3,7 @@
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
 import { shapeStatus } from "../status.ts"
+import { waVersion } from "../version.ts"
 import {
   emitJson,
   jsonMode,
@@ -30,10 +31,13 @@ Commands:
   send <chat> <text> [--reply-to <id>]        human-only send
   token create [--profile <name>]             create an agent token
   pair [--code|--qr] [--phone +NN...] [--force]   pair this device (one-time wizard)
-  doctor [--bundle <dir>]               PII-scrubbed diagnostics
+  doctor [--bundle <dir>] [--repair]      PII-scrubbed diagnostics
+  version                        print the version of this wa
   mcp                           MCP server over stdio
   daemon run|start|stop|status  manage the hub daemon
-  sidecar status|start|stop    inspect or start the embedded WhatsApp sidecar
+  sidecar status|start|stop|restart
+                                  inspect, start, stop or restart the embedded
+                                  WhatsApp sidecar
   migrate [--from dir] [--dry-run] [--force]
                                   copy a legacy whatsapp-tui session into wa
   import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
@@ -57,6 +61,7 @@ interface Flags {
   phone?: string
   force?: boolean
   bundle?: string
+  repair?: boolean
   from?: string
   out?: string
   dryRun: boolean
@@ -91,6 +96,7 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--phone") flags.phone = next()
     else if (a === "--force") flags.force = true
     else if (a === "--bundle") flags.bundle = next()
+    else if (a === "--repair") flags.repair = true
     else if (a === "--from") flags.from = next()
     else if (a === "--out") flags.out = next()
     else if (a === "--dry-run") flags.dryRun = true
@@ -170,6 +176,10 @@ export async function run(argv: string[]): Promise<number> {
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
     return runMcp(flags.profile)
+  }
+  if (cmd === "version") {
+    process.stdout.write(`wa ${waVersion()}\n`)
+    return 0
   }
   if (cmd === "pair" || cmd === "doctor") {
     const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
