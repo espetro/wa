@@ -83,7 +83,7 @@ A pid is only ours when its command line says so: the binary has to be `wa-sidec
 
 The sidecar is asked to stop over its own transport first, because a signal does not reach a Go process on Windows. The signal is the fallback, and only after the identity check passed.
 
-The hub owns the sidecar's lifetime: when the sidecar is gone, the daemon starts one again. The sidecar publishes a new port when it restarts, and every client reads the endpoint file again on every connect, so the daemon follows it to the new port.
+The hub owns the sidecar's lifetime: when the sidecar is gone, the daemon starts one again. The sidecar publishes a new port when it restarts, and every client reads the endpoint file again on every connect, so the daemon follows it to the new port. `wa sidecar stop` therefore only lasts while the hub is stopped.
 
 ## The states of a sidecar
 
