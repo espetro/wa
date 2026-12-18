@@ -314,6 +314,69 @@ const messageEntity: EntityDefinition = {
   ],
 }
 
+const daemonEntity: EntityDefinition = {
+  id: "daemon",
+  title: "Daemon",
+  summary:
+    "The daemon is the wa process that serves the hub: it owns the socket clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is a thing the user starts, stops and restarts, so it has states of its own. Every state below says how a user can tell it apart, because the difference between a daemon that is up and a daemon that is up but cut off from WhatsApp is the difference between a working wa and a wa that cannot send.",
+  initial: "not-running",
+  states: [
+    {
+      id: "not-running",
+      description:
+        "No daemon process. The user can tell it apart because wa daemon status says stopped, the socket does not answer, and there is no pid in the state directory (or the pid there belongs to a process that is gone).",
+    },
+    {
+      id: "starting",
+      description:
+        "The daemon process has been spawned but the socket does not accept clients yet. The user can tell it apart because the socket is being waited for and wa daemon status still says stopped; if it never comes up, the hub log says why.",
+    },
+    {
+      id: "running",
+      description:
+        "The socket accepts clients. The user can tell it apart because wa daemon status says running and every command that needs the hub answers.",
+    },
+    {
+      id: "sidecar-unreachable",
+      description:
+        "The daemon is up and serving clients, but the WhatsApp sidecar it depends on does not answer, so reading and sending fail. The user can tell it apart because wa daemon status still says running while wa doctor and the daily commands report that the connection is down.",
+    },
+    {
+      id: "stopping",
+      description:
+        "The daemon has been asked to stop and has not exited yet. The user can tell it apart because the socket stops answering while the process is still there.",
+    },
+    {
+      id: "restarting",
+      description:
+        "The old daemon is gone and a new one is on its way up. The user can tell it apart because the socket is silent for a moment between the two daemons, and wa daemon restart names both the old pid and the new one.",
+    },
+  ],
+  actions: [
+    { id: "start", description: "wa daemon start, or an implicit start by a command that needs the hub." },
+    { id: "stop", description: "wa daemon stop." },
+    { id: "restart", description: "wa daemon restart." },
+    { id: "status", description: "wa daemon status asks the daemon how it is doing." },
+    { id: "probe", description: "The doctor probes the hub socket and the sidecar socket." },
+    { id: "sidecar-check", description: "The sidecar socket is probed while the daemon runs." },
+    { id: "exit", description: "The daemon process exited." },
+  ],
+  transitions: [
+    { from: "not-running", action: "start", to: "starting" },
+    { from: "not-running", action: "restart", to: "starting" },
+    { from: "starting", action: "probe", to: "running" },
+    { from: "running", action: "status", to: "running" },
+    { from: "running", action: "probe", to: "running" },
+    { from: "running", action: "sidecar-check", to: "sidecar-unreachable", guard: "sidecar-silent" },
+    { from: "running", action: "sidecar-check", to: "running", guard: "sidecar-answers" },
+    { from: "running", action: "stop", to: "stopping" },
+    { from: "running", action: "restart", to: "restarting" },
+    { from: "stopping", action: "exit", to: "not-running" },
+    { from: "restarting", action: "probe", to: "running" },
+  ],
+  kinds: [],
+}
+
 // ---------------------------------------------------------------------------
 // Flows
 // ---------------------------------------------------------------------------
@@ -1316,7 +1379,7 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "starting", action: "fail", to: "failed" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "startDetached", "ensureHub"], note: "Starts the daemon and waits for the socket." },
+      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "startDetached", "ensureHub", "restartDaemon"], note: "Starts the daemon and waits for the socket. The same module also implements the restart verb, which starts a new daemon with the same helper." },
       { module: "hub/src/daemon/main.ts", exports: ["main", "defaultSocketPath"], note: "The daemon entry point." },
     ],
     gaps: [],
@@ -1349,7 +1412,7 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "stopping", action: "exit", to: "stopped" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "processCommand", "processExecutable", "isWaDaemonArgv"], note: "Checks the pid before signalling anything." },
+      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "stopOwnedDaemon", "processCommand", "processExecutable", "isWaDaemonArgv"], note: "Checks the pid before signalling anything. The stop path and the restart path share stopOwnedDaemon, so both refuse a pid that is not wa's own daemon." },
     ],
     gaps: [],
   },
@@ -1378,7 +1441,46 @@ const runtimeFlows: FlowDefinition[] = [
       { from: "probing", action: "probe", to: "stopped", guard: "socket-silent" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "probe"], note: "Probes the socket." },
+      { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "probe", "restartDaemon"], note: "Probes the socket. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result." },
+    ],
+    gaps: [],
+  },
+  {
+    id: "runtime.daemon-restart",
+    entity: "daemon",
+    title: "Restart the hub daemon",
+    summary:
+      "The user runs wa daemon restart and wa stops the daemon it owns and starts a new one. The ownership evidence is the pid file plus the command line of that pid, so a pid wa cannot prove is its own daemon is never signalled: the command says so, prints how to stop it by hand, and starts no second daemon. When no daemon is running the restart is a start, not an error. The session, the token and the profile are not touched, and the command reports the old pid, the new pid and how to check the result.",
+    status: "implemented",
+    reason: "shipped",
+    initial: "not-running",
+    states: [
+      { id: "not-running", description: "No daemon is running." },
+      { id: "running", description: "The daemon is running." },
+      { id: "verifying", description: "The pid file is being checked against the process." },
+      { id: "refused", description: "The pid was not a wa daemon, so nothing was signalled and no new daemon was started." },
+      { id: "stopping", description: "The stop signal was sent to the old daemon." },
+      { id: "starting", description: "The new daemon process is starting." },
+      { id: "failed", description: "The new daemon did not come up." },
+    ],
+    actions: [
+      { id: "restart", description: "wa daemon restart." },
+      { id: "verify-pid", description: "The pid file is checked against the process." },
+      { id: "exit", description: "The old daemon exited." },
+      { id: "probe", description: "The socket of the new daemon is probed." },
+    ],
+    transitions: [
+      { from: "not-running", action: "restart", to: "starting" },
+      { from: "running", action: "restart", to: "verifying" },
+      { from: "verifying", action: "verify-pid", to: "stopping", guard: "pid-is-wa" },
+      { from: "verifying", action: "verify-pid", to: "refused", guard: "pid-not-wa" },
+      { from: "stopping", action: "exit", to: "starting" },
+      { from: "starting", action: "probe", to: "running" },
+      { from: "starting", action: "probe", to: "failed", guard: "socket-silent" },
+    ],
+    implementedBy: [
+      { module: "hub/src/cli/daemon.ts", exports: ["restartDaemon", "stopOwnedDaemon", "startDetached", "runDaemon"], note: "The restart verb: it stops the daemon wa owns, starts a new one and reports both pids." },
+      { module: "hub/src/cli/main.ts", exports: ["run"], note: "The wa daemon restart dispatch." },
     ],
     gaps: [],
   },
@@ -1555,7 +1657,7 @@ const runtimeFlows: FlowDefinition[] = [
 
 export const registry: FlowRegistry = {
   version: REGISTRY_VERSION,
-  entities: [accountEntity, chatEntity, messageEntity],
+  entities: [accountEntity, chatEntity, messageEntity, daemonEntity],
   flows: [
     ...onboardingFlows,
     ...accountFlows,

@@ -31,7 +31,7 @@ A flow is `implemented` only when the whole path works. `wa search` exists, so s
 
 ## Entities
 
-Three things carry the flows.
+Four things carry the flows.
 
 **Account** is the identity the user acts as. It has three kinds: the linked device (the session on disk), the capability profile (which chats, which window, which fields, which chats may be drafted in) and the bearer token (the credential that binds a client to a profile). The device side moves through onboarding; the profile and token sides move through account management.
 
@@ -66,6 +66,8 @@ Three things carry the flows.
 | `revoke` | partial | The sidecar marks the message revoked, but the flag is not on the wire, so the hub keeps showing the message. |
 
 The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Six of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
+
+**Daemon** is the wa process that serves the hub. It owns the socket the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the socket is silent), starting (the process is up, the socket is not yet), running (the socket answers), running but the sidecar is unreachable (the socket answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send.
 
 ## Why wa has its own state machine
 
@@ -192,6 +194,7 @@ When the health model lands, the runtime flows will grow a state and the registr
 | `runtime.hub-start` | Start the hub daemon | implemented | `shipped` |
 | `runtime.hub-stop` | Stop the hub daemon | implemented | `shipped` |
 | `runtime.hub-status` | Ask whether the hub is running | implemented | `shipped` |
+| `runtime.daemon-restart` | Restart the hub daemon | implemented | `shipped` |
 | `runtime.sidecar-start` | Start the sidecar | implemented | `shipped` |
 | `runtime.sidecar-stop` | Stop the sidecar | partial | `stability` |
 | `runtime.sidecar-status` | Ask the sidecar how it is doing | implemented | `shipped` |
@@ -1303,7 +1306,7 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/daemon.ts` (`runDaemon`, `startDetached`, `ensureHub`): Starts the daemon and waits for the socket.
+- `hub/src/cli/daemon.ts` (`runDaemon`, `startDetached`, `ensureHub`, `restartDaemon`): Starts the daemon and waits for the socket. The same module also implements the restart verb, which starts a new daemon with the same helper.
 - `hub/src/daemon/main.ts` (`main`, `defaultSocketPath`): The daemon entry point.
 
 ### `runtime.hub-stop` Stop the hub daemon
@@ -1339,7 +1342,7 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/daemon.ts` (`runDaemon`, `processCommand`, `processExecutable`, `isWaDaemonArgv`): Checks the pid before signalling anything.
+- `hub/src/cli/daemon.ts` (`runDaemon`, `stopOwnedDaemon`, `processCommand`, `processExecutable`, `isWaDaemonArgv`): Checks the pid before signalling anything. The stop path and the restart path share stopOwnedDaemon, so both refuse a pid that is not wa's own daemon.
 
 ### `runtime.hub-status` Ask whether the hub is running
 
@@ -1371,7 +1374,49 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/daemon.ts` (`runDaemon`, `probe`): Probes the socket.
+- `hub/src/cli/daemon.ts` (`runDaemon`, `probe`, `restartDaemon`): Probes the socket. The same module also implements the restart verb, which reports the old pid, the new pid and how to check the result.
+
+### `runtime.daemon-restart` Restart the hub daemon
+
+The user runs wa daemon restart and wa stops the daemon it owns and starts a new one. The ownership evidence is the pid file plus the command line of that pid, so a pid wa cannot prove is its own daemon is never signalled: the command says so, prints how to stop it by hand, and starts no second daemon. When no daemon is running the restart is a start, not an error. The session, the token and the profile are not touched, and the command reports the old pid, the new pid and how to check the result.
+
+- Status: **implemented**
+- Reason: `shipped`
+- Entity: daemon
+
+States and actions:
+
+| State | What it means |
+|---|---|
+| `not-running` | No daemon is running. |
+| `running` | The daemon is running. |
+| `verifying` | The pid file is being checked against the process. |
+| `refused` | The pid was not a wa daemon, so nothing was signalled and no new daemon was started. |
+| `stopping` | The stop signal was sent to the old daemon. |
+| `starting` | The new daemon process is starting. |
+| `failed` | The new daemon did not come up. |
+
+| Action | What it means |
+|---|---|
+| `restart` | wa daemon restart. |
+| `verify-pid` | The pid file is checked against the process. |
+| `exit` | The old daemon exited. |
+| `probe` | The socket of the new daemon is probed. |
+
+| From | Action | To | Guard |
+|---|---|---|---|
+| `not-running` | `restart` | `starting` |  |
+| `running` | `restart` | `verifying` |  |
+| `verifying` | `verify-pid` | `stopping` | `pid-is-wa` |
+| `verifying` | `verify-pid` | `refused` | `pid-not-wa` |
+| `stopping` | `exit` | `starting` |  |
+| `starting` | `probe` | `running` |  |
+| `starting` | `probe` | `failed` | `socket-silent` |
+
+Implemented by:
+
+- `hub/src/cli/daemon.ts` (`restartDaemon`, `stopOwnedDaemon`, `startDetached`, `runDaemon`): The restart verb: it stops the daemon wa owns, starts a new one and reports both pids.
+- `hub/src/cli/main.ts` (`run`): The wa daemon restart dispatch.
 
 ### `runtime.sidecar-start` Start the sidecar
 

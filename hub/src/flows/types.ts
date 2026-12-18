@@ -25,7 +25,7 @@ export type FlowStatus = "implemented" | "partial" | "not-implemented"
 export type FlowReason = "shipped" | "stability" | "community-use" | "need"
 
 /** The entities the model knows. */
-export type EntityId = "account" | "chat" | "message"
+export type EntityId = "account" | "chat" | "message" | "daemon"
 
 /** One state of a state machine. */
 export interface StateDef<S extends string = string> {
