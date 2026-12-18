@@ -162,6 +162,56 @@ test("an agent account may not send, and the command says so", async () => {
   }
 })
 
+test("the account commands reach the hub as the human, even when another account is selected", async () => {
+  const i = iso()
+  const hub = await startFakeHub()
+  try {
+    // The person at the keyboard has a token; the selected agent account has none.
+    mkdirSync(join(i.state, "wa"), { recursive: true })
+    writeFileSync(join(i.state, "wa", "human.token"), TOKEN)
+    assert.equal((await runCliIn(i.dir, ["account", "create", "assistant", "--json"])).code, 0)
+    assert.equal((await runCliIn(i.dir, ["account", "select", "assistant", "--json"])).code, 0)
+    const res = await runCliIn(i.dir, ["account", "status", "--json"], { WA_SOCKET: hub.path })
+    assert.equal(res.code, 0, res.stderr)
+    assert.ok(hub.requests.some((r) => r.method === "profiles.list"), "the hub was asked")
+    assert.ok(hub.requests.some((r) => r.method === "health"), "the hub served the device state")
+  } finally {
+    await hub.close()
+    i.cleanup()
+  }
+})
+
+test("a session that acts as an agent account may not manage the accounts", async () => {
+  const i = iso()
+  try {
+    assert.equal((await runCliIn(i.dir, ["account", "create", "assistant", "--json"])).code, 0)
+    const created = await runCliIn(i.dir, ["account", "create", "robot", "--profile", "assistant"])
+    assert.notEqual(created.code, 0)
+    assert.match(created.stderr, /may not manage the accounts/)
+    const selected = await runCliIn(i.dir, ["account", "select", "human", "--profile", "assistant"])
+    assert.notEqual(selected.code, 0)
+    assert.match(selected.stderr, /may not manage the accounts/)
+    const deleted = await runCliIn(i.dir, ["account", "delete", "assistant", "--profile", "assistant"])
+    assert.notEqual(deleted.code, 0)
+    assert.match(deleted.stderr, /may not manage the accounts/)
+    assert.ok(readProfilesFile(i).assistant, "the profile is still there")
+  } finally {
+    i.cleanup()
+  }
+})
+
+test("WA_PROFILE names the account the session acts as, and an agent account may not manage the accounts", async () => {
+  const i = iso()
+  try {
+    const res = await runCliIn(i.dir, ["account", "create", "robot"], { WA_PROFILE: "assistant" })
+    assert.notEqual(res.code, 0)
+    assert.match(res.stderr, /may not manage the accounts/)
+    assert.equal(existsSync(join(i.config, "wa", "profiles.json")), false, "nothing was written")
+  } finally {
+    i.cleanup()
+  }
+})
+
 test("wa account delete refuses the account in use", async () => {
   const i = iso()
   try {
@@ -181,8 +231,13 @@ test("wa account delete removes the profile when it is not in use", async () => 
   try {
     assert.equal((await runCliIn(i.dir, ["account", "create", "assistant", "--json"])).code, 0)
     assert.equal((await runCliIn(i.dir, ["account", "select", "assistant", "--json"])).code, 0)
-    // The client acts as the human account, so the one to delete is not in use.
-    const res = await runCliIn(i.dir, ["account", "delete", "assistant", "--profile", "human", "--text"])
+    // The selected account is in use, so a session that acts as the human
+    // cannot delete it either: the clients would be left pointing at nothing.
+    const inUse = await runCliIn(i.dir, ["account", "delete", "assistant", "--profile", "human", "--text"])
+    assert.notEqual(inUse.code, 0)
+    assert.match(inUse.stderr, /is in use/)
+    assert.equal((await runCliIn(i.dir, ["account", "select", "human", "--json"])).code, 0)
+    const res = await runCliIn(i.dir, ["account", "delete", "assistant", "--text"])
     assert.equal(res.code, 0, res.stderr)
     assert.match(res.stdout, /deleted the account assistant/)
     assert.deepEqual(readProfilesFile(i), {})

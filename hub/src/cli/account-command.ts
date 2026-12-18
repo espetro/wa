@@ -88,13 +88,37 @@ export function actingAccount(flags: AccountFlags): string {
   return name
 }
 
+/**
+ * The account the account commands connect to the hub as.
+ *
+ * Managing the accounts is the person's own work, so the commands use the
+ * human credential. The selected account says which account the clients act
+ * as for the messages, not who the person at the keyboard is. A session that
+ * names an account explicitly (--profile or WA_PROFILE) acts as that account
+ * instead, and an agent account may not manage the accounts.
+ */
+export function hubProfile(flags: AccountFlags): string {
+  const explicit = flags.profile ?? process.env.WA_PROFILE
+  return explicit ?? HUMAN_ACCOUNT
+}
+
+/** Refuses an account command from a session that acts as an agent account. */
+function assertHumanSession(flags: AccountFlags): void {
+  const explicit = flags.profile ?? process.env.WA_PROFILE
+  if (!explicit || accountRole(explicit) === "human") return
+  throw new HubError(
+    "denied",
+    `the account ${JSON.stringify(explicit)} may not manage the accounts: an agent account reads and drafts, the human manages them`,
+  )
+}
+
 /** A client for the account the command acts as, with the hub up when allowed. */
 async function clientFor(flags: AccountFlags): Promise<HubClient> {
   const client = await optionalClient(flags)
   if (!client) {
     throw new HubError(
       "denied",
-      `no token for the account ${JSON.stringify(actingAccount(flags))}: wa token create --profile <name> mints one`,
+      `no token for the account ${JSON.stringify(hubProfile(flags))}: wa token create --profile <name> mints one`,
     )
   }
   return client
@@ -114,7 +138,7 @@ async function optionalClient(flags: AccountFlags): Promise<HubClient | null> {
     }
   }
   try {
-    return new HubClient({ profile: actingAccount(flags) })
+    return new HubClient({ profile: hubProfile(flags) })
   } catch {
     return null
   }
@@ -217,6 +241,7 @@ async function createAccount(name: string | undefined, flags: AccountFlags): Pro
   }
   const caps = capabilitiesFrom(flags)
   try {
+    assertHumanSession(flags)
     assertAgentAccount(name)
     if (flags.maySend) assertMaySend(name)
     createAccountProfile(name, caps)
@@ -260,6 +285,7 @@ async function updateAccount(name: string | undefined, flags: AccountFlags): Pro
     return 2
   }
   try {
+    assertHumanSession(flags)
     assertAgentAccount(name)
     if (flags.maySend) assertMaySend(name)
     updateAccountProfile(name, capabilitiesFrom(flags))
@@ -287,6 +313,7 @@ async function selectAccount(name: string | undefined, flags: AccountFlags): Pro
     return 2
   }
   try {
+    assertHumanSession(flags)
     validateAccountName(name)
     const profiles = readProfiles()
     if (name !== HUMAN_ACCOUNT && !profiles[name]) {
@@ -319,6 +346,7 @@ async function deleteAccount(name: string | undefined, flags: AccountFlags): Pro
     return 2
   }
   try {
+    assertHumanSession(flags)
     assertAgentAccount(name)
   } catch (e) {
     process.stderr.write(`error: ${errorText(e)}\n`)
@@ -329,7 +357,9 @@ async function deleteAccount(name: string | undefined, flags: AccountFlags): Pro
     process.stderr.write(`error: no such account: ${JSON.stringify(name)}\n`)
     return 1
   }
-  const inUse = resolveAccount(flags.profile)
+  // The account in use is the selected one: the account the clients act as by
+  // default. The session that asks for the delete may be another one.
+  const inUse = resolveAccount(undefined)
   if (inUse === name) {
     process.stderr.write(
       `error: the account ${JSON.stringify(name)} is in use; select another one with wa account select before deleting it\n`,
@@ -421,6 +451,7 @@ async function revokeToken(id: string | undefined, flags: AccountFlags): Promise
   }
   let client: HubClient | null = null
   try {
+    assertHumanSession(flags)
     client = await clientFor(flags)
     await client.call("token.revoke", { id })
   } catch (e) {
