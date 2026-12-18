@@ -1,4 +1,5 @@
-// The hub daemon: NDJSON-over-unix-socket server implementing docs/PROTOCOL.md.
+// The hub daemon: the NDJSON server implementing docs/PROTOCOL.md, served over
+// the loopback TCP transport.
 // All network access goes through an injected NetworkPort factory; all state
 // (tokens, audit, alias secret) lives under stateDir.
 
@@ -73,7 +74,8 @@ interface ClientCtx {
 
 export interface DaemonOptions {
   transport: Transport
-  socketPath: string
+  /** The endpoint file the transport publishes its loopback endpoint in. */
+  endpoint: string
   /** Factory for the network adapter; called on start and after each drop. */
   network: () => Promise<NetworkPort>
   profiles?: Record<string, RawProfile>
@@ -111,7 +113,8 @@ function toMessage(nm: NetMessage): Message {
 }
 
 export class Daemon {
-  readonly socketPath: string
+  /** The endpoint file this daemon publishes its loopback endpoint in. */
+  readonly endpoint: string
   private opts: DaemonOptions
   private transport: Transport
   private stateDir: string
@@ -134,7 +137,7 @@ export class Daemon {
   private constructor(opts: DaemonOptions) {
     this.opts = opts
     this.transport = opts.transport
-    this.socketPath = opts.socketPath
+    this.endpoint = opts.endpoint
     this.stateDir = opts.stateDir
     this.clock = opts.clock ?? { now: () => Math.floor(Date.now() / 1000) }
     this.rawProfiles = { ...(opts.profiles ?? {}), human: HUMAN_RAW }
@@ -195,7 +198,7 @@ export class Daemon {
   }
 
   async listen(): Promise<void> {
-    await this.transport.listen(this.socketPath)
+    await this.transport.listen(this.endpoint)
     void this.runNetwork()
   }
 

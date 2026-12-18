@@ -1,10 +1,20 @@
-// NDJSON client for the wa hub unix socket (docs/PROTOCOL.md).
+// NDJSON client for the wa hub (docs/PROTOCOL.md).
+//
+// One transport everywhere: the daemon publishes a loopback TCP endpoint in
+// an endpoint file, and the client dials it and presents the transport token.
 
 import { readFileSync } from "node:fs"
 import { connect, type Socket } from "node:net"
-import { DEFAULT_PROFILE, socketPath, tokenPath } from "./paths.ts"
-import { hubAddrPath, hubHandshake, readHubAddr, type HubAddr } from "../hubaddr.ts"
-import { isWindows } from "../platform.ts"
+import { DEFAULT_PROFILE, tokenPath } from "./paths.ts"
+import {
+  TRANSPORT_DENIED,
+  TRANSPORT_OK,
+  hubAddrPath,
+  hubHandshake,
+  readEndpointFile,
+  readHubAddr,
+  type HubAddr,
+} from "../hubaddr.ts"
 
 export type HubErrorCode = "denied" | "bad_request" | "unavailable" | "not_found" | "internal"
 
@@ -13,13 +23,25 @@ export interface HubErrorShape {
   message: string
 }
 
+/**
+ * Why a transport failed.
+ *
+ * `denied` means the endpoint answered and refused the transport token: the
+ * port belongs to something that is not wa. Every other reason means the
+ * endpoint did not answer at all.
+ */
+export type TransportFailure = "denied" | "unreachable" | "unknown"
+
 export class HubError extends Error {
   code: string
+  /** Why the transport failed, when the failure came from the transport. */
+  reason?: TransportFailure
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, reason?: TransportFailure) {
     super(message)
     this.name = "HubError"
     this.code = code
+    this.reason = reason
   }
 
   get exitCode(): number {
@@ -34,25 +56,24 @@ export function isHubError(e: unknown): e is HubError {
 }
 
 export interface HubClientOptions {
+  /**
+   * The published endpoint file.
+   *
+   * The name is left over from the unix socket days: the value is the path
+   * of the file the daemon publishes its loopback endpoint in.
+   */
   socket?: string
   token?: string
   profile?: string
   timeoutMs?: number
   /**
-   * The TCP endpoint on Windows.
+   * The published endpoint, when the caller already read it.
    *
-   * It is read from the address file when it is not given, and it is null
-   * when the daemon has published nothing.
+   * It is null when the daemon has published nothing yet, and undefined when
+   * the client should read the endpoint file itself. A null endpoint is read
+   * from the file as well: the file is the only source of truth.
    */
   addr?: HubAddr | null
-  /**
-   * Use the loopback TCP transport even when the platform is not Windows.
-   *
-   * Windows has no unix socket in the compiled runtime, so the client there
-   * always speaks TCP. This option says the same thing on another host, so
-   * the Windows path is testable everywhere.
-   */
-  tcp?: boolean
 }
 
 export interface TcpClientOptions {
@@ -65,10 +86,10 @@ export interface TcpClientOptions {
 /**
  * The loopback TCP client.
  *
- * The compiled runtime has no unix socket on Windows, so the client dials
- * the port the daemon published and presents the transport token as the first
- * line of the connection. The daemon's NDJSON framing starts after that
- * line, so the framing does not change.
+ * The client dials the port the daemon published and presents the transport
+ * token as the first line of the connection. The daemon answers `ok` when the
+ * token was accepted and `denied` when it was not; the NDJSON framing starts
+ * after that, so the framing does not change.
  */
 export class TcpClient {
   private addr: HubAddr
@@ -94,25 +115,53 @@ export class TcpClient {
       const sock = connect({ host: this.addr.host, port: this.addr.port })
       sock.setEncoding("utf8")
       let settled = false
-      const fail = (err: Error) => {
+      const fail = (err: Error, reason: TransportFailure = "unknown") => {
         if (settled) return
         settled = true
         clearTimeout(timer)
         this.connecting = null
-        reject(new HubError("unavailable", `cannot reach hub at ${where}: ${err.message}`))
+        try {
+          sock.destroy()
+        } catch {
+          // best effort
+        }
+        reject(new HubError("unavailable", `cannot reach hub at ${where}: ${err.message}`, reason))
       }
-      const timer = setTimeout(() => fail(new Error("timeout")), this.timeoutMs)
-      sock.once("error", fail)
+      // The whole handshake is bounded: a port that accepts but never
+      // answers must not hang the caller.
+      const timer = setTimeout(() => fail(new Error("timeout"), "unreachable"), this.timeoutMs)
+      sock.once("error", (err: Error) => fail(err, "unreachable"))
       sock.once("connect", () => {
         if (settled) return
-        settled = true
-        clearTimeout(timer)
-        this.sock = sock
-        this.connecting = null
-        // The transport token is the access control on Windows: it opens the
-        // connection, and the NDJSON framing starts after this line.
+        // The transport token is the access control: it opens the connection,
+        // and the NDJSON framing starts after this line.
         sock.write(hubHandshake(this.addr.token) + "\n")
-        resolve(sock)
+      })
+      let buf = ""
+      const onData = (chunk: string): void => {
+        if (settled) return
+        buf += chunk
+        const idx = buf.indexOf("\n")
+        if (idx < 0) return
+        const line = buf.slice(0, idx).trim()
+        if (line === TRANSPORT_OK) {
+          settled = true
+          clearTimeout(timer)
+          this.sock = sock
+          this.connecting = null
+          resolve(sock)
+          return
+        }
+        // Anything else is a refusal: the endpoint is not wa, or the token is
+        // wrong. Either way the connection is of no use.
+        fail(
+          new Error(line === TRANSPORT_DENIED ? "the transport token was refused" : `the endpoint answered ${JSON.stringify(line)}`),
+          line === TRANSPORT_DENIED ? "denied" : "unknown",
+        )
+      }
+      sock.on("data", onData)
+      sock.once("close", () => {
+        if (!settled) fail(new Error("the endpoint closed the connection"), "unreachable")
       })
     })
     return this.connecting
@@ -150,22 +199,8 @@ export function readToken(profile: string = DEFAULT_PROFILE): string {
   }
 }
 
-/** True when the hub answers on its published TCP endpoint. */
-export async function probeHubEndpoint(timeoutMs = 500): Promise<boolean> {
-  const addr = readHubAddr()
-  if (!addr) return false
-  const client = new TcpClient({ addr, timeoutMs })
-  try {
-    const sock = await client.connect()
-    sock.destroy()
-    return true
-  } catch {
-    return false
-  }
-}
-
 export class HubClient {
-  private path: string
+  private endpointFile: string
   private token: string
   private timeoutMs: number
   private sock: Socket | null = null
@@ -177,67 +212,94 @@ export class HubClient {
   private closeHandlers: ((err: Error) => void)[] = []
   private closeError: Error | null = null
   private closed = false
-  private windows: boolean
+  private addrGiven: boolean
   private addr: HubAddr | null
 
   constructor(opts: HubClientOptions = {}) {
-    this.path = opts.socket ?? socketPath()
+    this.endpointFile = opts.socket ?? hubAddrPath()
     this.token = opts.token ?? readToken(opts.profile ?? DEFAULT_PROFILE)
     this.timeoutMs = opts.timeoutMs ?? 15_000
-    this.windows = opts.tcp ?? isWindows()
-    this.addr = opts.addr !== undefined ? opts.addr : this.windows ? readHubAddr() : null
+    this.addrGiven = opts.addr !== undefined && opts.addr !== null
+    this.addr = opts.addr ?? null
+  }
+
+  /** The endpoint file this client reads. */
+  get endpointPath(): string {
+    return this.endpointFile
+  }
+
+  /** The message a client gives when it cannot use the published endpoint. */
+  private endpointError(): HubError {
+    const file = readEndpointFile(this.endpointFile)
+    if (file.kind === "missing") {
+      return new HubError(
+        "unavailable",
+        `the hub has published no endpoint; ${this.endpointFile} is missing. Start the daemon with: wa daemon start`,
+      )
+    }
+    if (file.kind === "unreadable") {
+      return new HubError(
+        "unavailable",
+        `the hub endpoint file ${this.endpointFile} cannot be read: ${file.reason}. Run: wa doctor`,
+      )
+    }
+    const where = `${file.addr.host}:${file.addr.port}`
+    return new HubError(
+      "unavailable",
+      `the hub endpoint published at ${this.endpointFile} (${where}) is not answering. Repair it with: wa daemon stop && wa daemon start`,
+    )
   }
 
   private connect(): Promise<Socket> {
     if (this.closed) return Promise.reject(new HubError("unavailable", "client is closed"))
     if (this.sock) return Promise.resolve(this.sock)
     if (this.connecting) return this.connecting
-    if (this.windows) {
-      // Windows: the daemon publishes a loopback TCP endpoint in an address
-      // file; there is no unix socket to connect to.
-      if (!this.addr) {
-        return Promise.reject(
-          new HubError("unavailable", `the hub has published no address; ${hubAddrPath()} is missing`),
-        )
-      }
-      const tcp = new TcpClient({ addr: this.addr, timeoutMs: this.timeoutMs })
-      this.connecting = tcp.connect().then(
-        (sock) => {
-          // The socket is this client's connection: requests are written to it
-          // and closing the client has to close it, otherwise the process
-          // keeps a handle open and never exits.
-          this.sock = sock
-          sock.setEncoding("utf8")
-          sock.on("data", (chunk: string) => this.onData(chunk))
-          sock.on("error", (err) => this.handleClose(new HubError("unavailable", `hub socket error: ${err.message}`)))
-          sock.on("close", () => this.handleClose(new HubError("unavailable", "hub closed the connection")))
-          return sock
-        },
-        (err: Error) => {
-          this.connecting = null
-          throw err
-        },
-      )
-      return this.connecting
+    const addr = this.addrGiven ? this.addr : readHubAddr(this.endpointFile)
+    if (!addr) {
+      return Promise.reject(this.endpointError())
     }
-    this.connecting = new Promise<Socket>((resolve, reject) => {
-      const sock = connect({ path: this.path })
-      sock.setEncoding("utf8")
-      const fail = (err: Error) => {
-        this.connecting = null
-        reject(new HubError("unavailable", `cannot reach hub at ${this.path}: ${err.message}`))
-      }
-      sock.once("error", fail)
-      sock.once("connect", () => {
+    const tcp = new TcpClient({ addr, timeoutMs: this.timeoutMs })
+    this.connecting = tcp.connect().then(
+      (sock) => {
+        // The connection is this client's connection: requests are written to
+        // it and closing the client has to close it, otherwise the process
+        // keeps a handle open and never exits.
         this.sock = sock
-        this.connecting = null
         sock.on("data", (chunk: string) => this.onData(chunk))
-        sock.on("error", (err) => this.handleClose(new HubError("unavailable", `hub socket error: ${err.message}`)))
+        sock.on("error", (err) => this.handleClose(new HubError("unavailable", `hub connection error: ${err.message}`)))
         sock.on("close", () => this.handleClose(new HubError("unavailable", "hub closed the connection")))
-        resolve(sock)
-      })
-    })
+        return sock
+      },
+      (err: Error) => {
+        this.connecting = null
+        throw this.transportFailure(err)
+      },
+    )
     return this.connecting
+  }
+
+  /**
+   * The message a client gives when the published endpoint cannot be used.
+   *
+   * The path it looked at is named, and so is the command that repairs the
+   * state. A bare "connection refused" is not an answer a user can act on.
+   */
+  private transportFailure(err: Error): HubError {
+    if (err instanceof HubError && err.reason === "denied") {
+      return new HubError(
+        "unavailable",
+        `the hub endpoint published at ${this.endpointFile} refused the transport token: the port belongs to something that is not wa. Repair it with: wa daemon stop && wa daemon start`,
+        "denied",
+      )
+    }
+    const file = readEndpointFile(this.endpointFile)
+    const where = file.kind === "published" ? ` (${file.addr.host}:${file.addr.port})` : ""
+    const detail = err.message
+    return new HubError(
+      "unavailable",
+      `the hub endpoint published at ${this.endpointFile}${where} is not answering: ${detail}. Repair it with: wa daemon stop && wa daemon start`,
+      "unreachable",
+    )
   }
 
   private onData(chunk: string) {

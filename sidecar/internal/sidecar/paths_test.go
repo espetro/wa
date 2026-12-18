@@ -47,24 +47,6 @@ func TestWindowsSessionDB(t *testing.T) {
 	}
 }
 
-func TestWindowsRuntimeDirHasNoUid(t *testing.T) {
-	p := windowsPaths()
-	got := p.RuntimeDir()
-	if got == "" {
-		t.Fatal("RuntimeDir() is empty")
-	}
-	// The uid based name would be wa--1 on Windows and wa-0 in the hub.
-	for _, bad := range []string{"wa--1", "wa-0"} {
-		if got == bad {
-			t.Fatalf("RuntimeDir() = %q, it must not be keyed on a uid", got)
-		}
-	}
-	want := `C:\Users\u\AppData\Local\wa\runtime\u`
-	if got != want {
-		t.Fatalf("RuntimeDir() = %q, want %q", got, want)
-	}
-}
-
 func TestWindowsUserNameFallsBackToUser(t *testing.T) {
 	p := windowsPaths()
 	p.Env = map[string]string{"USER": "someone"}
@@ -91,21 +73,18 @@ func TestUnixPathsAreUnchanged(t *testing.T) {
 	if got, want := p.StateDir(), "/home/u/.local/state/wa"; got != want {
 		t.Fatalf("StateDir() = %q, want %q", got, want)
 	}
-	if got, want := p.RuntimeDir(), "/run/user/1000/wa"; got != want {
-		t.Fatalf("RuntimeDir() = %q, want %q", got, want)
-	}
-	if got, want := p.SocketPath(), "/run/user/1000/wa/sidecar.sock"; got != want {
-		t.Fatalf("SocketPath() = %q, want %q", got, want)
+	if got, want := p.AddrFile(), "/home/u/.local/state/wa/sidecar.addr"; got != want {
+		t.Fatalf("AddrFile() = %q, want %q", got, want)
 	}
 	if got, want := p.SessionDB(), "/home/u/.local/state/wa/session.db"; got != want {
 		t.Fatalf("SessionDB() = %q, want %q", got, want)
 	}
 }
 
-func TestSocketPathOverrideWins(t *testing.T) {
+func TestAddrFileOverrideWins(t *testing.T) {
 	p := windowsPaths()
-	p.Env["WA_SIDECAR_SOCKET"] = `C:\custom\sidecar.sock`
-	if got, want := p.SocketPath(), `C:\custom\sidecar.sock`; got != want {
-		t.Fatalf("SocketPath() = %q, want %q", got, want)
+	p.Env["WA_SIDECAR_ADDR"] = `C:\custom\sidecar.addr`
+	if got, want := p.AddrFile(), `C:\custom\sidecar.addr`; got != want {
+		t.Fatalf("AddrFile() = %q, want %q", got, want)
 	}
 }

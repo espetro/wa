@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { WaSidecar } from "../../src/adapters/wa-sidecar.ts"
 import { HubClient } from "../../src/cli/hubclient.ts"
 import { Daemon } from "../../src/daemon/daemon.ts"
-import { UnixSocketTransport } from "../../src/daemon/transport.ts"
+import { TcpTransport } from "../../src/daemon/transport.ts"
 
 const ROOT = resolve(import.meta.dirname, "../../..")
 const MAIN = resolve(ROOT, "hub/src/cli/main.ts")
@@ -44,15 +44,15 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
   const stateDir = join(dir, "state")
   const runtimeDir = join(dir, "run")
   const sidecarBin = join(dir, "wa-sidecar")
-  const sidecarSock = join(runtimeDir, "sidecar.sock")
-  const hubSock = join(runtimeDir, "hub.sock")
+  const sidecarAddr = join(runtimeDir, "sidecar.addr")
+  const hubAddr = join(runtimeDir, "hub.addr")
   const sessionDb = join(stateDir, "session.db")
   const env = {
     XDG_STATE_HOME: stateDir,
     XDG_RUNTIME_DIR: runtimeDir,
     XDG_CONFIG_HOME: join(dir, "cfg"),
-    WA_SOCKET: hubSock,
-    WA_SIDECAR_SOCKET: sidecarSock,
+    WA_HUB_ADDR: hubAddr,
+    WA_SIDECAR_ADDR: sidecarAddr,
     WA_SESSION_DB: sessionDb,
     WA_AUTOSTART: "0",
   }
@@ -68,13 +68,13 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     chmodSync(sidecarBin, 0o755)
 
     // Seed synthetic conversations/messages without any WhatsApp network.
-    sidecar = spawn(sidecarBin, ["serve", "--socket", sidecarSock, "--session-db", sessionDb], {
+    sidecar = spawn(sidecarBin, ["serve", "--addr-file", sidecarAddr, "--session-db", sessionDb], {
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     })
     const deadline = Date.now() + 5000
-    while (!existsSync(sidecarSock) && Date.now() < deadline) await sleep(50)
-    assert.ok(existsSync(sidecarSock), "sidecar socket did not appear")
+    while (!existsSync(sidecarAddr) && Date.now() < deadline) await sleep(50)
+    assert.ok(existsSync(sidecarAddr), "the sidecar published no endpoint file")
 
     // Seed the metadata DB through the sidecar's own schema using a second
     // short-lived sidecar process after stopping the first (SQLite is single-writer).
@@ -91,16 +91,16 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     ], { encoding: "utf8" })
     assert.equal(seed.status, 0, seed.stderr)
 
-    sidecar = spawn(sidecarBin, ["serve", "--socket", sidecarSock, "--session-db", sessionDb], {
+    sidecar = spawn(sidecarBin, ["serve", "--addr-file", sidecarAddr, "--session-db", sessionDb], {
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     })
     await sleep(150)
 
     daemon = await Daemon.create({
-      transport: new UnixSocketTransport(),
-      socketPath: hubSock,
-      network: async () => new WaSidecar({ path: sidecarSock }),
+      transport: new TcpTransport(),
+      endpoint: hubAddr,
+      network: async () => new WaSidecar({ path: sidecarAddr }),
       stateDir,
     })
     await daemon.listen()
@@ -135,7 +135,7 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     assert.notEqual(send.code, 0)
     assert.match(send.stderr, /read-only/)
 
-    const client = new HubClient({ socket: hubSock, token })
+    const client = new HubClient({ socket: hubAddr, token })
     const st = (await client.call("status")) as { connected: boolean; send_allowed: boolean }
     assert.equal(st.connected, false)
     assert.equal(st.send_allowed, false)

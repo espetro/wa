@@ -1,12 +1,22 @@
-// A fake hub speaking docs/PROTOCOL.md over a unix socket, for the CLI tests.
-// No daemon, no network, no WhatsApp: it answers a fixed set of methods.
+// A fake hub speaking docs/PROTOCOL.md over a published loopback endpoint,
+// for the CLI tests. No daemon, no network, no WhatsApp: it answers a fixed
+// set of methods.
+//
+// The fake hub is a TCP server that publishes its host, its port and a
+// transport token in an endpoint file, the same way the real daemon does. The
+// endpoint file is the only source of truth for where the fake hub listens:
+// `path` is that file.
 
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer, type Server, type Socket } from "node:net"
+import type { AddressInfo } from "node:net"
 
 export const TOKEN = "test-token"
+
+/** The transport token the fake hub publishes in its endpoint file. */
+export const TRANSPORT_TOKEN = "fake-hub-transport-token"
 
 export interface FakeHubOptions {
   /** Methods that answer with `{ code, message }` instead of a result. */
@@ -24,8 +34,11 @@ export interface FakeHubOptions {
 }
 
 export interface FakeHub {
+  /** The endpoint file the fake hub publishes its loopback endpoint in. */
   path: string
   dir: string
+  /** The host and the port the fake hub listens on. */
+  endpoint: { host: string; port: number }
   /** The requests the fake hub received, in order. */
   requests: { method: string; params: Record<string, unknown>; auth: string | undefined }[]
   /** Push an event to every subscribed client. */
@@ -62,7 +75,7 @@ const DRAFTS = [
 
 export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> {
   const dir = mkdtempSync(join(tmpdir(), "wa-fake-hub-"))
-  const path = join(dir, "hub.sock")
+  const path = join(dir, "hub.addr")
   const requests: FakeHub["requests"] = []
   const subscribers = new Set<Socket>()
   const errors = opts.errors ?? {}
@@ -73,6 +86,7 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
   const server: Server = createServer((sock) => {
     sockets.add(sock)
     let buf = ""
+    let handshakeDone = false
     sock.setEncoding("utf8")
     sock.on("data", (chunk: string) => {
       buf += chunk
@@ -80,7 +94,19 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
       while (nl >= 0) {
         const line = buf.slice(0, nl)
         buf = buf.slice(nl + 1)
-        if (line.trim()) handle(sock, line)
+        if (!handshakeDone) {
+          // The transport token opens the connection: a wrong one is refused
+          // before the client may speak the protocol.
+          handshakeDone = true
+          if (line.trim() !== `token ${TRANSPORT_TOKEN}`) {
+            sock.write("denied\n")
+            sock.destroy()
+            return
+          }
+          sock.write("ok\n")
+        } else if (line.trim()) {
+          handle(sock, line)
+        }
         nl = buf.indexOf("\n")
       }
     })
@@ -169,11 +195,16 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
     }
   }
 
-  await new Promise<void>((resolveListen) => server.listen(path, resolveListen))
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen))
+  const address = server.address() as AddressInfo
+  // The endpoint file is the only source of truth for where the fake hub
+  // listens: the port and the transport token are in it.
+  writeFileSync(path, `host=127.0.0.1\nport=${address.port}\ntoken=${TRANSPORT_TOKEN}\n`, { mode: 0o600 })
 
   return {
     path,
     dir,
+    endpoint: { host: "127.0.0.1", port: address.port },
     requests,
     push(event: Record<string, unknown>) {
       for (const sock of subscribers) sock.write(JSON.stringify(event) + "\n")

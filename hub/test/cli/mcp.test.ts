@@ -133,7 +133,7 @@ test("MCP tools/call maps hub denied errors to isError", async () => {
 
 test("MCP stdio end-to-end: `wa mcp` over pipes", async () => {
   await withHub({}, async (hub) => {
-    const proc = spawnCli(["mcp", "--profile", "reader"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN }, { stdin: "pipe" })
+    const proc = spawnCli(["mcp", "--profile", "reader"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }, { stdin: "pipe" })
     const { child } = proc
     try {
       const responses = new Map<number, Record<string, unknown>>()

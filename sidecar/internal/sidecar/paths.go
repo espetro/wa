@@ -1,7 +1,6 @@
 package sidecar
 
 import (
-	"fmt"
 	"os"
 	"path"
 	"runtime"
@@ -95,41 +94,14 @@ func (p Paths) StateDir() string {
 	return joinPath(p.Platform, p.Home, ".local", "state", "wa")
 }
 
-// RuntimeDir returns the per-user runtime directory that holds the socket.
-//
-// On Windows there is no uid: os.Getuid returns -1 there, so every account
-// would share one directory. The user name is what tells them apart.
-func (p Paths) RuntimeDir() string {
-	if p.isWindows() {
-		return joinPath(p.Platform, p.StateDir(), "runtime", p.UserName())
-	}
-	if dir := p.get("XDG_RUNTIME_DIR"); dir != "" {
-		return joinPath(p.Platform, dir, "wa")
-	}
-	return joinPath(p.Platform, p.Temp, fmt.Sprintf("wa-%d", os.Getuid()))
-}
-
-// SocketPath returns the sidecar socket path. WA_SIDECAR_SOCKET wins; else
-// the runtime dir's sidecar.sock.
-func (p Paths) SocketPath() string {
-	if s := p.get("WA_SIDECAR_SOCKET"); s != "" {
-		return s
-	}
-	return joinPath(p.Platform, p.RuntimeDir(), "sidecar.sock")
-}
-
 // AddrFile returns the sidecar's published loopback endpoint file.
 //
-// WA_SIDECAR_ADDR wins. On Windows the file is <state dir>/sidecar.addr,
-// because a Windows socket has no 0600 mode and the token in the file is
-// the access control. On the platforms that serve a unix socket the file is
-// empty: the socket's mode is the access control there.
+// WA_SIDECAR_ADDR wins; else the file is <state dir>/sidecar.addr. The file
+// holds the loopback host, the port and the transport token, and it is the
+// only source of truth for where the sidecar listens.
 func (p Paths) AddrFile() string {
 	if s := p.get("WA_SIDECAR_ADDR"); s != "" {
 		return s
-	}
-	if !p.isWindows() {
-		return ""
 	}
 	return joinPath(p.Platform, p.StateDir(), "sidecar.addr")
 }

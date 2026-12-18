@@ -113,8 +113,8 @@ test("wa daemon stop refuses to kill an unrelated pid from a stale hub.pid", asy
       XDG_STATE_HOME: stateDir,
       XDG_RUNTIME_DIR: join(dir, "run"),
       XDG_CONFIG_HOME: join(dir, "cfg"),
-      WA_SOCKET: join(dir, "run", "hub.sock"),
-      WA_SIDECAR_SOCKET: join(dir, "run", "sidecar.sock"),
+      WA_HUB_ADDR: join(dir, "run", "hub.addr"),
+      WA_SIDECAR_ADDR: join(dir, "run", "sidecar.addr"),
       WA_SESSION_DB: join(dir, "session.db"),
     })
     assert.equal(res.code, 0)
@@ -143,8 +143,8 @@ test("wa daemon stop refuses to kill a non-wa Node process ending in daemon run"
       XDG_STATE_HOME: stateDir(dir),
       XDG_RUNTIME_DIR: join(dir, "run"),
       XDG_CONFIG_HOME: join(dir, "cfg"),
-      WA_SOCKET: join(dir, "run", "hub.sock"),
-      WA_SIDECAR_SOCKET: join(dir, "run", "sidecar.sock"),
+      WA_HUB_ADDR: join(dir, "run", "hub.addr"),
+      WA_SIDECAR_ADDR: join(dir, "run", "sidecar.addr"),
       WA_SESSION_DB: join(dir, "session.db"),
     })
     assert.equal(res.code, 0)
@@ -173,8 +173,8 @@ test("wa daemon stop refuses to kill an unrelated pid from a stale hub.pid", asy
           XDG_STATE_HOME: stateDir,
           XDG_RUNTIME_DIR: join(dir, "run"),
           XDG_CONFIG_HOME: join(dir, "cfg"),
-          WA_SOCKET: join(dir, "run", "hub.sock"),
-          WA_SIDECAR_SOCKET: join(dir, "run", "sidecar.sock"),
+          WA_HUB_ADDR: join(dir, "run", "hub.addr"),
+          WA_SIDECAR_ADDR: join(dir, "run", "sidecar.addr"),
           WA_SESSION_DB: join(dir, "session.db"),
         },
         stdio: ["ignore", "pipe", "pipe"],
@@ -209,8 +209,8 @@ test("wa daemon stop removes a pid file whose process is already gone", async ()
           XDG_STATE_HOME: stateDir(dir),
           XDG_RUNTIME_DIR: join(dir, "run"),
           XDG_CONFIG_HOME: join(dir, "cfg"),
-          WA_SOCKET: join(dir, "run", "hub.sock"),
-          WA_SIDECAR_SOCKET: join(dir, "run", "sidecar.sock"),
+          WA_HUB_ADDR: join(dir, "run", "hub.addr"),
+          WA_SIDECAR_ADDR: join(dir, "run", "sidecar.addr"),
           WA_SESSION_DB: join(dir, "session.db"),
         },
         stdio: ["ignore", "pipe", "pipe"],

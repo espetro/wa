@@ -10,7 +10,7 @@ import { Client, expectCode, setup, teardown } from "./helpers.ts"
 test("only the human may stop the daemon", async () => {
   const rig = await setup()
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     await expectCode(c.request("daemon.stop"), "denied")
     await expectCode(c.request("daemon.stop", {}, "wrong-token"), "denied")
     c.close()
@@ -27,7 +27,7 @@ test("the human's stop request is answered and reaches the owner", async () => {
     },
   })
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const res = (await c.request("daemon.stop", {}, rig.humanToken)) as { stopping: boolean }
     assert.equal(res.stopping, true)
     c.close()

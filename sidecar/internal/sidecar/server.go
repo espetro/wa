@@ -1,5 +1,9 @@
-// Package sidecar implements wa's whatsmeow backend: a Unix-socket NDJSON
+// Package sidecar implements wa's whatsmeow backend: a loopback TCP NDJSON
 // server (docs/SIDECAR.md) plus an 8-character pairing-code / QR flow.
+//
+// The server binds 127.0.0.1 on a free port and publishes the host, the port
+// and a transport token in an endpoint file. Every connection presents the
+// token before it may speak the protocol.
 //
 // Session and message metadata live in wa-owned paths under XDG_STATE_HOME/wa
 // (or ~/Library/Application Support/wa on macOS). It never reads or writes
@@ -17,7 +21,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
@@ -38,17 +41,9 @@ import (
 // Version is stamped at build time via -ldflags.
 var Version = "0.1.0-dev"
 
-// SocketPath returns the sidecar socket path. WA_SIDECAR_SOCKET wins; else
-// $XDG_RUNTIME_DIR/wa/sidecar.sock, else $TMPDIR/wa-<uid>/sidecar.sock.
-// On Windows the runtime dir is per user under the state dir.
-func SocketPath() string {
-	return DefaultPaths().SocketPath()
-}
-
 // DefaultAddrFile returns the sidecar's published loopback endpoint file.
 //
-// It is empty on macOS and Linux, where the sidecar serves a unix socket,
-// and <state dir>/sidecar.addr on Windows.
+// It is <state dir>/sidecar.addr unless WA_SIDECAR_ADDR says otherwise.
 func DefaultAddrFile() string {
 	return DefaultPaths().AddrFile()
 }
@@ -65,17 +60,14 @@ func DefaultSessionDB() string {
 
 // Config configures a Server.
 type Config struct {
-	SocketPath  string
 	SessionDB   string
 	AllowSend   bool
 	SendsPerMin int
 	Debug       bool
 	LogOut      io.Writer
 	Now         func() time.Time
-	// AddrFile, when set, makes the server serve a loopback TCP endpoint and
-	// publish its port and token in that file instead of serving a unix
-	// socket. It is empty on macOS and Linux, where the socket's 0600 mode
-	// is the access control.
+	// AddrFile is the file the server publishes its loopback endpoint in.
+	// It holds the host, the port and the transport token.
 	AddrFile string
 }
 
@@ -95,8 +87,7 @@ type Server struct {
 	reconnecting bool
 	stopping     bool
 	sessionDB    string
-	// token is the transport token of the loopback endpoint; empty on a
-	// unix socket.
+	// token is the transport token of the loopback endpoint.
 	token string
 	// done is closed when the server has been asked to stop.
 	done     chan struct{}
@@ -112,8 +103,8 @@ type Server struct {
 
 // New creates a Server (does not open the session or listen yet).
 func New(cfg Config) *Server {
-	if cfg.SocketPath == "" {
-		cfg.SocketPath = SocketPath()
+	if cfg.AddrFile == "" {
+		cfg.AddrFile = DefaultAddrFile()
 	}
 	if cfg.SessionDB == "" {
 		cfg.SessionDB = DefaultSessionDB()
@@ -189,55 +180,17 @@ func (s *Server) Open(ctx context.Context) error {
 
 // Start connects to WhatsApp (if paired) and starts listening.
 func (s *Server) Start(ctx context.Context) error {
-	if s.cfg.AddrFile != "" {
-		return s.startTCP(ctx)
-	}
-	return s.startUnix(ctx)
-}
-
-// startUnix serves the NDJSON protocol on a unix socket.
-//
-// The socket's 0600 mode is the access control: only the user can open it.
-func (s *Server) startUnix(ctx context.Context) error {
-	if err := os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700); err != nil {
-		return err
-	}
-	// Only unlink a stale socket file: if another live sidecar owns the path,
-	// refuse to hijack it.
-	if _, err := os.Stat(s.cfg.SocketPath); err == nil {
-		if c, derr := net.DialTimeout("unix", s.cfg.SocketPath, 300*time.Millisecond); derr == nil {
-			_ = c.Close()
-			return fmt.Errorf("sidecar socket %s is already in use", s.cfg.SocketPath)
-		}
-		_ = os.Remove(s.cfg.SocketPath)
-	}
-	ln, err := net.Listen("unix", s.cfg.SocketPath)
-	if err != nil {
-		return err
-	}
-	if runtime.GOOS != "windows" {
-		// Windows has no POSIX modes: a 0600 chmod there only toggles the
-		// read-only attribute, and the per-user directory ACL is the access
-		// control.
-		_ = os.Chmod(s.cfg.SocketPath, 0o600)
-	}
-	s.mu.Lock()
-	s.ln = ln
-	s.mu.Unlock()
-	go s.accept()
-	s.connectIfPaired(ctx)
-	return nil
+	return s.startTCP(ctx)
 }
 
 // startTCP serves the NDJSON protocol on a loopback TCP endpoint.
 //
-// Windows has no unix socket to serve on, so the sidecar binds 127.0.0.1 on
-// an ephemeral port and publishes the port and a per-session token in the
-// address file. A Windows socket has no 0600 mode, so the token is the
-// access control: every connection presents it before it may speak.
+// The sidecar binds 127.0.0.1 on an ephemeral port and publishes the port and
+// a per-session token in the endpoint file. A TCP port has no 0600 mode, so
+// the token is the access control: every connection presents it before it may
+// speak.
 func (s *Server) startTCP(ctx context.Context) error {
-	// Refuse to hijack a live endpoint, exactly like a live unix socket is
-	// never taken over: another sidecar owns it.
+	// Refuse to hijack a live endpoint: another sidecar owns it.
 	if addr, ok := ReadAddrFile(s.cfg.AddrFile); ok {
 		if EndpointAlive(addr, 300*time.Millisecond) {
 			return fmt.Errorf("sidecar endpoint %s:%d is already in use", addr.Host, addr.Port)
@@ -245,7 +198,7 @@ func (s *Server) startTCP(ctx context.Context) error {
 		// A stale file of a dead sidecar is not an endpoint any more.
 		_ = os.Remove(s.cfg.AddrFile)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := s.listenLoopback()
 	if err != nil {
 		return err
 	}
@@ -275,6 +228,41 @@ func (s *Server) startTCP(ctx context.Context) error {
 	return nil
 }
 
+// listenLoopback binds 127.0.0.1 on a free port.
+//
+// The port is chosen by the operating system, so a port taken by another
+// process is never mistaken for wa: the token check is what makes that safe,
+// and the published endpoint file is the only source of truth for the port.
+// A failed bind is retried a bounded number of times before it is reported.
+func (s *Server) listenLoopback() (net.Listener, error) {
+	const attempts = 5
+	var err error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		var ln net.Listener
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			return ln, nil
+		}
+		s.logRefusal(fmt.Sprintf("the loopback bind failed (attempt %d/%d): %v", attempt, attempts, err))
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("the sidecar could not bind a loopback port after %d attempts: %w", attempts, err)
+}
+
+// logRefusal writes a refusal to the log writer.
+//
+// A refused connection is always logged: the token is the access control, and
+// a refusal means that something on the port is not this sidecar.
+func (s *Server) logRefusal(reason string) {
+	s.mu.RLock()
+	out := s.cfg.LogOut
+	s.mu.RUnlock()
+	if out == nil {
+		return
+	}
+	fmt.Fprintf(out, "sidecar: refused a connection: %s\n", reason)
+}
+
 // connectIfPaired connects to WhatsApp when the device is already linked.
 func (s *Server) connectIfPaired(ctx context.Context) {
 	s.mu.RLock()
@@ -299,18 +287,14 @@ func (s *Server) Close() {
 	client := s.client
 	container := s.container
 	meta := s.meta
-	sock := s.cfg.SocketPath
 	s.mu.Unlock()
 
 	if ln != nil {
 		_ = ln.Close()
-		_ = os.Remove(sock)
 	}
-	if s.cfg.AddrFile != "" {
-		// The published endpoint is gone with the listener: a client that
-		// reads it now finds a dead port.
-		RemoveAddrFile(s.cfg.AddrFile)
-	}
+	// The published endpoint is gone with the listener: a client that reads
+	// it now finds a dead port.
+	RemoveAddrFile(s.cfg.AddrFile)
 	if client != nil {
 		client.Disconnect()
 	}
@@ -366,9 +350,9 @@ type Request struct {
 	ID     any             `json:"id,omitempty"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params,omitempty"`
-	// Auth is the transport token. The loopback endpoint has no 0600 mode
-	// to keep it private, so every request repeats the token the
-	// connection already presented.
+	// Auth is the transport token. The loopback endpoint has no 0600 mode to
+	// keep it private, so every request repeats the token the connection
+	// already presented.
 	Auth string `json:"auth,omitempty"`
 }
 
@@ -395,21 +379,25 @@ func (s *Server) serve(nc net.Conn) {
 	s.mu.RLock()
 	token := s.token
 	s.mu.RUnlock()
-	var source io.Reader = nc
-	if token != "" {
-		// The transport token is the access control of the loopback
-		// endpoint: a connection that does not present it is dropped
-		// before it may speak the protocol.
-		br := bufio.NewReader(nc)
-		line, err := br.ReadString('\n')
-		if err != nil {
-			return
-		}
-		if !ValidHandshake(line, token) {
-			return
-		}
-		source = br
+	// The transport token is the access control of the loopback endpoint: a
+	// connection that does not present it is dropped before it may speak the
+	// protocol, and the refusal is logged.
+	br := bufio.NewReader(nc)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		return
 	}
+	if !ValidHandshake(line, token) {
+		s.logRefusal("the transport token was missing or wrong")
+		_, _ = nc.Write([]byte(TransportDenied + "\n"))
+		return
+	}
+	// The answer to the handshake tells the client that the token was
+	// accepted. It is not part of the NDJSON framing: a client ignores it.
+	if _, err := nc.Write([]byte(TransportOK + "\n")); err != nil {
+		return
+	}
+	var source io.Reader = br
 	c := &conn{enc: json.NewEncoder(nc)}
 	var cancels []func()
 	defer func() {
@@ -423,7 +411,7 @@ func (s *Server) serve(nc net.Conn) {
 		if err := dec.Decode(&req); err != nil {
 			return
 		}
-		if token != "" && req.Auth != token {
+		if req.Auth != token {
 			c.write(Response{ID: req.ID, Error: "invalid transport token"})
 			return
 		}
@@ -625,7 +613,7 @@ func (s *Server) Pair(ctx context.Context, opts PairOptions, emit func(PairEvent
 			case "timeout":
 				once.Do(func() { done <- errors.New("pairing timed out; run `wa pair` again") })
 			case "error":
-				once.Do(func() { done <- fmt.Errorf("pairing: %w", item.Error) })
+				once.Do(func() { done <- fmt.Errorf("pairing: %v", item.Error) })
 			}
 		}
 	}()

@@ -1,11 +1,24 @@
-// The Windows path mapping, asserted on any host.
+// The path mapping, asserted on any host.
 //
 // The platform and the environment are stated explicitly, so these tests say
-// what Windows would produce without needing a Windows host.
+// what a platform would produce without needing a host of that platform.
+//
+// There is no socket path and no runtime dir any more: every platform
+// publishes a loopback endpoint in a file under the state dir.
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { configDir, pathContext, profilesPath, runtimeDir, sidecarSocketPath, socketPath, stateDir, tokenPath, type PathContext } from "../../src/cli/paths.ts"
+import {
+  configDir,
+  hubAddrPath,
+  pathContext,
+  profilesPath,
+  sidecarAddrPath,
+  socketPath,
+  stateDir,
+  tokenPath,
+  type PathContext,
+} from "../../src/cli/paths.ts"
 
 function windows(env: Record<string, string | undefined> = {}): PathContext {
   return pathContext({
@@ -41,22 +54,39 @@ test("paths: Windows falls back to the home directory when %APPDATA% is unset", 
   assert.equal(configDir(ctx), "C:\\Users\\u\\AppData\\Roaming\\wa")
 })
 
-test("paths: Windows keys the runtime dir on the user name, never on a uid", () => {
+test("paths: Windows publishes the endpoints in the state dir, not in a runtime dir", () => {
   const ctx = windows()
-  assert.equal(runtimeDir(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u")
-  assert.equal(socketPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\hub.sock")
-  assert.equal(sidecarSocketPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\u\\sidecar.sock")
-  // `wa-0` and `wa--1` are the uid based names every Windows account would
-  // have shared.
-  for (const path of [runtimeDir(ctx), socketPath(ctx), sidecarSocketPath(ctx)]) {
+  assert.equal(hubAddrPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\hub.addr")
+  assert.equal(sidecarAddrPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\sidecar.addr")
+  // The legacy name points at the same file: it is an endpoint file, not a
+  // socket.
+  assert.equal(socketPath(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\hub.addr")
+  for (const path of [hubAddrPath(ctx), sidecarAddrPath(ctx)]) {
     assert.equal(path.includes("wa-0"), false)
     assert.equal(path.includes("wa--1"), false)
+    assert.equal(path.includes("runtime"), false)
   }
 })
 
-test("paths: Windows falls back to USER when USERNAME is unset", () => {
-  const ctx = windows({ USERNAME: undefined, USER: "someone" })
-  assert.equal(runtimeDir(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\runtime\\someone")
+test("paths: the endpoint files can be pointed elsewhere", () => {
+  const ctx = windows({ WA_HUB_ADDR: "C:\\custom\\hub.addr", WA_SIDECAR_ADDR: "C:\\custom\\sidecar.addr" })
+  assert.equal(hubAddrPath(ctx), "C:\\custom\\hub.addr")
+  assert.equal(sidecarAddrPath(ctx), "C:\\custom\\sidecar.addr")
+})
+
+test("paths: the legacy socket env names point at the endpoint files", () => {
+  const ctx = windows({ WA_SOCKET: "C:\\legacy\\hub.addr", WA_SIDECAR_SOCKET: "C:\\legacy\\sidecar.addr" })
+  assert.equal(hubAddrPath(ctx), "C:\\legacy\\hub.addr")
+  assert.equal(sidecarAddrPath(ctx), "C:\\legacy\\sidecar.addr")
+  // The explicit names win over the legacy ones.
+  const explicit = windows({
+    WA_SOCKET: "C:\\legacy\\hub.addr",
+    WA_SIDECAR_SOCKET: "C:\\legacy\\sidecar.addr",
+    WA_HUB_ADDR: "C:\\new\\hub.addr",
+    WA_SIDECAR_ADDR: "C:\\new\\sidecar.addr",
+  })
+  assert.equal(hubAddrPath(explicit), "C:\\new\\hub.addr")
+  assert.equal(sidecarAddrPath(explicit), "C:\\new\\sidecar.addr")
 })
 
 test("paths: the unix mapping is unchanged", () => {
@@ -70,4 +100,6 @@ test("paths: the unix mapping is unchanged", () => {
   assert.equal(configDir(ctx), "/home/u/.config/wa")
   assert.equal(profilesPath(ctx), "/home/u/.config/wa/profiles.json")
   assert.equal(tokenPath("reader", ctx), "/home/u/.local/state/wa/reader.token")
+  assert.equal(hubAddrPath(ctx), "/home/u/.local/state/wa/hub.addr")
+  assert.equal(sidecarAddrPath(ctx), "/home/u/.local/state/wa/sidecar.addr")
 })

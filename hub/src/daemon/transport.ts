@@ -1,13 +1,22 @@
-// Transport: the daemon's only I/O edge. Unix socket NDJSON today; a named
-// pipe or loopback transport can implement the same interface later.
+// The transport: the daemon's only I/O edge.
+//
+// One transport everywhere: a loopback TCP endpoint. The daemon binds
+// 127.0.0.1 on a free port and publishes the host, the port and a transport
+// token in an endpoint file. Every connection presents the token as its first
+// line; the NDJSON framing starts after it, so the framing does not change.
+//
+// There is no socket path any more. A socket file can be deleted under a live
+// listener, and then every connect fails while the process still looks
+// healthy. A published port has no such failure mode.
 
-import { rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { connect, createServer } from "node:net"
 import type { Server, Socket } from "node:net"
 import { randomBytes } from "node:crypto"
 import { chmodSecure, mkdirSecure } from "../platform.ts"
 import {
+  TRANSPORT_DENIED,
+  TRANSPORT_OK,
   parseHandshake,
   readHubAddr,
   removeHubAddr,
@@ -45,7 +54,7 @@ class SocketConn implements Conn {
   constructor(socket: Socket, ownsData = true) {
     this.socket = socket
     if (ownsData) {
-      socket.on("data", (chunk: Buffer | string) => this.feed(chunk.toString("utf8")))
+      socket.on("data", (chunk: Buffer | string) => this.push(chunk.toString("utf8")))
     }
     const onEnd = () => {
       if (this.closedFlag) return
@@ -56,12 +65,11 @@ class SocketConn implements Conn {
     socket.on("error", () => {})
   }
 
-  /** Deliver bytes that arrived before the connection was handed over. */
+  /**
+   * Deliver bytes, either from the socket or from the owner of a connection
+   * that read its handshake first.
+   */
   push(text: string): void {
-    this.feed(text)
-  }
-
-  private feed(text: string): void {
     this.buf += text
     for (;;) {
       const idx = this.buf.indexOf("\n")
@@ -93,63 +101,11 @@ class SocketConn implements Conn {
   }
 }
 
-export class UnixSocketTransport implements Transport {
-  private server: Server | null = null
-  private conns = new Set<SocketConn>()
-  private cbs: Array<(conn: Conn) => void> = []
-
-  onConnection(cb: (conn: Conn) => void): void {
-    this.cbs.push(cb)
-  }
-
-  listen(sockPath: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      mkdirSecure(dirname(sockPath))
-      try {
-        chmodSecure(dirname(sockPath), 0o700)
-      } catch {
-        // best effort
-      }
-      try {
-        rmSync(sockPath, { force: true })
-      } catch {
-        // best effort
-      }
-      const server = createServer((socket: Socket) => {
-        const conn = new SocketConn(socket)
-        this.conns.add(conn)
-        socket.on("close", () => this.conns.delete(conn))
-        for (const cb of this.cbs) cb(conn)
-      })
-      server.once("error", reject)
-      server.listen(sockPath, () => {
-        try {
-          chmodSecure(sockPath, 0o600)
-        } catch {
-          // best effort
-        }
-        this.server = server
-        resolve()
-      })
-    })
-  }
-
-  async close(): Promise<void> {
-    for (const c of this.conns) c.close()
-    this.conns.clear()
-    const s = this.server
-    this.server = null
-    if (s) {
-      await new Promise<void>((resolve) => s.close(() => resolve()))
-    }
-  }
-}
-
 export interface TcpTransportOptions {
   /**
    * The bearer token clients must present.
    *
-   * A Windows socket has no 0600 mode, so this token plus the per-user state
+   * A TCP port has no 0600 mode, so this token plus the per-user state
    * directory is the access control. A random one is made when it is not
    * given.
    */
@@ -158,15 +114,19 @@ export interface TcpTransportOptions {
   host?: string
   /** How long a connection may take to present the token. Default 5000. */
   handshakeTimeoutMs?: number
+  /** How many times a failed bind is retried. Default 5. */
+  maxBindAttempts?: number
+  /** Where a refused connection is logged. Default: stderr. */
+  log?: (line: string) => void
 }
 
 /**
  * The loopback TCP transport.
  *
  * The daemon binds 127.0.0.1 on an ephemeral port and publishes the port and
- * its token in an address file. A client presents the token as the first
- * line of the connection; the daemon's NDJSON framing starts after it, so the
- * framing itself does not change.
+ * its token in an endpoint file. A client presents the token as the first
+ * line of the connection; a connection without the right token is refused
+ * and logged.
  */
 export class TcpTransport implements Transport {
   private server: Server | null = null
@@ -181,7 +141,7 @@ export class TcpTransport implements Transport {
     this.token = opts.token ?? randomBytes(32).toString("hex")
   }
 
-  /** The token this transport serves; it is published in the address file. */
+  /** The token this transport serves; it is published in the endpoint file. */
   get bearerToken(): string {
     return this.token
   }
@@ -199,28 +159,61 @@ export class TcpTransport implements Transport {
     if (published && (await isLive(published.host, published.port))) {
       throw new Error(`hub endpoint ${published.host}:${published.port} is already in use`)
     }
-    await new Promise<void>((resolve, reject) => {
+    const attempts = Math.max(1, this.opts.maxBindAttempts ?? 5)
+    let lastError = "unknown error"
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await this.bind(endpoint)
+        return
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e)
+        this.log(`the loopback bind failed (attempt ${attempt}/${attempts}): ${lastError}`)
+        if (attempt < attempts) await sleep(100)
+      }
+    }
+    throw new Error(`the hub could not bind a loopback port after ${attempts} attempts: ${lastError}`)
+  }
+
+  /** Bind one ephemeral port and publish it. */
+  private bind(endpoint: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
       const server = createServer((socket: Socket) => {
         this.accept(socket)
       })
-      server.once("error", reject)
-      server.listen(0, this.opts.host ?? "127.0.0.1", () => {
+      const onError = (err: Error): void => {
+        server.removeListener("listening", onListening)
+        try {
+          server.close()
+        } catch {
+          // best effort
+        }
+        reject(err)
+      }
+      const onListening = (): void => {
+        server.removeListener("error", onError)
         const address = server.address()
         const port = address && typeof address === "object" ? address.port : 0
         if (!Number.isInteger(port) || port <= 0) {
-          reject(new Error("the hub could not bind a loopback port"))
+          onError(new Error("the hub could not bind a loopback port"))
           return
         }
         try {
-          mkdirSecure(dirname(endpoint))
+          const dir = dirname(endpoint)
+          mkdirSecure(dir)
+          chmodSecure(dir, 0o700)
           writeHubAddr(endpoint, { host: this.opts.host ?? "127.0.0.1", port, token: this.token })
         } catch (e) {
-          reject(e instanceof Error ? e : new Error(String(e)))
+          onError(e instanceof Error ? e : new Error(String(e)))
           return
         }
+        // A later error must not take the process down: the server is up.
+        server.on("error", (err: Error) => this.log(`the endpoint failed: ${err.message}`))
         this.server = server
         resolve()
-      })
+      }
+      server.once("error", onError)
+      server.once("listening", onListening)
+      server.listen(0, this.opts.host ?? "127.0.0.1")
     })
   }
 
@@ -228,7 +221,7 @@ export class TcpTransport implements Transport {
     let buf = ""
     let conn: SocketConn | null = null
     let done = false
-    const timer = setTimeout(() => finish(false), this.opts.handshakeTimeoutMs ?? 5000)
+    const timer = setTimeout(() => finish(false, "no transport token before the handshake timeout"), this.opts.handshakeTimeoutMs ?? 5000)
     const onData = (chunk: Buffer | string): void => {
       if (conn !== null) {
         conn.push(chunk.toString("utf8"))
@@ -240,13 +233,21 @@ export class TcpTransport implements Transport {
       const line = buf.slice(0, idx).replace(/\r$/, "")
       const rest = buf.slice(idx + 1)
       const token = parseHandshake(line)
-      finish(token !== null && tokensEqual(token, this.token), rest)
+      finish(token !== null && tokensEqual(token, this.token), "", rest)
     }
-    const finish = (ok: boolean, rest = ""): void => {
+    const finish = (ok: boolean, detail = "", rest = ""): void => {
       if (done) return
       done = true
       clearTimeout(timer)
       if (!ok) {
+        // The token is the access control: the connection is refused, and the
+        // refusal is logged so an unknown process on the port is visible.
+        this.log(`refused a connection: ${detail || "the transport token was missing or wrong"}`)
+        try {
+          socket.write(TRANSPORT_DENIED + "\n")
+        } catch {
+          // best effort
+        }
         socket.destroy()
         return
       }
@@ -254,14 +255,21 @@ export class TcpTransport implements Transport {
       conn = created
       this.conns.add(created)
       socket.on("close", () => this.conns.delete(created))
+      try {
+        // The answer to the handshake tells the client that the token was
+        // accepted. It is not part of the NDJSON framing: a client ignores it.
+        socket.write(TRANSPORT_OK + "\n")
+      } catch {
+        // best effort
+      }
       for (const cb of this.cbs) cb(created)
       // The bytes that arrived with the handshake belong to the daemon's
       // framing, so they are delivered once the connection is handed over.
       if (rest.length > 0) created.push(rest)
     }
     socket.on("data", onData)
-    socket.on("error", () => finish(false))
-    socket.on("close", () => finish(false))
+    socket.on("error", () => finish(false, "the connection failed"))
+    socket.on("close", () => finish(false, "the connection closed before the handshake"))
   }
 
   async close(): Promise<void> {
@@ -277,6 +285,21 @@ export class TcpTransport implements Transport {
       this.addrFile = null
     }
   }
+
+  private log(line: string): void {
+    const write = this.opts.log ?? ((text: string) => {
+      try {
+        process.stderr.write(`wa hub: ${text}\n`)
+      } catch {
+        // best effort
+      }
+    })
+    write(line)
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /** True when something accepts connections on the endpoint. */

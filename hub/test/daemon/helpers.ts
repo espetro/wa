@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Socket } from "node:net"
 import { Daemon, type DaemonOptions } from "../../src/daemon/daemon.ts"
-import { UnixSocketTransport } from "../../src/daemon/transport.ts"
+import { TcpTransport } from "../../src/daemon/transport.ts"
+import { hubHandshake, readHubAddr } from "../../src/hubaddr.ts"
 import type {
   ChatSummary,
   NetEvent,
@@ -93,7 +94,8 @@ export class FakeNet implements NetworkPort {
 export interface Rig {
   dir: string
   stateDir: string
-  sockPath: string
+  /** The endpoint file the daemon publishes its loopback endpoint in. */
+  addrFile: string
   net: FakeNet
   daemon: Daemon
   humanToken: string
@@ -102,7 +104,7 @@ export interface Rig {
 export async function setup(over: Partial<DaemonOptions> = {}): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), "wa-daemon-test-"))
   const stateDir = join(dir, "state")
-  const sockPath = join(dir, "run", "hub.sock")
+  const addrFile = join(dir, "run", "hub.addr")
   const net = new FakeNet()
   net.chatsList = [
     { chat: FAMILY.id, name: FAMILY.name, group: true, unread: 2, mentioned: false, pinned: false, archived: false, lastTime: 100, preview: "hey" },
@@ -131,8 +133,8 @@ export async function setup(over: Partial<DaemonOptions> = {}): Promise<Rig> {
     },
   ]
   const daemon = await Daemon.create({
-    transport: new UnixSocketTransport(),
-    socketPath: sockPath,
+    transport: new TcpTransport(),
+    endpoint: addrFile,
     network: async () => net,
     profiles: TEST_PROFILES,
     stateDir,
@@ -142,7 +144,7 @@ export async function setup(over: Partial<DaemonOptions> = {}): Promise<Rig> {
   })
   await daemon.listen()
   const humanToken = readFileSync(join(stateDir, "human.token"), "utf8").trim()
-  return { dir, stateDir, sockPath, net, daemon, humanToken }
+  return { dir, stateDir, addrFile, net, daemon, humanToken }
 }
 
 export async function teardown(rig: Rig): Promise<void> {
@@ -199,12 +201,34 @@ export class Client {
     })
   }
 
-  static async connect(sockPath: string): Promise<Client> {
-    const sock = connect(sockPath)
+  /**
+   * Connect to the daemon over its published endpoint.
+   *
+   * The endpoint file names the port and the transport token: the token opens
+   * the connection and the NDJSON framing starts after it.
+   */
+  static async connect(addrFile: string): Promise<Client> {
+    const addr = readHubAddr(addrFile)
+    assert.ok(addr, `the daemon published no readable endpoint at ${addrFile}`)
+    const sock = connect({ host: addr.host, port: addr.port })
     await new Promise<void>((resolve, reject) => {
       sock.once("connect", resolve)
       sock.once("error", reject)
     })
+    sock.write(hubHandshake(addr.token) + "\n")
+    const answer = await new Promise<string>((resolve, reject) => {
+      let buf = ""
+      const onData = (chunk: Buffer | string): void => {
+        buf += chunk.toString("utf8")
+        const idx = buf.indexOf("\n")
+        if (idx < 0) return
+        sock.off("data", onData)
+        resolve(buf.slice(0, idx).trim())
+      }
+      sock.on("data", onData)
+      sock.once("error", reject)
+    })
+    assert.equal(answer, "ok", "the daemon refused the transport token")
     return new Client(sock)
   }
 

@@ -1,11 +1,14 @@
 package sidecar
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -89,12 +92,20 @@ func TestTCPTransportServesTheProtocol(t *testing.T) {
 	if _, err := c.Write([]byte(HandshakeLine(addr.Token) + "\n")); err != nil {
 		t.Fatal(err)
 	}
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.TrimSpace(line) != TransportOK {
+		t.Fatalf("the handshake was refused: %q", strings.TrimSpace(line))
+	}
 	enc := json.NewEncoder(c)
 	if err := enc.Encode(map[string]any{"id": 1, "method": "status", "auth": addr.Token}); err != nil {
 		t.Fatal(err)
 	}
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	dec := json.NewDecoder(c)
+	dec := json.NewDecoder(br)
 	var resp Response
 	if err := dec.Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -147,6 +158,14 @@ func TestTCPTransportRefusesARequestWithoutTheToken(t *testing.T) {
 	if _, err := c.Write([]byte(HandshakeLine(addr.Token) + "\n")); err != nil {
 		t.Fatal(err)
 	}
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.TrimSpace(line) != TransportOK {
+		t.Fatalf("the handshake was refused: %q", strings.TrimSpace(line))
+	}
 	enc := json.NewEncoder(c)
 	// The connection presented the right token, but the request does not
 	// repeat it.
@@ -154,7 +173,7 @@ func TestTCPTransportRefusesARequestWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	dec := json.NewDecoder(c)
+	dec := json.NewDecoder(br)
 	var resp Response
 	if err := dec.Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -216,39 +235,6 @@ func TestAddrFileRejectsGarbage(t *testing.T) {
 	}
 }
 
-func TestUnixSocketNeedsNoToken(t *testing.T) {
-	// The unix socket keeps its 0600 mode as the access control: no token
-	// is required there, so a request without one is served.
-	dir := shortTempDir(t)
-	sock := filepath.Join(dir, "s.sock")
-	srv := New(Config{SocketPath: sock, SessionDB: filepath.Join(dir, "session.db")})
-	if err := srv.Open(context.Background()); err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer srv.Close()
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	c, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	enc := json.NewEncoder(c)
-	if err := enc.Encode(map[string]any{"id": 1, "method": "status"}); err != nil {
-		t.Fatal(err)
-	}
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	dec := json.NewDecoder(c)
-	var resp Response
-	if err := dec.Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.Error != "" {
-		t.Fatalf("status failed on the unix socket: %s", resp.Error)
-	}
-}
-
 func TestHandshakeValidation(t *testing.T) {
 	if !ValidHandshake("token abc\n", "abc") {
 		t.Fatal("the handshake line was rejected")
@@ -277,15 +263,61 @@ func TestWindowsAddrFilePath(t *testing.T) {
 	}
 }
 
-func TestUnixAddrFileIsEmpty(t *testing.T) {
+func TestUnixAddrFileIsInTheStateDir(t *testing.T) {
 	p := Paths{
 		Platform: "linux",
 		Env:      map[string]string{"XDG_STATE_HOME": "/home/u/.local/state"},
 		Home:     "/home/u",
 		Temp:     "/tmp",
 	}
-	if got := p.AddrFile(); got != "" {
-		t.Fatalf("AddrFile() = %q, want empty on the unix platforms", got)
+	if got, want := p.AddrFile(), "/home/u/.local/state/wa/sidecar.addr"; got != want {
+		t.Fatalf("AddrFile() = %q, want %q", got, want)
+	}
+}
+
+// A connection that presents the wrong token is refused and the refusal is
+// logged: the token is the access control of the endpoint, so a refusal means
+// that something on the port is not this sidecar.
+func TestATokenRefusalIsLogged(t *testing.T) {
+	dir := shortTempDir(t)
+	addrFile := filepath.Join(dir, "sidecar.addr")
+	var log bytes.Buffer
+	srv := New(Config{
+		AddrFile:  addrFile,
+		SessionDB: filepath.Join(dir, "session.db"),
+		LogOut:    &log,
+	})
+	if err := srv.Open(context.Background()); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer srv.Close()
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	addr, ok := ReadAddrFile(addrFile)
+	if !ok {
+		t.Fatal("the sidecar published no readable address file")
+	}
+
+	c, err := net.Dial("tcp", net.JoinHostPort(addr.Host, itoa(addr.Port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte(HandshakeLine("not-the-token") + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.TrimSpace(line) != TransportDenied {
+		t.Fatalf("the server answered %q, want %q", strings.TrimSpace(line), TransportDenied)
+	}
+	if !strings.Contains(log.String(), "refused") {
+		t.Fatalf("the refusal was not logged, the log says %q", log.String())
 	}
 }
 

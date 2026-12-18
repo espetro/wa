@@ -1,25 +1,21 @@
-// Entry point: wires the daemon to the unix socket, the token/audit state
-// dir, the profiles file and an injected NetworkPort factory. WP1's real
-// adapter (hub/src/adapters/wa-sidecar.ts) plugs in via `network`.
+// Entry point: wires the daemon to the loopback TCP endpoint, the
+// token/audit state dir, the profiles file and an injected NetworkPort
+// factory. WP1's real adapter (hub/src/adapters/wa-sidecar.ts) plugs in via
+// `network`.
 
 import { existsSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import type { NetworkPort } from "../ports.ts"
 import type { RawProfile } from "../profile.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
-import { defaultSocketPath as defaultSocketPathFor, pathContext, profilesPath, stateDir } from "../cli/paths.ts"
+import { pathContext, profilesPath, stateDir } from "../cli/paths.ts"
 import { hubAddrPath } from "../hubaddr.ts"
-import { isWindows } from "../platform.ts"
 import { Daemon } from "./daemon.ts"
 import type { SendPolicy } from "./sendguard.ts"
-import { TcpTransport, UnixSocketTransport, type Transport } from "./transport.ts"
+import { TcpTransport, type Transport } from "./transport.ts"
 
 export function defaultStateDir(env: Record<string, string | undefined> = process.env): string {
   return stateDir(pathContext({ env }))
-}
-
-export function defaultSocketPath(env: Record<string, string | undefined> = process.env): string {
-  return defaultSocketPathFor(pathContext({ env }))
 }
 
 export function defaultProfilesPath(env: Record<string, string | undefined> = process.env): string {
@@ -47,7 +43,8 @@ export function sendPolicyFromEnv(env: Record<string, string | undefined> = proc
 export interface MainOptions {
   /** NetworkPort factory; the real whatsmeow adapter plugs in here. */
   network: () => Promise<NetworkPort>
-  socketPath?: string
+  /** The endpoint file to publish in. Default: `<stateDir>/hub.addr`. */
+  endpoint?: string
   stateDir?: string
   profilesPath?: string
   profiles?: Record<string, RawProfile>
@@ -61,14 +58,13 @@ export interface MainOptions {
 export async function main(opts: MainOptions): Promise<Daemon> {
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profiles = opts.profiles ?? loadProfiles(opts.profilesPath ?? defaultProfilesPath())
-  // Windows has no unix socket in the compiled runtime: the daemon serves a
-  // loopback TCP endpoint and publishes it in an address file instead.
-  const windows = isWindows()
-  const endpoint = opts.socketPath ?? (windows ? hubAddrPath() : defaultSocketPath())
-  const transport = opts.transport ?? (windows ? new TcpTransport() : new UnixSocketTransport())
+  // One transport on every platform: a loopback TCP endpoint published in an
+  // endpoint file.
+  const endpoint = opts.endpoint ?? hubAddrPath()
+  const transport = opts.transport ?? new TcpTransport()
   const daemon = await Daemon.create({
     transport,
-    socketPath: endpoint,
+    endpoint,
     network: opts.network,
     profiles,
     stateDir,
@@ -84,12 +80,11 @@ const invokedAsScript =
 
 if (invokedAsScript) {
   main({
-    // The adapter resolves the endpoint: a unix socket on macOS and Linux,
-    // the published loopback endpoint on Windows.
+    // The adapter resolves the endpoint: the published loopback endpoint.
     network: async () => new WaSidecar(),
   })
     .then((daemon) => {
-      console.log(`wa hub listening on ${daemon.socketPath}`)
+      console.log(`wa hub listening on ${daemon.endpoint}`)
       const shutdown = () => {
         void daemon.close().then(() => process.exit(0))
       }

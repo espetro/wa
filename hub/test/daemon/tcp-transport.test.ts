@@ -4,7 +4,7 @@
 // The transport is platform independent, so these run everywhere.
 
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -62,8 +62,9 @@ test("the TCP transport publishes its endpoint and speaks NDJSON", async () => {
 test("the TCP transport refuses a connection without the token", async () => {
   const dir = tmp()
   const addrFile = join(dir, "hub.addr")
-  const transport = new TcpTransport({ token: "t0ken" })
   const lines: string[] = []
+  const refusals: string[] = []
+  const transport = new TcpTransport({ token: "t0ken", log: (line) => refusals.push(line) })
   transport.onConnection((conn: Conn) => {
     conn.onLine((line) => lines.push(line))
   })
@@ -71,12 +72,30 @@ test("the TCP transport refuses a connection without the token", async () => {
     await transport.listen(addrFile)
     const addr = readHubAddr(addrFile)
     assert.ok(addr)
+    // A wrong token never opens the connection.
     const client = new TcpClient({ addr: { ...addr, token: "wrong" } })
-    const sock = await client.connect()
-    sock.write(JSON.stringify({ id: 1, method: "status" }) + "\n")
+    await assert.rejects(() => client.connect(), /token was refused/)
     await wait(150)
-    assert.deepEqual(lines, [])
+    assert.deepEqual(lines, [], "a refused connection may not speak the protocol")
+    // The refusal is logged: the token is the access control of the endpoint.
+    assert.equal(refusals.length > 0, true, "the refusal was not logged")
+    assert.match(refusals.join("\n"), /refused a connection/)
     client.close()
+  } finally {
+    await transport.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the endpoint file is private to the user", async () => {
+  const dir = tmp()
+  const addrFile = join(dir, "hub.addr")
+  const transport = new TcpTransport({ token: "t0ken" })
+  try {
+    await transport.listen(addrFile)
+    // The file holds the token, so nobody else may read it.
+    assert.equal(statSync(addrFile).mode & 0o777, 0o600)
+    assert.equal(statSync(dir).mode & 0o777, 0o700)
   } finally {
     await transport.close()
     rmSync(dir, { recursive: true, force: true })
@@ -118,7 +137,7 @@ test("the client reaches a hub over the published endpoint", async () => {
     await transport.listen(addrFile)
     const addr = readHubAddr(addrFile)
     assert.ok(addr)
-    const client = new HubClient({ addr, tcp: true, token: "client-token" })
+    const client = new HubClient({ addr, token: "client-token" })
     // The client presents the transport token, then speaks NDJSON.
     const res = (await client.call("status")) as { connected: boolean }
     assert.deepEqual(res, { connected: false })

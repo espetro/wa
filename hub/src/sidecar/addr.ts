@@ -1,34 +1,40 @@
 // The sidecar's published endpoint.
 //
-// On Windows the sidecar has no unix socket to serve on: it binds a loopback
-// TCP port and publishes the port and a per-session token in an address file,
-// the same way the hub publishes its own endpoint. A Windows socket has no
-// 0600 mode, so the token plus the per-user state directory is the access
-// control.
-//
-// On macOS and Linux the file is not used at all: the sidecar's unix socket
-// keeps its 0600 mode as the access control and needs no token.
+// The sidecar serves a loopback TCP endpoint on every platform, the same way
+// the hub does: it binds 127.0.0.1 on a free port and publishes the host,
+// the port and a transport token in an endpoint file. A TCP port has no 0600
+// mode, so the token is the access control.
 
-import { readFileSync } from "node:fs"
-import { joinFor, pathContext, stateDir, type PathContext } from "../cli/paths.ts"
-import { parseHubAddr, type HubAddr } from "../hubaddr.ts"
+import { sidecarAddrPath as sidecarAddrPathFor, pathContext, type PathContext } from "../cli/paths.ts"
+import { probeEndpoint, readEndpointFile, type EndpointState, type HubAddr } from "../hubaddr.ts"
 
-/** A published sidecar endpoint. The shape is the hub's address file shape. */
+/** A published sidecar endpoint. The shape is the hub's endpoint file shape. */
 export type SidecarAddr = HubAddr
 
-/** The address file path: `$WA_SIDECAR_ADDR`, else `<stateDir>/sidecar.addr`. */
+/** What a client can observe about the sidecar's endpoint. */
+export type SidecarEndpointState = EndpointState
+
+/** The endpoint file path: `$WA_SIDECAR_ADDR`, else `<stateDir>/sidecar.addr`. */
 export function sidecarAddrPath(ctx: PathContext = pathContext()): string {
-  const override = ctx.env.WA_SIDECAR_ADDR
-  if (override) return override
-  return joinFor(ctx, stateDir(ctx), "sidecar.addr")
+  return sidecarAddrPathFor(ctx)
 }
 
-/** Read the address file; null when there is none or it is unusable. */
+/** Read the endpoint file; null when there is none or it is unusable. */
 export function readSidecarAddr(path: string = sidecarAddrPath()): SidecarAddr | null {
-  try {
-    // The address file has the same shape as the hub's: host, port, token.
-    return parseHubAddr(readFileSync(path, "utf8"))
-  } catch {
-    return null
-  }
+  const state = readEndpointFile(path)
+  return state.kind === "published" ? state.addr : null
+}
+
+/**
+ * Look at the sidecar's published endpoint and say what a client finds there.
+ *
+ * The states are the hub's: no endpoint file, an endpoint file that names a
+ * port where nothing answers, an endpoint that refuses the token, and an
+ * endpoint that answers.
+ */
+export function probeSidecarEndpoint(
+  path: string = sidecarAddrPath(),
+  opts: { timeoutMs?: number } = {},
+): Promise<SidecarEndpointState> {
+  return probeEndpoint(path, opts)
 }

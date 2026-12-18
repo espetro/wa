@@ -1,13 +1,12 @@
-// `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its socket is down.
+// `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its endpoint is down.
 
 import { spawn, execFileSync } from "node:child_process"
 import { closeSync, existsSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
-import { connect } from "node:net"
 import { isAbsolute, join, resolve } from "node:path"
-import { socketPath, stateDir } from "./paths.ts"
-import { hubAddrPath, readHubAddr } from "../hubaddr.ts"
+import { stateDir } from "./paths.ts"
+import { hubAddrPath, probeEndpoint, readHubAddr, type EndpointState } from "../hubaddr.ts"
 import { isWindows, mkdirSecure } from "../platform.ts"
-import { HubClient, probeHubEndpoint } from "./hubclient.ts"
+import { HubClient } from "./hubclient.ts"
 import {
   isWaDaemonProcess,
   readWindowsProcess,
@@ -19,36 +18,50 @@ import {
 const pidFile = () => join(stateDir(), "hub.pid")
 const logFile = () => join(stateDir(), "hub.log")
 
-/** True when something accepts connections on the hub socket. */
-export function probe(path: string = socketPath(), timeoutMs = 500): Promise<boolean> {
-  if (isWindows()) {
-    // Windows: the daemon serves a loopback TCP endpoint and publishes it in
-    // an address file; there is no socket path to connect to.
-    return probeHubEndpoint(timeoutMs)
-  }
-  return new Promise((resolve) => {
-    const s = connect({ path })
-    const done = (ok: boolean) => {
-      s.destroy()
-      resolve(ok)
-    }
-    const t = setTimeout(() => done(false), timeoutMs)
-    s.once("connect", () => {
-      clearTimeout(t)
-      done(true)
-    })
-    s.once("error", () => {
-      clearTimeout(t)
-      done(false)
-    })
-  })
+/**
+ * What a client finds at the hub's published endpoint.
+ *
+ * The states are named so that every caller can say the same thing: no
+ * endpoint file, an endpoint file that names a port where nothing answers,
+ * an endpoint that refuses the transport token, and an endpoint that answers.
+ */
+export function hubEndpointState(timeoutMs = 1500): Promise<EndpointState> {
+  return probeEndpoint(hubAddrPath(), { timeoutMs })
 }
 
-/** How the hub endpoint is named in a message: the port on Windows, the socket path elsewhere. */
+/** True when the hub answers on its published endpoint. */
+export async function probe(timeoutMs = 1500): Promise<boolean> {
+  const state = await hubEndpointState(timeoutMs)
+  return state.kind === "alive"
+}
+
+/** How the hub endpoint is named in a message: the host and the port. */
 export function hubLabel(endpoint: string): string {
-  if (!isWindows()) return endpoint
-  const addr = readHubAddr()
-  return addr ? `127.0.0.1:${addr.port}` : endpoint
+  const addr = readHubAddr(hubAddrPath())
+  return addr ? `${addr.host}:${addr.port}` : endpoint
+}
+
+/**
+ * One line about the state of the hub's endpoint.
+ *
+ * The states are told apart on purpose: "no endpoint published" is not the
+ * same as "endpoint published, nothing answering", and neither is the same as
+ * "the token was refused".
+ */
+export function describeDaemonState(state: EndpointState): string {
+  const where = state.addr ? `${state.addr.host}:${state.addr.port}` : "-"
+  switch (state.kind) {
+    case "missing":
+      return `stopped endpoint-file=${state.path} no-endpoint-published`
+    case "unreadable":
+      return `stopped endpoint-file=${state.path} unreadable=${state.detail ?? "unknown reason"}`
+    case "published":
+      return `stopped endpoint=${where} endpoint-file=${state.path} published-nothing-answering`
+    case "refused":
+      return `stopped endpoint=${where} endpoint-file=${state.path} transport-token-refused`
+    case "alive":
+      return `running endpoint=${where} endpoint-file=${state.path}`
+  }
 }
 
 /** The script path when running under Node, or null when running as the compiled binary. */
@@ -80,6 +93,18 @@ function alive(pid: number): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * True when the pid names a live process, on any platform.
+ *
+ * On Windows the pid in hub.pid can name any process, so the operating system
+ * has to be asked; the query runs in PowerShell, which does not exist
+ * elsewhere, so it is never run on another platform.
+ */
+async function processAlive(pid: number): Promise<boolean> {
+  if (isWindows()) return windowsProcessAlive(pid)
+  return alive(pid)
 }
 
 /**
@@ -248,11 +273,11 @@ export function looksLikeWaDaemon(
   return false
 }
 
-/** Start the hub detached and wait (up to waitMs) for its socket. */
+/** Start the hub detached and wait (up to waitMs) for its endpoint. */
 export async function startDetached(waitMs = 0): Promise<boolean> {
-  // On Windows the daemon extracts the sidecar and opens its session
-  // database before it answers, so the wait is longer there.
-  const limit = waitMs > 0 ? waitMs : isWindows() ? 45_000 : 6000
+  // The daemon extracts the sidecar and opens its session database before it
+  // answers, so the wait is longer there.
+  const limit = waitMs > 0 ? waitMs : isWindows() ? 45_000 : 20_000
   if (await probe()) return true
   mkdirSecure(stateDir())
   const out = openSync(logFile(), "a", 0o600)
@@ -309,7 +334,7 @@ async function requestDaemonStop(): Promise<boolean> {
 async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    if (!(await windowsProcessAlive(pid))) return true
+    if (!(await processAlive(pid))) return true
     if (Date.now() >= deadline) return false
     await new Promise((r) => setTimeout(r, 500))
   }
@@ -325,7 +350,7 @@ async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boole
 async function waitForDaemonGone(pid: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    if (!(await windowsProcessAlive(pid))) return true
+    if (!(await processAlive(pid))) return true
     if (!existsSync(hubAddrPath())) return true
     if (Date.now() >= deadline) return false
     await new Promise((r) => setTimeout(r, 500))
@@ -396,7 +421,6 @@ export async function runDaemon(args: string[]): Promise<number> {
       const { main } = await import("../daemon/main.ts")
       const { WaSidecar } = await import("../adapters/wa-sidecar.ts")
       const { ensureSidecar } = await import("./sidecar.ts")
-      const windows = isWindows()
       const sidecar = await ensureSidecar()
       // The stop request comes over the transport: on Windows no signal
       // reaches the daemon, so it has to be asked to shut itself down.
@@ -412,14 +436,13 @@ export async function runDaemon(args: string[]): Promise<number> {
         })()
       }
       const daemon = await main({
-        socketPath: windows ? hubAddrPath() : socketPath(),
-        // The adapter resolves the endpoint: a unix socket on macOS and
-        // Linux, the published loopback endpoint on Windows.
+        endpoint: hubAddrPath(),
+        // The adapter resolves the endpoint: the published loopback endpoint.
         network: async () => new WaSidecar(),
         onStopRequest: shutdown,
       })
       daemonRef = daemon
-      process.stdout.write(`wa hub listening on ${hubLabel(daemon.socketPath)}\n`)
+      process.stdout.write(`wa hub listening on ${hubLabel(daemon.endpoint)}\n`)
       process.on("SIGINT", shutdown)
       process.on("SIGTERM", shutdown)
       await new Promise<void>(() => {})
@@ -427,8 +450,9 @@ export async function runDaemon(args: string[]): Promise<number> {
     }
     case "start": {
       const ok = await startDetached()
-      const where = isWindows() ? hubAddrPath() : socketPath()
-      process.stdout.write(ok ? `hub running (${where})\n` : `hub failed to start; see ${logFile()}\n`)
+      process.stdout.write(
+        ok ? `hub running (${hubLabel(hubAddrPath())})\n` : `hub failed to start; see ${logFile()}\n`,
+      )
       return ok ? 0 : 1
     }
     case "stop": {
@@ -450,10 +474,23 @@ export async function runDaemon(args: string[]): Promise<number> {
         process.stdout.write(`hub not running (removed stale pid file for unrelated pid ${pid})\n`)
         return 0
       }
-      process.kill(pid, "SIGTERM")
-      // Wait for the hub to release the socket and stop its sidecar, so no
+      // The daemon is asked to stop over its own transport first: that is
+      // the only way the daemon learns it may go away and take its endpoint
+      // file with it.
+      if (await requestDaemonStop()) {
+        if (await waitForDaemonGone(pid, 15_000)) {
+          try {
+            unlinkSync(pidFile())
+          } catch {}
+          process.stdout.write("hub stopped\n")
+          return 0
+        }
+      } else {
+        process.kill(pid, "SIGTERM")
+      }
+      // Wait for the hub to release the endpoint and stop its sidecar, so no
       // orphan process outlives the command.
-      const deadline = Date.now() + 5000
+      const deadline = Date.now() + 15_000
       while (Date.now() < deadline && alive(pid)) {
         await new Promise((r) => setTimeout(r, 50))
       }
@@ -468,14 +505,9 @@ export async function runDaemon(args: string[]): Promise<number> {
       return 0
     }
     case "status": {
-      const up = await probe()
-      if (isWindows()) {
-        const addr = hubAddrPath()
-        process.stdout.write(`${up ? "running" : "stopped"} addr=${addr} exists=${existsSync(addr)}\n`)
-      } else {
-        process.stdout.write(`${up ? "running" : "stopped"} socket=${socketPath()} exists=${existsSync(socketPath())}\n`)
-      }
-      return up ? 0 : 3
+      const state = await hubEndpointState()
+      process.stdout.write(`${describeDaemonState(state)}\n`)
+      return state.kind === "alive" ? 0 : 3
     }
     default:
       process.stderr.write("usage: wa daemon run|start|stop|status\n")

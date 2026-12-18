@@ -1,5 +1,8 @@
-// Where the hub socket, the state dir and the token files live.
+// Where the published endpoints, the state dir and the token files live.
 // Pure path arithmetic plus the few env reads the client needs.
+//
+// There is no socket path any more: every platform speaks loopback TCP and
+// finds its peer in a published endpoint file.
 //
 // The platform and the environment are explicit inputs. Windows has its own
 // directory layout, and the tests state the platform and the environment they
@@ -44,22 +47,6 @@ export function joinFor(ctx: PathContext, ...parts: string[]): string {
   return (isWindows(ctx) ? win32.join : join)(...parts)
 }
 
-/** The POSIX uid, or 0 where the platform has none. */
-export function uid(): number {
-  return typeof process.getuid === "function" ? process.getuid() : 0
-}
-
-/**
- * The per-user name Windows uses for its per-user directories.
- *
- * Windows has no uid, so the name is what tells two accounts apart.
- */
-export function userName(ctx: PathContext = pathContext()): string {
-  const name = ctx.env.USERNAME ?? ctx.env.USER
-  const trimmed = name ? name.trim() : ""
-  return trimmed.length > 0 ? trimmed : "user"
-}
-
 /** `%LOCALAPPDATA%\wa` on Windows, else `$XDG_STATE_HOME/wa`, else `~/.local/state/wa`. */
 export function stateDir(ctx: PathContext = pathContext()): string {
   if (isWindows(ctx)) {
@@ -90,43 +77,50 @@ export function profilesPath(ctx: PathContext = pathContext()): string {
 }
 
 /**
- * `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>`.
+ * The hub's published endpoint file: `$WA_HUB_ADDR`, else `<stateDir>/hub.addr`.
  *
- * On Windows there is no uid: `process.getuid` is missing and Go's
- * `os.Getuid` returns -1, so every account would share one `wa-0` or
- * `wa--1` directory. The user name is what tells them apart.
+ * The file holds the loopback host, the port and the transport token. It is
+ * the only source of truth for where the hub listens.
+ *
+ * `$WA_SOCKET` is still read as a legacy alias: the release scripts and the
+ * installers set it, and they cannot be changed from here. It names the
+ * endpoint file, not a socket: the value is a path to a file the daemon
+ * writes the port and the token in.
  */
-export function runtimeDir(ctx: PathContext = pathContext()): string {
-  if (isWindows(ctx)) {
-    return joinFor(ctx, stateDir(ctx), "runtime", userName(ctx))
+export function hubAddrPath(ctx: PathContext = pathContext()): string {
+  const override = firstSet(ctx.env.WA_HUB_ADDR, ctx.env.WA_SOCKET)
+  if (override) return override
+  return joinFor(ctx, stateDir(ctx), "hub.addr")
+}
+
+/**
+ * The sidecar's published endpoint file: `$WA_SIDECAR_ADDR`, else `<stateDir>/sidecar.addr`.
+ *
+ * The shape is the hub's shape: the same host, port and transport token.
+ * `$WA_SIDECAR_SOCKET` is read as a legacy alias, for the same reason.
+ */
+export function sidecarAddrPath(ctx: PathContext = pathContext()): string {
+  const override = firstSet(ctx.env.WA_SIDECAR_ADDR, ctx.env.WA_SIDECAR_SOCKET)
+  if (override) return override
+  return joinFor(ctx, stateDir(ctx), "sidecar.addr")
+}
+
+/** The first of the values that is set and not empty. */
+function firstSet(...values: (string | undefined)[]): string | undefined {
+  for (const value of values) {
+    if (value && value.length > 0) return value
   }
-  const runtime = ctx.env.XDG_RUNTIME_DIR
-  if (runtime) return joinFor(ctx, runtime, "wa")
-  return joinFor(ctx, ctx.tmp, `wa-${uid()}`)
+  return undefined
 }
 
-/** `$XDG_RUNTIME_DIR/wa/hub.sock`, else `$TMPDIR/wa-<uid>/hub.sock`. */
+/**
+ * The hub's published endpoint file.
+ *
+ * @deprecated The name is left over from the unix socket days. Use
+ *   `hubAddrPath()`: this returns the endpoint file, not a socket.
+ */
 export function socketPath(ctx: PathContext = pathContext()): string {
-  const override = ctx.env.WA_SOCKET
-  if (override) return override
-  return defaultSocketPath(ctx)
-}
-
-/** The hub socket path without the `WA_SOCKET` override. */
-export function defaultSocketPath(ctx: PathContext = pathContext()): string {
-  return joinFor(ctx, runtimeDir(ctx), "hub.sock")
-}
-
-/** `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock`. */
-export function sidecarSocketPath(ctx: PathContext = pathContext()): string {
-  const override = ctx.env.WA_SIDECAR_SOCKET
-  if (override) return override
-  return defaultSidecarSocketPath(ctx)
-}
-
-/** The sidecar socket path without the `WA_SIDECAR_SOCKET` override. */
-export function defaultSidecarSocketPath(ctx: PathContext = pathContext()): string {
-  return joinFor(ctx, runtimeDir(ctx), "sidecar.sock")
+  return hubAddrPath(ctx)
 }
 
 /** The token file of a profile: `$XDG_STATE_HOME/wa/<profile>.token`. */

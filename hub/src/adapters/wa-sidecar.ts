@@ -1,17 +1,15 @@
 // NetworkPort adapter for wa's whatsmeow sidecar: newline-delimited JSON over
-// a unix socket. Envelope {"id":N,"method":..,"params":..} -> {"id":N,"result":..}
-// | {"id":N,"error":".."}; events arrive as id-less lines on a subscribed
-// connection. Protocol reference: docs/SIDECAR.md.
+// the sidecar's published loopback endpoint. Envelope
+// {"id":N,"method":..,"params":..} -> {"id":N,"result":..} | {"id":N,"error":".."};
+// events arrive as id-less lines on a subscribed connection. Protocol
+// reference: docs/SIDECAR.md.
 //
-// On Windows the sidecar has no unix socket: it serves a loopback TCP
-// endpoint and publishes the port and a transport token in an address file.
-// The connection presents the token as its first line, and every request
-// repeats it, because a Windows socket has no 0600 mode to keep it private.
+// The sidecar publishes a loopback TCP endpoint and a transport token. The
+// connection presents the token as its first line, and every request repeats
+// it: a TCP port has no 0600 mode, so the token is the access control.
 
 import { connect, type Socket } from "node:net"
-import { sidecarSocketPath } from "../cli/paths.ts"
-import { hubHandshake } from "../hubaddr.ts"
-import { isWindows } from "../platform.ts"
+import { hubHandshake, readEndpointFile, TRANSPORT_DENIED } from "../hubaddr.ts"
 import { readSidecarAddr, sidecarAddrPath } from "../sidecar/addr.ts"
 import type {
   ChatSummary,
@@ -22,27 +20,36 @@ import type {
   NetworkStatus,
 } from "../ports.ts"
 
-/** The sidecar socket path: WA_SIDECAR_SOCKET wins, else wa's runtime dir. */
+/**
+ * The sidecar's published endpoint file.
+ *
+ * @deprecated The name is left over from the unix socket days: the value is
+ *   the path of the endpoint file the sidecar publishes.
+ */
 export function socketPath(): string {
-  return sidecarSocketPath()
+  return sidecarAddrPath()
 }
 
 /** Where the sidecar is reachable. */
-export type SidecarEndpoint =
-  | { kind: "unix"; path: string }
-  | { kind: "tcp"; host: string; port: number; token: string }
+export interface SidecarEndpoint {
+  kind: "tcp"
+  host: string
+  port: number
+  token: string
+}
 
 export interface WaSidecarOptions {
-  path?: string // unix socket path; default socketPath()
+  /** The published endpoint file; default: `<stateDir>/sidecar.addr`. */
+  path?: string
   timeoutMs?: number // per-request timeout; default 15000
   reconnectBaseMs?: number // first backoff; default 1000
   reconnectMaxMs?: number // backoff cap; default 30000
   /**
    * The endpoint to use, whatever the platform.
    *
-   * Windows always speaks TCP, so the endpoint is the published address
-   * there. This option says the same thing on another host, so the Windows
-   * path is testable everywhere.
+   * The endpoint is normally read from the published endpoint file. This
+   * option says the same thing on another host, so the path is testable
+   * everywhere.
    */
   endpoint?: SidecarEndpoint
 }
@@ -107,7 +114,7 @@ class Conn {
   private closed = false
   private didClose = false
   private resolveClosed: () => void = () => {}
-  /** The transport token of the live connection; null on a unix socket. */
+  /** The transport token of the live connection; null when there is none. */
   private token: string | null = null
   readonly waitClosed: Promise<void>
   onEvent: ((msg: Record<string, unknown>) => void) | null = null
@@ -139,10 +146,7 @@ class Conn {
         reject(e instanceof Error ? e : new Error(String(e)))
         return
       }
-      const sock =
-        endpoint.kind === "tcp"
-          ? connect({ host: endpoint.host, port: endpoint.port })
-          : connect({ path: endpoint.path })
+      const sock = connect({ host: endpoint.host, port: endpoint.port })
       sock.setEncoding("utf8")
       const fail = (error: Error) => {
         this.connecting = null
@@ -158,13 +162,11 @@ class Conn {
           return
         }
         this.sock = sock
-        if (endpoint.kind === "tcp") {
-          // The transport token is the access control on the loopback
-          // endpoint: it opens the connection, and the NDJSON framing
-          // starts after this line.
-          this.token = endpoint.token
-          sock.write(hubHandshake(endpoint.token) + "\n")
-        }
+        // The transport token is the access control on the loopback
+        // endpoint: it opens the connection, and the NDJSON framing starts
+        // after this line.
+        this.token = endpoint.token
+        sock.write(hubHandshake(endpoint.token) + "\n")
         sock.on("data", (chunk: string) => this.onData(chunk))
         sock.on("error", () => this.onClose())
         sock.on("close", () => this.onClose())
@@ -188,6 +190,11 @@ class Conn {
   }
 
   private onLine(line: string) {
+    if (line.trim() === TRANSPORT_DENIED) {
+      // The sidecar refused the transport token: the connection is of no use.
+      this.onClose()
+      return
+    }
     let msg: Record<string, unknown>
     try {
       msg = JSON.parse(line) as Record<string, unknown>
@@ -390,14 +397,26 @@ export class WaSidecar implements NetworkPort {
    */
   private endpoint(): SidecarEndpoint {
     if (this.endpointOverride) return this.endpointOverride
-    if (isWindows()) {
-      const addr = readSidecarAddr()
-      if (!addr) {
-        throw new Error(`the sidecar has published no address; ${sidecarAddrPath()} is missing`)
+    const addr = readSidecarAddr(this.path)
+    if (!addr) {
+      const file = readEndpointFile(this.path)
+      if (file.kind === "missing") {
+        throw new Error(
+          `the sidecar has published no endpoint; ${this.path} is missing. Start the daemon with: wa daemon start`,
+        )
       }
-      return { kind: "tcp", host: addr.host, port: addr.port, token: addr.token }
+      if (file.kind === "unreadable") {
+        throw new Error(
+          `the sidecar endpoint file ${this.path} cannot be read: ${file.reason}. Run: wa doctor`,
+        )
+      }
+      // The file is there and holds an endpoint, but the address could not be
+      // read: the port is not usable.
+      throw new Error(
+        `the sidecar endpoint file ${this.path} does not hold a usable endpoint. Repair it with: wa daemon stop && wa daemon start`,
+      )
     }
-    return { kind: "unix", path: this.path }
+    return { kind: "tcp", host: addr.host, port: addr.port, token: addr.token }
   }
 
   private request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
