@@ -84,8 +84,8 @@ if [ "$run" -eq 1 ]; then
   export XDG_CACHE_HOME="$work/home/cache"
   export XDG_CONFIG_HOME="$work/home/config"
   export XDG_RUNTIME_DIR="$work/run"
-  export WA_SOCKET="$work/run/hub.sock"
-  export WA_SIDECAR_SOCKET="$work/run/sidecar.sock"
+  export WA_HUB_ADDR="$work/run/hub.sock"
+  export WA_SIDECAR_ADDR="$work/run/sidecar.sock"
   export WA_SESSION_DB="$work/state/session.db"
   export WA_AUTOSTART=0
   mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
