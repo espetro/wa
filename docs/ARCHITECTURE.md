@@ -84,6 +84,12 @@ Layers, outermost first:
 - The pair code is preferred over the QR code, since typing eight characters is rarer than scanning a QR.
 - The device presents as Chrome on macOS, pinned at first link and never regenerated on reconnect.
 - After linking, the account is read-only for two days (`WA_WARMUP_DAYS`).
+  The two days are wa's own deliberate default, not a WhatsApp rule and not
+  a number WhatsApp publishes: a link that starts sending right away is
+  what an unofficial client looks like when it behaves like a bot, and the
+  cost is a restricted account. The window lets the link settle and lets the
+  person read first. `WA_WARMUP_DAYS` changes how long it lasts, and 0
+  turns it off.
 - The sidecar refuses to send unless `WA_SIDECAR_ALLOW_SEND=1` is set, and caps at 20 sends a minute.
 - wa never auto re-pairs. When WhatsApp reports a logged-out device, the error says so and stops.
 

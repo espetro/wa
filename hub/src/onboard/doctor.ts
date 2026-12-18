@@ -14,7 +14,7 @@ import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli
 import { sidecarHolder, type SidecarHolder } from "../cli/sidecar.ts"
 import { loadOnboard, onboardPath, sessionDbPath } from "./onboard.ts"
 import { scrubJsonl, scrubString, scrubValue } from "./scrub.ts"
-import { warmupStatus, type WarmupStatus } from "./warmup.ts"
+import { warmupStatus, WARMUP_WHY, type WarmupStatus } from "./warmup.ts"
 import { waVersion } from "../version.ts"
 
 export type CheckStatus = "pass" | "warn" | "fail"
@@ -368,7 +368,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     warm.sendAllowed ? "pass" : "warn",
     warm.sendAllowed
       ? warm.reason
-      : `${warm.reason}; sending stays blocked until the warmup ends. Next: \`wa status\` shows when sending unlocks`,
+      : `${warm.reason}; sending stays blocked until the warmup ends. ${WARMUP_WHY} Next: \`wa status\` shows when sending unlocks`,
   )
 
   // versions

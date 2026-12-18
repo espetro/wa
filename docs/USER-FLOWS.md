@@ -421,7 +421,7 @@ Implemented by:
 
 ### `onboard.warmup` Read-only warmup after pairing
 
-Right after a link, wa lets the user read but not send. The window is two days by default and can be changed with WA_WARMUP_DAYS. Sending inside the window is refused with a message that says why.
+Right after a link, wa lets the user read but not send. The window is two days by default: that is wa's own deliberate default, not a WhatsApp rule, because a link that starts sending right away looks like a bot and puts the WhatsApp account at risk, and the window lets the link settle and lets the person read first. WA_WARMUP_DAYS changes how long the window lasts and 0 turns it off. Sending inside the window is refused with a message that says all of this.
 
 - Status: **implemented**
 - Reason: `shipped`

@@ -8,6 +8,20 @@ import { loadOnboard } from "./onboard.ts"
 const DAY_MS = 86_400_000
 const DEFAULT_WARMUP_DAYS = 2
 
+/**
+ * Why the window exists, in one sentence.
+ *
+ * A link that starts sending right away is what an unofficial client looks
+ * like when it behaves like a bot, and a restricted WhatsApp account is what
+ * that costs. The window lets the link settle and lets the person read
+ * first. `WA_WARMUP_DAYS` changes how long it lasts, and 0 turns it off.
+ *
+ * The refusal and the doctor both say this: a rule the user cannot see the
+ * reason for is a rule the user works around.
+ */
+export const WARMUP_WHY =
+  "A link that starts sending right away looks like a bot and puts the WhatsApp account at risk; the window lets the link settle and lets you read first; WA_WARMUP_DAYS changes how long it lasts and 0 turns it off."
+
 export interface WarmupStatus {
   linkedAt: string | null
   daysSince: number | null // whole days since linkedAt; null when not onboarded

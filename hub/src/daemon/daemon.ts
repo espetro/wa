@@ -34,7 +34,7 @@ import {
 } from "../status.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
-import { warmupStatus } from "../onboard/warmup.ts"
+import { warmupStatus, WARMUP_WHY } from "../onboard/warmup.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
 import { TokenStore } from "./tokens.ts"
 import type { Conn, Transport } from "./transport.ts"
@@ -181,7 +181,7 @@ export class Daemon {
         audit: this.audit,
         gate: () => {
           const w = warmupStatus(this.stateDir)
-          return w.sendAllowed ? null : `warmup: ${w.reason}`
+          return w.sendAllowed ? null : `warmup: ${w.reason}. ${WARMUP_WHY}`
         },
       })
     this.tokens = new TokenStore(this.stateDir, { now: () => this.clock.now() })
