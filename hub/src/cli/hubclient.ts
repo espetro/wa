@@ -45,6 +45,14 @@ export interface HubClientOptions {
    * when the daemon has published nothing.
    */
   addr?: HubAddr | null
+  /**
+   * Use the loopback TCP transport even when the platform is not Windows.
+   *
+   * Windows has no unix socket in the compiled runtime, so the client there
+   * always speaks TCP. This option says the same thing on another host, so
+   * the Windows path is testable everywhere.
+   */
+  tcp?: boolean
 }
 
 export interface TcpClientOptions {
@@ -176,7 +184,7 @@ export class HubClient {
     this.path = opts.socket ?? socketPath()
     this.token = opts.token ?? readToken(opts.profile ?? DEFAULT_PROFILE)
     this.timeoutMs = opts.timeoutMs ?? 15_000
-    this.windows = isWindows()
+    this.windows = opts.tcp ?? isWindows()
     this.addr = opts.addr !== undefined ? opts.addr : this.windows ? readHubAddr() : null
   }
 
@@ -195,6 +203,10 @@ export class HubClient {
       const tcp = new TcpClient({ addr: this.addr, timeoutMs: this.timeoutMs })
       this.connecting = tcp.connect().then(
         (sock) => {
+          // The socket is this client's connection: requests are written to it
+          // and closing the client has to close it, otherwise the process
+          // keeps a handle open and never exits.
+          this.sock = sock
           sock.setEncoding("utf8")
           sock.on("data", (chunk: string) => this.onData(chunk))
           sock.on("error", (err) => this.handleClose(new HubError("unavailable", `hub socket error: ${err.message}`)))

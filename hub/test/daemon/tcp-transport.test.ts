@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { TcpTransport, type Conn } from "../../src/daemon/transport.ts"
-import { TcpClient } from "../../src/cli/hubclient.ts"
+import { HubClient, TcpClient } from "../../src/cli/hubclient.ts"
 import { parseHubAddr, readHubAddr } from "../../src/hubaddr.ts"
 
 function tmp(): string {
@@ -96,6 +96,39 @@ test("two daemons never share an endpoint", async () => {
     assert.equal(addr?.token, "one")
   } finally {
     await first.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the client reaches a hub over the published endpoint", async () => {
+  const dir = tmp()
+  const addrFile = join(dir, "hub.addr")
+  const transport = new TcpTransport({ token: "t0ken" })
+  let closed = false
+  transport.onConnection((conn: Conn) => {
+    conn.onLine((line) => {
+      const req = JSON.parse(line) as { id?: number }
+      conn.send(JSON.stringify({ id: req.id ?? null, result: { connected: false } }))
+    })
+    conn.onClose(() => {
+      closed = true
+    })
+  })
+  try {
+    await transport.listen(addrFile)
+    const addr = readHubAddr(addrFile)
+    assert.ok(addr)
+    const client = new HubClient({ addr, tcp: true, token: "client-token" })
+    // The client presents the transport token, then speaks NDJSON.
+    const res = (await client.call("status")) as { connected: boolean }
+    assert.deepEqual(res, { connected: false })
+    // Closing the client releases the socket: the process must be able to
+    // exit, and the hub must see the connection go.
+    client.close()
+    for (let i = 0; i < 50 && !closed; i++) await wait(20)
+    assert.equal(closed, true, "the hub saw the client close the connection")
+  } finally {
+    await transport.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })
