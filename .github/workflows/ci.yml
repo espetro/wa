@@ -490,8 +490,8 @@ jobs:
               -ArgumentList @(
                 "-NoProfile", "-File", "install.ps1",
                 "-Version", $version,
-                "-BaseUrl", "\"http://127.0.0.1:$port/$Kind\"",
-                "-InstallDir", "\"$Destination\"",
+                "-BaseUrl", ('"{0}"' -f "http://127.0.0.1:$port/$Kind"),
+                "-InstallDir", ('"{0}"' -f $Destination),
                 "-NoPath"
               ) `
               -RedirectStandardOutput $outFile -RedirectStandardError $errFile
@@ -504,7 +504,7 @@ jobs:
           }
 
           $server = Start-Process -FilePath "python" -WindowStyle Hidden -PassThru `
-            -ArgumentList @("-m", "http.server", "$port", "--bind", "127.0.0.1", "--directory", "\"$fixture\"")
+            -ArgumentList @("-m", "http.server", "$port", "--bind", "127.0.0.1", "--directory", ('"{0}"' -f $fixture))
           try {
             $ready = $false
             $deadline = (Get-Date).AddSeconds(30)
