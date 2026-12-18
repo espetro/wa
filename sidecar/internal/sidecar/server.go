@@ -93,6 +93,27 @@ type Server struct {
 	done     chan struct{}
 	stopOnce sync.Once
 
+	// The health facts: what the sidecar knows about the link, learned from
+	// the event handler. The health method reads them and never asks the
+	// network, so it answers while the link is down.
+	healthStateName          string
+	healthSince              time.Time
+	healthEverConnected      bool
+	healthReconnectAttempts  int
+	healthReconnectNextAt    time.Time
+	healthReconnectBackoffMs int64
+	healthLastConnected      time.Time
+	healthLastDisconnect     time.Time
+	healthLastError          *healthError
+	healthPermanent          bool
+	healthOfflinePending     int
+	healthOfflineDone        bool
+	healthHistoryChunks      int
+	healthHistoryProgress    int
+	healthHistoryLastAt      time.Time
+	healthKeepAliveErrors    int
+	healthKeepAliveLastOK    time.Time
+
 	obsMu sync.Mutex
 	obs   map[int]func(Event)
 	obsID int

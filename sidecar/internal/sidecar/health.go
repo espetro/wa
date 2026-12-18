@@ -44,8 +44,9 @@ func (s *Server) healthNow() time.Time {
 // healthStateOf computes the client state from what the sidecar holds.
 //
 // The order matters: a device that was logged out is not "connecting",
-// because nothing will fix it by waiting, and a device that is not paired
-// at all is not "disconnected" either.
+// because nothing will fix it by waiting; a permanent failure is not
+// "reconnecting", because retrying is exactly what will not help; and a
+// device that is not paired at all is not "disconnected" either.
 func (s *Server) healthStateOf(connected bool, paired bool) string {
 	switch {
 	case s.loggedOut:
@@ -143,9 +144,6 @@ func (s *Server) healthSnapshot() map[string]any {
 	}
 	if !s.healthReconnectNextAt.IsZero() {
 		reconnect["next_at"] = s.healthReconnectNextAt.Unix()
-	}
-	if s.healthPermanent {
-		reconnect["permanent_failure"] = true
 	}
 	health["reconnect"] = reconnect
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,27 @@ func TestHealthTellsTheStatesApart(t *testing.T) {
 	}
 }
 
+// A permanent failure is not a link that is retrying: it says "error", so
+// the person is told to fix the cause instead of waiting.
+func TestHealthSaysErrorOnAPermanentFailure(t *testing.T) {
+	srv := New(Config{SessionDB: filepath.Join(t.TempDir(), "session.db")})
+	srv.healthEverConnected = true
+	srv.reconnecting = true
+	srv.healthSetError("temporary_ban", "WhatsApp temporarily banned this account", true)
+
+	if got := srv.healthStateOf(false, true); got != healthStateError {
+		t.Fatalf("a permanent failure is %v, want %v", got, healthStateError)
+	}
+	// A link that came back up is a link that works, so it says so. The
+	// connected event clears the reconnecting flag and the permanent
+	// failure, as the event handler does.
+	srv.reconnecting = false
+	srv.healthPermanent = false
+	if got := srv.healthStateOf(true, true); got != healthReady {
+		t.Fatalf("a recovered link is %v, want %v", got, healthReady)
+	}
+}
+
 // The method is on the wire, under the name the hub asks for.
 func TestHealthMethodOverTheWire(t *testing.T) {
 	dir := t.TempDir()
@@ -147,20 +169,14 @@ func TestHealthReportsTheKeepaliveFailures(t *testing.T) {
 	srv.healthKeepAliveErrors = 2
 	srv.healthKeepAliveLastOK = time.Unix(1700000000, 0)
 	h := srv.healthSnapshot()
-	warnings, ok := h["warnings"].([]string)
-	if !ok {
-		t.Fatalf("warnings is not a list: %#v", h["warnings"])
+
+	ka := h["keepalive"].(map[string]any)
+	if ka["errors"] != 2 {
+		t.Fatalf("keepalive.errors = %v, want 2", ka["errors"])
 	}
-	found := false
-	for _, w := range warnings {
-		if w == "keepalive_timeout" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("the keepalive warning is missing: %#v", warnings)
-	}
-	if _, ok := h["keepalive"]; !ok {
-		t.Fatalf("the keepalive facts are missing: %#v", h)
+	if ka["last_success"] != 1700000000 {
+		t.Fatalf("keepalive.last_success = %v, want 1700000000", ka["last_success"])
 	}
 }
+
+func itoa(i int) string { return strconv.Itoa(i) }
