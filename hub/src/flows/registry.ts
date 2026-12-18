@@ -1355,7 +1355,7 @@ const agentFlows: FlowDefinition[] = [
 const runtimeFlows: FlowDefinition[] = [
   {
     id: "runtime.hub-start",
-    entity: "account",
+    entity: "daemon",
     title: "Start the hub daemon",
     summary:
       "The user runs wa daemon start, or a command that needs the hub starts it on the way. The daemon listens on a unix socket at mode 0600, creates the human token on first start and keeps the session, the profiles and the drafts.",
@@ -1386,7 +1386,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.hub-stop",
-    entity: "account",
+    entity: "daemon",
     title: "Stop the hub daemon",
     summary:
       "The user runs wa daemon stop and the daemon exits, taking the sidecar it started with it. wa refuses to signal a process that is not its own daemon: the pid has to be a wa binary or the Node development entrypoint, so a stale pid file cannot make wa kill something else.",
@@ -1418,7 +1418,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.hub-status",
-    entity: "account",
+    entity: "daemon",
     title: "Ask whether the hub is running",
     summary:
       "The user runs wa daemon status to see whether the socket answers and, if it does, where it lives and which pid serves it.",
@@ -1486,7 +1486,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.sidecar-start",
-    entity: "account",
+    entity: "daemon",
     title: "Start the sidecar",
     summary:
       "The sidecar is the Go process that owns the WhatsApp connection. The hub starts one when it needs it, and wa sidecar start starts one on its own. The binary is extracted from the payload embedded in the wa binary and checksum-checked before it runs.",
@@ -1521,7 +1521,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.sidecar-stop",
-    entity: "account",
+    entity: "daemon",
     title: "Stop the sidecar",
     summary:
       "The sidecar belongs to the hub that started it, so wa sidecar stop does not kill it: it says the sidecar is managed by the hub and asks the user to stop the daemon instead. The sidecar stops when its hub stops.",
@@ -1552,7 +1552,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.sidecar-status",
-    entity: "account",
+    entity: "daemon",
     title: "Ask the sidecar how it is doing",
     summary:
       "The user runs wa sidecar status and gets the socket path, whether the sidecar is running, whether it is connected to WhatsApp and whether it may send. When the socket is busy the status says so rather than pretending.",
@@ -1584,7 +1584,7 @@ const runtimeFlows: FlowDefinition[] = [
   },
   {
     id: "runtime.sidecar-restart",
-    entity: "account",
+    entity: "daemon",
     title: "Restart the sidecar",
     summary:
       "A user whose sidecar is wedged wants to restart it without losing the session. There is no command for that: the sidecar's lifetime belongs to the hub daemon, so the only restart today is to stop the daemon and start it again.",

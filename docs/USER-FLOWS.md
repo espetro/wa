@@ -67,7 +67,7 @@ Four things carry the flows.
 
 The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Six of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
 
-**Daemon** is the wa process that serves the hub. It owns the socket the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the socket is silent), starting (the process is up, the socket is not yet), running (the socket answers), running but the sidecar is unreachable (the socket answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send.
+**Daemon** is the wa process that serves the hub. It owns the socket the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the socket is silent), starting (the process is up, the socket is not yet), running (the socket answers), running but the sidecar is unreachable (the socket answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
 
 ## Why wa has its own state machine
 
@@ -1281,7 +1281,7 @@ The user runs wa daemon start, or a command that needs the hub starts it on the 
 
 - Status: **implemented**
 - Reason: `shipped`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1315,7 +1315,7 @@ The user runs wa daemon stop and the daemon exits, taking the sidecar it started
 
 - Status: **implemented**
 - Reason: `shipped`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1350,7 +1350,7 @@ The user runs wa daemon status to see whether the socket answers and, if it does
 
 - Status: **implemented**
 - Reason: `shipped`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1424,7 +1424,7 @@ The sidecar is the Go process that owns the WhatsApp connection. The hub starts 
 
 - Status: **implemented**
 - Reason: `shipped`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1462,7 +1462,7 @@ The sidecar belongs to the hub that started it, so wa sidecar stop does not kill
 
 - Status: **partial**
 - Reason: `stability`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1498,7 +1498,7 @@ The user runs wa sidecar status and gets the socket path, whether the sidecar is
 
 - Status: **implemented**
 - Reason: `shipped`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
@@ -1533,7 +1533,7 @@ A user whose sidecar is wedged wants to restart it without losing the session. T
 
 - Status: **not implemented**
 - Reason: `stability`
-- Entity: account
+- Entity: daemon
 
 States and actions:
 
