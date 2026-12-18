@@ -1,17 +1,29 @@
-// `wa sidecar status|start|stop` and sidecar supervision for the hub daemon.
+// `wa sidecar status|start|stop|restart` and sidecar supervision for the hub
+// daemon.
 //
 // The hub only ever talks to a sidecar on wa's own published endpoint
 // (`<stateDir>/sidecar.addr`). If that endpoint already answers, the hub
 // attaches to it and never kills or replaces it.
+//
+// The sidecar that wa itself spawned is recorded in `sidecar.pid`. That file
+// is what makes `wa sidecar restart` possible without ever signalling a
+// process wa does not own: a pid that is not a wa sidecar on our endpoint is
+// never touched.
 
-import { closeSync, openSync } from "node:fs"
+import { closeSync, openSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { stateDir } from "./paths.ts"
 import { isWindows, mkdirSecure } from "../platform.ts"
-import { spawnSidecar, type SidecarHandle } from "../sidecar/supervisor.ts"
+import {
+  requestSidecarShutdown,
+  sidecarPidFile,
+  spawnSidecar,
+  type SidecarHandle,
+} from "../sidecar/supervisor.ts"
 import { readSidecarAddr, sidecarAddrPath, type SidecarEndpointState } from "../sidecar/addr.ts"
 import { probeEndpoint } from "../hubaddr.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
+import { processCommand } from "./daemon.ts"
 
 /**
  * True when the sidecar answers on its published endpoint.
@@ -26,6 +38,71 @@ export async function probeSidecar(timeoutMs = 1500): Promise<boolean> {
 /** What a client finds at the sidecar's published endpoint. */
 export function probeSidecarEndpoint(timeoutMs = 1500): Promise<SidecarEndpointState> {
   return probeEndpoint(sidecarAddrPath(), { timeoutMs })
+}
+
+/** A live sidecar that wa spawned. */
+export interface SidecarHolder {
+  pid: number
+  command: string
+}
+
+/** True when the pid names a live process. */
+function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** The pid recorded in the sidecar pid file, or null. */
+export function readSidecarPid(): number | null {
+  try {
+    const n = Number(readFileSync(sidecarPidFile(), "utf8").trim())
+    return Number.isInteger(n) && n > 0 ? n : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * True when the process is a wa sidecar serving this endpoint.
+ *
+ * The command line has to name the endpoint file and the serve command: a
+ * pid that was recycled by the operating system, or a process of another
+ * tool, never matches.
+ */
+export function looksLikeWaSidecar(
+  pid: number,
+  endpointFile: string,
+  cmd: string | null = processCommand(pid),
+): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || cmd === null) return false
+  const trimmed = cmd.trim()
+  if (!trimmed.includes(endpointFile)) return false
+  if (!/(^|\s|\/|\\)wa-sidecar(\.exe)?(\s|$)/.test(trimmed)) return false
+  return /(^|\s)serve(\s|$)/.test(trimmed)
+}
+
+/**
+ * The live sidecar that wa spawned, when there is one.
+ *
+ * Returns null when no sidecar of ours is alive, when the pid file is stale,
+ * or when the process on it is not a wa sidecar on this endpoint.
+ */
+export function sidecarHolder(endpointFile: string = sidecarAddrPath()): SidecarHolder | null {
+  const pid = readSidecarPid()
+  if (pid === null) return null
+  if (!alive(pid)) return null
+  const cmd = processCommand(pid)
+  if (!looksLikeWaSidecar(pid, endpointFile, cmd)) return null
+  return { pid, command: cmd ?? "" }
 }
 
 /**
@@ -50,10 +127,23 @@ export async function ensureSidecar(waitMs = 0): Promise<SidecarHandle | null> {
   while (Date.now() < deadline) {
     if (handle.child.exitCode !== null) break
     if (await probeSidecar()) return handle
-    await new Promise((r) => setTimeout(r, 100))
+    await sleep(100)
   }
   await handle.stop()
   return null
+}
+
+/**
+ * Starts a sidecar and leaves it running.
+ *
+ * The daemon owns the sidecar's lifetime when it spawns one, while
+ * `wa sidecar start` leaves it up.
+ */
+async function startSidecar(): Promise<number | null> {
+  const handle = await ensureSidecar()
+  if (handle === null) return null
+  handle.child.unref()
+  return handle.child.pid ?? null
 }
 
 export async function runSidecarCommand(args: string[]): Promise<number> {
@@ -63,7 +153,6 @@ export async function runSidecarCommand(args: string[]): Promise<number> {
     case "status": {
       const state = await probeSidecarEndpoint()
       if (state.kind !== "alive") {
-        const where = state.addr ? `${state.addr.host}:${state.addr.port}` : "-"
         process.stdout.write(
           `sidecar stopped endpoint-file=${endpointFile} ${describeSidecarState(state)}\n`,
         )
@@ -73,8 +162,9 @@ export async function runSidecarCommand(args: string[]): Promise<number> {
       try {
         const st = await sc.status()
         const where = state.addr ? `${state.addr.host}:${state.addr.port}` : "-"
+        const paired = st.paired === undefined ? "unknown" : String(st.paired)
         process.stdout.write(
-          `sidecar running endpoint=${where} endpoint-file=${endpointFile} connected=${st.connected} send_allowed=${st.capabilities.send}\n`,
+          `sidecar running endpoint=${where} endpoint-file=${endpointFile} connected=${st.connected} paired=${paired} send_allowed=${st.capabilities.send}\n`,
         )
         return 0
       } catch (e) {
@@ -87,30 +177,80 @@ export async function runSidecarCommand(args: string[]): Promise<number> {
       }
     }
     case "start": {
-      const handle = await ensureSidecar()
-      if (handle === null) {
+      const pid = await startSidecar()
+      if (pid === null) {
         process.stdout.write(`sidecar already running endpoint-file=${endpointFile}\n`)
         return 0
       }
-      // Detach from this CLI's event loop: the daemon owns the sidecar's
-      // lifetime when it spawns one, while `wa sidecar start` leaves it up.
-      handle.child.unref()
-      process.stdout.write(`sidecar started pid=${handle.child.pid} endpoint-file=${endpointFile}\n`)
+      process.stdout.write(`sidecar started pid=${pid} endpoint-file=${endpointFile}\n`)
       return 0
     }
     case "stop": {
-      // Refuse to kill an external process: only `wa daemon stop` stops a
-      // sidecar the hub spawned.
-      if (await probeSidecar()) {
-        process.stdout.write("sidecar is managed by the hub; run `wa daemon stop` to stop it\n")
+      return await stopOurSidecar(endpointFile)
+    }
+    case "restart": {
+      const stopped = await stopOurSidecar(endpointFile)
+      if (stopped !== 0) return stopped
+      const pid = await startSidecar()
+      if (pid === null) {
+        process.stdout.write(`sidecar already running endpoint-file=${endpointFile}\n`)
         return 0
       }
-      process.stdout.write("sidecar stopped\n")
+      process.stdout.write(`sidecar restarted pid=${pid} endpoint-file=${endpointFile}\n`)
       return 0
     }
     default:
-      process.stderr.write("usage: wa sidecar status|start|stop\n")
+      process.stderr.write("usage: wa sidecar status|start|stop|restart\n")
       return 1
+  }
+}
+
+/**
+ * Stops the sidecar wa spawned.
+ *
+ * Only the sidecar in our pid file is ever signalled, and only after its
+ * command line proves that it is a wa sidecar on our endpoint. A sidecar
+ * that wa did not start is left alone.
+ */
+async function stopOurSidecar(endpointFile: string): Promise<number> {
+  const holder = sidecarHolder(endpointFile)
+  if (holder === null) {
+    if (await probeSidecar()) {
+      process.stdout.write(
+        `the sidecar on ${endpointFile} was not started by wa; stop it by hand\n`,
+      )
+      return 1
+    }
+    process.stdout.write("sidecar not running\n")
+    return 0
+  }
+  // The sidecar is asked to stop over its own transport: a signal is not
+  // deliverable on every platform.
+  await requestSidecarShutdown()
+  if (!(await waitForPidGone(holder.pid, 5_000))) {
+    try {
+      process.kill(holder.pid, "SIGTERM")
+    } catch {
+      // best effort
+    }
+    if (!(await waitForPidGone(holder.pid, 5_000))) {
+      process.stdout.write(
+        `sidecar did not stop pid=${holder.pid}; stop it by hand (kill ${holder.pid})\n`,
+      )
+      return 1
+    }
+  }
+  process.stdout.write(`sidecar stopped pid=${holder.pid}\n`)
+  return 0
+}
+
+/** Waits until the pid names no live process any more. */
+async function waitForPidGone(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (!alive(pid)) return true
+    if (Date.now() >= deadline) return false
+    await sleep(100)
   }
 }
 

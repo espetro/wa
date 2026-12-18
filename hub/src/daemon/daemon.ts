@@ -25,8 +25,10 @@ import {
   type NetEvent,
   type NetMessage,
   type NetworkPort,
+  type NetworkStatus,
 } from "../ports.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
+import { LOGGED_OUT_ACTION, LOGGED_OUT_MESSAGE } from "../status.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus } from "../onboard/warmup.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
@@ -34,6 +36,33 @@ import { TokenStore } from "./tokens.ts"
 import type { Conn, Transport } from "./transport.ts"
 
 export type ErrorCode = "denied" | "bad_request" | "unavailable" | "not_found" | "internal"
+
+/**
+ * Why the sidecar is not connected, and what repairs it.
+ *
+ * The sidecar state is not one thing: an endpoint that nothing answers, a
+ * sidecar that is up but has no linked device, and a sidecar that is up and
+ * connected are three different problems with three different repairs.
+ */
+export const SIDECAR_UNREACHABLE_REASON = "the sidecar did not answer on its published endpoint"
+export const SIDECAR_UP_REASON = "the sidecar is up but WhatsApp is not connected"
+export const SIDECAR_NOT_PAIRED_REASON = "the sidecar is up but no device is linked yet"
+export const SIDECAR_RESTART_ACTION = "run `wa sidecar restart`"
+export const PAIR_ACTION = "run `wa pair`"
+
+/** What a status reply says about the sidecar. */
+export interface StatusReply {
+  connected: boolean
+  send_allowed: boolean
+  profile: string
+  logged_out: boolean
+  /** connected: WhatsApp is connected. up: the sidecar answers but is not connected. unreachable: it does not answer. */
+  sidecar: "connected" | "up" | "unreachable"
+  /** Why the sidecar is not connected. */
+  reason: string
+  /** What repairs it. */
+  action: string
+}
 
 export class HubError extends Error {
   code: ErrorCode
@@ -580,17 +609,52 @@ export class Daemon {
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
-      return { connected: false, send_allowed: false, profile: profile.name, logged_out: false }
+      // The daemon has no adapter: the sidecar is not there. That is a
+      // different problem from "the sidecar answered and WhatsApp is not
+      // connected", and the caller has to be able to tell them apart.
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: SIDECAR_UNREACHABLE_REASON,
+        action: SIDECAR_RESTART_ACTION,
+      }
     }
-    const st = await this.netCall(() => this.requireNet().status())
-    return {
+    let st: NetworkStatus
+    try {
+      st = await this.requireNet().status()
+    } catch (e) {
+      // The sidecar did not answer.
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: e instanceof Error ? e.message : String(e),
+        action: SIDECAR_RESTART_ACTION,
+      }
+    }
+    const loggedOut = st.loggedOut === true
+    // The paired state is not read here: the status type does not carry it,
+    // and the surfaces that can see it (the doctor) ask the sidecar for it
+    // directly. SIDECAR_NOT_PAIRED_REASON is the reason they use.
+    const out: StatusReply = {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
       // WhatsApp can log the device out on its own. The CLI, the MCP server
       // and the doctor need to say so: wa never re-pairs on its own.
-      logged_out: st.loggedOut === true,
+      logged_out: loggedOut,
+      // The sidecar state: connected, up (but not connected to WhatsApp) or
+      // unreachable.
+      sidecar: st.connected ? "connected" : "up",
+      reason: st.connected ? "" : loggedOut ? LOGGED_OUT_MESSAGE : SIDECAR_UP_REASON,
+      action: st.connected ? "" : loggedOut ? LOGGED_OUT_ACTION : SIDECAR_RESTART_ACTION,
     }
+    return out
   }
 
   private async mChats(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {

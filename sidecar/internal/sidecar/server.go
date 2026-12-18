@@ -136,8 +136,14 @@ func (s *Server) logger() waLog.Logger {
 
 // Open initializes the session store, metadata DB, and WhatsApp client.
 func (s *Server) Open(ctx context.Context) error {
+	// The session database holds the device keys: the umask keeps every file
+	// this process creates private, including the SQLite siblings.
+	setPrivateUmask()
 	if err := os.MkdirAll(filepath.Dir(s.cfg.SessionDB), 0o700); err != nil {
 		return err
+	}
+	if err := os.Chmod(filepath.Dir(s.cfg.SessionDB), 0o700); err != nil {
+		return fmt.Errorf("tighten the session directory: %w", err)
 	}
 	container, err := sqlstore.New(ctx, "sqlite", "file:"+s.cfg.SessionDB+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)", s.logger())
 	if err != nil {
@@ -175,6 +181,9 @@ func (s *Server) Open(ctx context.Context) error {
 	s.meta = meta
 	s.sessionDB = s.cfg.SessionDB
 	s.mu.Unlock()
+	// SQLite created the database and its siblings with the process umask;
+	// tighten them anyway, in case the store was already there.
+	tightenSessionPerms(s.cfg.SessionDB)
 	return nil
 }
 
@@ -510,10 +519,14 @@ func (s *Server) status() map[string]any {
 	s.mu.RUnlock()
 	connected := client != nil && client.IsConnected()
 	allowSend := s.cfg.AllowSend && !loggedOut
+	// Paired means the session store holds a linked device. Connected means
+	// WhatsApp is reachable right now. The two are different problems.
+	paired := client != nil && client.Store != nil && client.Store.ID != nil
 	return map[string]any{
 		"connected":    connected,
 		"send_allowed": allowSend,
 		"logged_out":   loggedOut,
+		"paired":       paired,
 		"version":      Version,
 	}
 }

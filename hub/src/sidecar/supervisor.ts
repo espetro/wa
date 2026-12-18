@@ -13,7 +13,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
@@ -82,12 +82,48 @@ export async function sidecarBinaryPath(): Promise<string> {
 }
 
 /**
+ * The pid file of the sidecar wa spawned.
+ *
+ * It is what makes a sidecar that wa started findable again, and with it
+ * what makes it possible to stop or restart that sidecar without ever
+ * signalling a process wa does not own.
+ */
+export function sidecarPidFile(state: string = stateDir()): string {
+  return join(state, "sidecar.pid")
+}
+
+/** Records the pid of the sidecar wa spawned. */
+export function recordSidecarPid(pid: number, state: string = stateDir()): void {
+  try {
+    mkdirSecure(state)
+    writeFileSync(sidecarPidFile(state), `${pid}\n`, { mode: 0o600 })
+  } catch {
+    // best effort: the pid file is a convenience, not a requirement
+  }
+}
+
+/** Removes the pid file, but only when it still names this sidecar. */
+export function forgetSidecarPid(pid: number, state: string = stateDir()): void {
+  try {
+    const current = readFileSync(sidecarPidFile(state), "utf8").trim()
+    if (current !== String(pid)) return
+    rmSync(sidecarPidFile(state), { force: true })
+  } catch {
+    // best effort
+  }
+}
+
+/**
  * Asks the sidecar to stop over its own transport.
  *
  * A signal is not deliverable on every platform: on Windows a SIGTERM never
  * reaches the Go process. A request over the transport the hub already
  * speaks is, so the sidecar is asked to shut itself down.
  */
+export function requestSidecarShutdown(timeoutMs = 3000): Promise<boolean> {
+  return requestShutdown(timeoutMs)
+}
+
 function requestShutdown(timeoutMs = 3000): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     let done = false
@@ -158,6 +194,12 @@ export async function spawnSidecar(opts: { logFd?: number } = {}): Promise<Sidec
       })
   if (opts.logFd === undefined && child.stderr) {
     child.stderr.on("data", () => {})
+  }
+  // The pid file is what lets wa find this sidecar again later, and what
+  // lets it stop it without signalling a process it does not own.
+  if (child.pid !== undefined) {
+    recordSidecarPid(child.pid)
+    child.once("exit", () => forgetSidecarPid(child.pid as number))
   }
   let stopped = false
   return {

@@ -38,6 +38,16 @@ export interface SidecarEndpoint {
   token: string
 }
 
+/**
+ * What the sidecar reports about itself.
+ *
+ * The paired state is the session store holding a linked device. An older
+ * sidecar does not report it, so it stays unknown when it is absent.
+ */
+export interface SidecarStatus extends NetworkStatus {
+  paired?: boolean
+}
+
 export interface WaSidecarOptions {
   /** The published endpoint file; default: `<stateDir>/sidecar.addr`. */
   path?: string
@@ -430,14 +440,15 @@ export class WaSidecar implements NetworkPort {
     return this.req.call(method, params)
   }
 
-  async status(): Promise<NetworkStatus> {
+  async status(): Promise<SidecarStatus> {
     const r = (await this.request("status")) as {
       connected?: boolean
       send_allowed?: boolean
       logged_out?: boolean
+      paired?: boolean
     }
     const allowed = r.send_allowed === true
-    return {
+    const out: SidecarStatus = {
       connected: r.connected === true,
       capabilities: {
         send: allowed,
@@ -448,6 +459,10 @@ export class WaSidecar implements NetworkPort {
       // re-pairs on its own, so the state has to reach the surfaces.
       loggedOut: r.logged_out === true,
     }
+    // Paired means the session store holds a linked device. An older sidecar
+    // does not report it, so the state stays unknown when it is absent.
+    if (r.paired !== undefined) out.paired = r.paired
+    return out
   }
 
   async chats(opts: { limit?: number } = {}): Promise<ChatSummary[]> {

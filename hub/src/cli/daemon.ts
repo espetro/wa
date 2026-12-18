@@ -421,7 +421,16 @@ export async function runDaemon(args: string[]): Promise<number> {
       const { main } = await import("../daemon/main.ts")
       const { WaSidecar } = await import("../adapters/wa-sidecar.ts")
       const { ensureSidecar } = await import("./sidecar.ts")
-      const sidecar = await ensureSidecar()
+      // The daemon owns the sidecar's lifetime. When the sidecar is gone, one
+      // is started again: the sidecar publishes a new port when it restarts,
+      // and the adapter resolves the endpoint on every attempt, so the daemon
+      // follows it to the new port.
+      let sidecar: { stop: () => Promise<void> } | null = null
+      const ensure = async (): Promise<void> => {
+        const handle = await ensureSidecar()
+        if (handle !== null) sidecar = handle
+      }
+      await ensure()
       // The stop request comes over the transport: on Windows no signal
       // reaches the daemon, so it has to be asked to shut itself down.
       let stopping = false
@@ -438,7 +447,10 @@ export async function runDaemon(args: string[]): Promise<number> {
       const daemon = await main({
         endpoint: hubAddrPath(),
         // The adapter resolves the endpoint: the published loopback endpoint.
-        network: async () => new WaSidecar(),
+        network: async () => {
+          await ensure()
+          return new WaSidecar()
+        },
         onStopRequest: shutdown,
       })
       daemonRef = daemon
