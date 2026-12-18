@@ -35,7 +35,19 @@ Three things carry the flows.
 
 **Account** is the identity the user acts as. It has three kinds: the linked device (the session on disk), the capability profile (which chats, which window, which fields, which chats may be drafted in) and the bearer token (the credential that binds a client to a profile). The device side moves through onboarding; the profile and token sides move through account management.
 
-**Chat** is a conversation with one contact or one group. A chat only exists for wa once WhatsApp has delivered it: wa resolves chat references against the chat directory, so there is no way to start a conversation with a number wa has never seen. Direct and group chats are both implemented.
+| Kind | Status | How wa handles it |
+|---|---|---|
+| `device` | implemented | The linked device is the session in wa's state directory. wa pairs it, keeps it, and reports when WhatsApp logs it out. |
+| `profile` | partial | A named set of capabilities, resolved from `$XDG_CONFIG_HOME/wa/profiles.json`. There is no command to create, edit or remove one: the file is edited by hand, and the hub reads it only at start. |
+| `token` | partial | A bearer secret bound to a profile. The human token is created on first start; agent tokens live in `tokens.json` at mode 0600. wa can mint one from the CLI and the hub can revoke one, but there is no revoke command. |
+
+**Chat** is a conversation with one contact or one group. A chat only exists for wa once WhatsApp has delivered it: wa resolves chat references against the chat directory, so there is no way to start a conversation with a number wa has never seen.
+
+| Kind | Status | How wa handles it |
+|---|---|---|
+| `direct` | implemented | A one-to-one chat, addressed by JID. |
+| `group` | implemented | A group chat, addressed by group JID, listed like any other chat. |
+| `new` | not implemented | A conversation wa has never seen. The hub resolves chat references against the chat directory only, and a bare phone number is not a WhatsApp JID, so there is no way to start one. |
 
 **Message** is one item in a chat. wa models every message as the same thing, a body of text plus a flag for what kind of message it is, so a reader never has to know the difference to read a chat. The kinds differ in how much of them wa carries.
 
