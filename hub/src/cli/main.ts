@@ -6,6 +6,7 @@ import { resolveAccount } from "./account.ts"
 import type { AccountFlags } from "./account-command.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
 import { waVersion } from "../version.ts"
+import { DEFAULT_PROFILE } from "./paths.ts"
 import {
   emitJson,
   jsonMode,
@@ -335,6 +336,29 @@ export async function run(argv: string[]): Promise<number> {
     const { ensureHub } = await import("./daemon.ts")
     await ensureHub()
   }
+  if (cmd === "token" && pos[1] === "create") {
+    // The person at the keyboard mints the tokens: the flag names the account
+    // the token is for, not who acts. A session that acts as an agent account
+    // may not mint one.
+    const profile = flags.profile ?? process.env.WA_PROFILE
+    if (!profile) throw new HubError("bad_request", "token create requires --profile <name>")
+    const acting = process.env.WA_PROFILE
+    if (acting && acting !== DEFAULT_PROFILE) {
+      throw new HubError(
+        "denied",
+        `the account ${JSON.stringify(acting)} may not mint tokens: the human mints them`,
+      )
+    }
+    const minter = new HubClient({ profile: DEFAULT_PROFILE })
+    try {
+      const res = record(await minter.call("token.create", { profile }))
+      if (json) emitJson(res)
+      else renderToken(res)
+    } finally {
+      minter.close()
+    }
+    return process.exitCode ?? 0
+  }
   const client = clientFor(flags)
   try {
     switch (cmd) {
@@ -419,17 +443,6 @@ export async function run(argv: string[]): Promise<number> {
         const res = await client.call("send", params)
         if (json) emitJson(res ?? { sent: true })
         else process.stdout.write("sent\n")
-        break
-      }
-      case "token": {
-        if (pos[1] !== "create") {
-          throw new HubError("bad_request", "usage: wa token create [--profile <name>]")
-        }
-        const profile = flags.profile ?? process.env.WA_PROFILE
-        if (!profile) throw new HubError("bad_request", "token create requires --profile <name>")
-        const res = record(await client.call("token.create", { profile }))
-        if (json) emitJson(res)
-        else renderToken(res)
         break
       }
       default:

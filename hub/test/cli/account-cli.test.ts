@@ -212,6 +212,27 @@ test("WA_PROFILE names the account the session acts as, and an agent account may
   }
 })
 
+test("wa token create mints as the human, whatever account the token is for", async () => {
+  const i = iso()
+  const hub = await startFakeHub()
+  try {
+    // The person at the keyboard has a token; the account the token is for has none.
+    mkdirSync(join(i.state, "wa"), { recursive: true })
+    writeFileSync(join(i.state, "wa", "human.token"), TOKEN)
+    const res = await runCliIn(i.dir, ["token", "create", "--profile", "assistant", "--json"], {
+      WA_SOCKET: hub.path,
+    })
+    assert.equal(res.code, 0, res.stderr)
+    const row = JSON.parse(res.stdout.trim()) as { id: string; profile: string }
+    assert.equal(row.profile, "assistant")
+    assert.equal(row.id, "tok_1")
+    assert.deepEqual(hub.requests.at(-1)?.params, { profile: "assistant" })
+  } finally {
+    await hub.close()
+    i.cleanup()
+  }
+})
+
 test("wa account delete refuses the account in use", async () => {
   const i = iso()
   try {
