@@ -8,7 +8,7 @@ All notable changes to `wa` are recorded here.
 
 - A native Windows x64 build. `wa.exe` is built on `windows-latest` and published as `wa-<version>-windows-x64.zip`, which holds exactly that one file. A release now publishes ten assets: the five macOS and Linux tarballs, the Windows zip, one `SHA256SUMS` manifest covering all six archives, and three installers.
 - A native Windows installer, `install.ps1`. It downloads the Windows zip, verifies its SHA-256 against the release manifest, refuses an archive that holds anything other than `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on the user `PATH`. It needs no WSL2 and no administrator rights. The old WSL2 installer is kept as `install-wsl.ps1`.
-- A loopback transport for the sidecar on Windows. The sidecar binds `127.0.0.1` on an ephemeral port, publishes the endpoint in `sidecar.addr`, and requires a token handshake per connection plus a token on every request. On unix the sidecar keeps its unix socket and needs no token, so macOS and Linux are unchanged.
+- One transport on every platform: loopback TCP. The daemon binds `127.0.0.1` on a port the operating system picks and publishes the host, the port and a transport token in an endpoint file (`<state dir>/hub.addr`, `<state dir>/sidecar.addr`). Every connection presents the token as its first line before it may speak the protocol, and the comparison is constant time. A TCP port has no `0600` mode, so the token is the access control. The endpoint file is written `0600` inside a `0700` directory, and it is written to a temporary name and renamed, so a client never reads half an endpoint. The unix socket and the socket path are gone. See `docs/TRANSPORT.md`.
 
 ### Changed
 

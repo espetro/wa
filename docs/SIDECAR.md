@@ -4,11 +4,13 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 
 ## Transport
 
-- Unix socket, newline-delimited JSON both ways, one request per line, responses in order.
-- Path: `$XDG_RUNTIME_DIR/wa/sidecar.sock`, else `$TMPDIR/wa-<uid>/sidecar.sock` (`WA_SIDECAR_SOCKET` overrides).
-- Socket is mode `0600`, owned by the user; there is no network port.
+- Loopback TCP, newline-delimited JSON both ways, one request per line, responses in order.
+- The sidecar binds `127.0.0.1` on a port the operating system picks and publishes `host`, `port` and a transport token in `sidecar.addr` (`$WA_SIDECAR_ADDR` overrides; `WA_SIDECAR_SOCKET` is the old name for the same path).
+- The endpoint file is `0600` inside a `0700` directory. A TCP port has no mode of its own, so the token is the access control: every connection presents it as its first line and every request repeats it in `auth`.
 - Requests on one connection are answered in order; keep the connection open for many requests.
 - After `subscribe`, events arrive on the same connection as lines **without** an `id`.
+
+See `docs/TRANSPORT.md` for the transport in full.
 
 ## Envelope
 
@@ -24,6 +26,7 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 | Method | Params | Result |
 |---|---|---|
 | `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "version": string}` |
+| `health` | none | `{"health": Health, "send_allowed": bool}`, see below; optional: against a sidecar without it the adapter falls back to `status` |
 | `chats` | `limit` (optional int) | `[Chat]`, pinned first then newest |
 | `messages` | `chat` (required); `limit` (default 50, max 1000); `before` (unix seconds, older pages) | `[Message]`, oldest first |
 | `search` | `query` (required); `chat` (optional, one chat only); `limit` (optional) | `[Message]` with every word, newest first |
@@ -80,6 +83,29 @@ After `subscribe` ack, each event is one id-less line:
 - `mention`: a message that @mentions you; also delivered as a `message`.
 - `reaction`: `emoji` empty means the reaction was taken back; own reactions have `sender: ""`, `from_me: true`.
 - Events cover only what happens while the app runs; history sync after being offline produces no events. Use `messages` to catch up.
+
+## Health
+
+The `health` method answers from the state the sidecar already holds: the client, the flags the event handler sets and the counters it keeps. It never waits for the network, so it answers while the link is down, and it says why.
+
+The answer is one object under the top-level `health` key:
+
+```json
+{"health": {"state": "ready", "connected": true, "logged_in": true,
+            "since": 1700000000, "now": 1700000010,
+            "account": {"jid": "…", "push_name": "…"},
+            "last_connected": 1700000000, "last_disconnect": 0,
+            "last_error": {"message": "…", "code": "…", "at": 1700000000, "permanent": false},
+            "reconnect": {"active": false, "attempt": 0, "backoff_ms": 0, "next_at": 0},
+            "sync": {"offline_pending": 0, "offline_done": true,
+                     "history_chunks": 3, "history_progress": 100, "history_last_at": 1700000005},
+            "warnings": [], "keepalive": {"errors": 0, "last_success": 1700000010}},
+ "send_allowed": true}
+```
+
+`state` is one of `logged_out`, `connecting`, `reconnecting`, `syncing`, `ready`, `error` or `disconnected`. The hub also knows `sidecar_down`, but that is the hub's own state: the sidecar cannot say it, because it cannot say anything when it does not answer at all. A device with no linked session is `logged_out`, which is what a fresh install answers.
+
+The optional keys are absent when they have nothing to say: `account` only when a device is linked, `last_connected` and `last_disconnect` only once they have happened, `last_error` only after a failure, `keepalive` only after a keepalive failure.
 
 ## Adapter behavior on top
 
