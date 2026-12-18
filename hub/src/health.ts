@@ -187,7 +187,7 @@ export function hintFor(h: NetHealth, d: Diagnostics = {}): string {
         ? `retry ${r.attempt}${r.nextAt ? ` due ${new Date(r.nextAt * 1000).toISOString().slice(11, 19)}Z` : ""}`
         : "retrying"
       const why = h.lastError ? ` Last error: ${h.lastError.message}.` : ""
-      return `Connection dropped; ${retry}, backoff caps at 30s.${why} Messages sent now will fail. If it persists, check the network and ${logs}.`
+      return `Connection dropped; ${retry}, backoff caps at 30s.${why} Messages sent now will fail. If it persists, check the network and ${logs}; if the sidecar looks wedged, \`wa sidecar restart\` (add --dry-run to preview).`
     }
     case "syncing": {
       const bits: string[] = []
@@ -205,12 +205,12 @@ export function hintFor(h: NetHealth, d: Diagnostics = {}): string {
       const code = h.lastError?.code
       const detail = h.lastError ? ` (${h.lastError.message})` : ""
       if (code === "stream_replaced")
-        return `Another client took over this session${detail}. Close the other whatsapp-tui/whatsmeow process using the same session, then restart the sidecar.`
+        return `Another client took over this session${detail}. Close the other whatsapp-tui/whatsmeow process using the same session, then run \`wa sidecar restart\`.`
       if (code === "client_outdated")
         return `WhatsApp rejected this client version${detail}. Update whatsapp-tui (whatsmeow) and rebuild the sidecar.`
       if (code === "temporary_ban")
         return `WhatsApp temporarily banned this account${detail}. Stop sending and wait for the ban to expire; do not retry in a loop.`
-      return `Permanent failure${detail}; it will not retry on its own. Restart the sidecar after fixing the cause; see ${logs}.`
+      return `Permanent failure${detail}; it will not retry on its own. Restart the sidecar after fixing the cause (\`wa sidecar restart\`); see ${logs}.`
     }
     case "sidecar_down":
       return `The hub cannot reach the WhatsApp sidecar${d.sidecarSocket ? ` at ${d.sidecarSocket}` : ""}. Start whatsapp-tui (the sidecar) or run \`wa doctor\`; see ${logs}.`

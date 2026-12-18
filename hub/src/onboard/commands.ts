@@ -5,7 +5,7 @@ import { runPair, sidecarSyncProbe, type PairEvent, type PairMode } from "./pair
 import { doctorExitCode, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
 import { stateDir as defaultStateDir } from "../cli/paths.ts"
 import { probe } from "../cli/daemon.ts"
-import { restartSidecar } from "../cli/sidecar.ts"
+import { repairSidecar } from "../cli/sidecar.ts"
 import { jsonMode } from "../cli/output.ts"
 import { qrPlainLines, qrTerminalLines } from "../cli/qr.ts"
 
@@ -105,7 +105,7 @@ export async function doctorCommand(flags: CommandFlags): Promise<number> {
   if (flags.repair) {
     // The repair is the same one the doctor points at: it brings a broken
     // sidecar back without touching the WhatsApp identity.
-    const repair = await restartSidecar()
+    const repair = await repairSidecar()
     process.stderr.write(
       repair.ok ? `wa doctor: ${repair.message}\n` : `wa doctor: repair failed: ${repair.message}\n`,
     )

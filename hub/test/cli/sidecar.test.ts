@@ -6,7 +6,7 @@ import { test } from "node:test"
 import {
   looksLikeWaSidecar,
   readSidecarPid,
-  restartSidecar,
+  repairSidecar,
   sidecarHolder,
   sidecarPidFile,
 } from "../../src/cli/sidecar.ts"
@@ -58,12 +58,12 @@ test("sidecarHolder ignores a stale pid file", () => {
   })
 })
 
-test("wa sidecar restart refuses to kill a process it did not start", async () => {
+test("the sidecar repair refuses to kill a process it did not start", async () => {
   await withState(async () => {
     // This test process is alive and holds the pid file, but it is not a wa
     // sidecar: wa must report it instead of signalling it.
     writeFileSync(sidecarPidFile(), `${process.pid}\n`)
-    const repair = await restartSidecar({ socket: join(tmpdir(), "wa-nonexistent", "sidecar.sock"), waitMs: 200 })
+    const repair = await repairSidecar({ socket: join(tmpdir(), "wa-nonexistent", "sidecar.sock"), waitMs: 200 })
     assert.equal(repair.ok, false)
     assert.equal(repair.pid, process.pid)
     assert.match(repair.message, /not a wa sidecar/)

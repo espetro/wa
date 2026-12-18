@@ -164,8 +164,13 @@ export interface SidecarRepair {
  * when the sidecar is alive but unreachable. It never signals a process that
  * is not a wa sidecar of this installation: that case is reported with the
  * command to stop it by hand.
+ *
+ * This is the repair `wa doctor --repair` runs. The `wa sidecar restart`
+ * command is the sequenced stop -> install -> start -> verify handoff in
+ * `sidecar-restart.ts`; it repairs the same failures and can also swap the
+ * binary.
  */
-export async function restartSidecar(
+export async function repairSidecar(
   opts: { socket?: string; waitMs?: number } = {},
 ): Promise<SidecarRepair> {
   const sock = opts.socket ?? sidecarSocketPath()
@@ -224,92 +229,48 @@ export async function restartSidecar(
   }
 }
 
-export async function runSidecarCommand(args: string[]): Promise<number> {
-  const sub = args[0] ?? "status"
+/** `wa sidecar start`: leave a sidecar running, unless one already answers. */
+export async function startSidecar(): Promise<{ code: number; message: string }> {
   const sock = sidecarSocketPath()
-  switch (sub) {
-    case "status": {
-      const up = await probeSidecar(sock)
-      if (!up) {
-        const holder = sidecarHolder(sock)
-        if (holder) {
-          process.stdout.write(
-            `sidecar unreachable socket=${sock} pid=${holder.pid} (alive, but the socket does not answer)\n`,
-          )
-        } else {
-          process.stdout.write(`sidecar stopped socket=${sock}\n`)
-        }
-        return 3
-      }
-      const sc = new WaSidecar({ path: sock, timeoutMs: 2000, retryAttempts: 0 })
-      try {
-        const st = await sc.status()
-        process.stdout.write(
-          `sidecar running socket=${sock} connected=${st.connected} send_allowed=${st.capabilities.send}\n`,
-        )
-        return 0
-      } catch (e) {
-        process.stdout.write(
-          `sidecar socket busy socket=${sock} error=${e instanceof Error ? e.message : String(e)}\n`,
-        )
-        return 0
-      } finally {
-        await sc.close()
-      }
-    }
-    case "start": {
-      const handle = await ensureSidecar()
-      if (handle === null) {
-        process.stdout.write(`sidecar already running socket=${sock}\n`)
-        return 0
-      }
-      // Detach from this CLI's event loop: the daemon owns the sidecar's
-      // lifetime when it spawns one, while `wa sidecar start` leaves it up.
-      handle.child.unref()
-      process.stdout.write(`sidecar started pid=${handle.child.pid} socket=${sock}\n`)
-      return 0
-    }
-    case "stop": {
-      // Never signal a process wa did not spawn: only the sidecar recorded in
-      // the pid file, and only when it is a wa sidecar on our socket.
-      const holder = sidecarHolder(sock)
-      if (holder) {
-        try {
-          process.kill(holder.pid, "SIGTERM")
-        } catch {
-          // already gone
-        }
-        const deadline = Date.now() + 5000
-        while (Date.now() < deadline && processAlive(holder.pid)) {
-          await sleep(50)
-        }
-        process.stdout.write(
-          processAlive(holder.pid)
-            ? `sidecar did not stop pid=${holder.pid}; stop it by hand (kill ${holder.pid})\n`
-            : `sidecar stopped pid=${holder.pid}\n`,
-        )
-        return 0
-      }
-      if (await probeSidecar(sock)) {
-        process.stdout.write(
-          `the sidecar on ${sock} belongs to another wa installation; stop it by hand, then run \`wa sidecar start\`\n`,
-        )
-        return 0
-      }
-      process.stdout.write("sidecar stopped\n")
-      return 0
-    }
-    case "restart": {
-      const repair = await restartSidecar()
-      if (repair.ok) {
-        process.stdout.write(`${repair.message}\n`)
-        return 0
-      }
-      process.stderr.write(`wa sidecar restart: ${repair.message}\n`)
-      return 1
-    }
-    default:
-      process.stderr.write("usage: wa sidecar status|start|stop|restart\n")
-      return 1
+  const handle = await ensureSidecar()
+  if (handle === null) {
+    return { code: 0, message: `sidecar already running socket=${sock}` }
   }
+  // Detach from this CLI's event loop: the daemon owns the sidecar's lifetime
+  // when it spawns one, while `wa sidecar start` leaves it up.
+  handle.child.unref()
+  return { code: 0, message: `sidecar started pid=${handle.child.pid} socket=${sock}` }
+}
+
+/**
+ * `wa sidecar stop`: never signal a process wa did not spawn. Only the sidecar
+ * recorded in the pid file, and only when it is a wa sidecar on our socket.
+ */
+export async function stopSidecar(): Promise<{ code: number; message: string }> {
+  const sock = sidecarSocketPath()
+  const holder = sidecarHolder(sock)
+  if (holder) {
+    try {
+      process.kill(holder.pid, "SIGTERM")
+    } catch {
+      // already gone
+    }
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline && processAlive(holder.pid)) {
+      await sleep(50)
+    }
+    return {
+      code: 0,
+      message: processAlive(holder.pid)
+        ? `sidecar did not stop pid=${holder.pid}; stop it by hand (kill ${holder.pid})\n`
+        : `sidecar stopped pid=${holder.pid}\n`,
+    }
+  }
+  if (await probeSidecar(sock)) {
+    return {
+      code: 0,
+      message: `the sidecar on ${sock} belongs to another wa installation; stop it by hand, then run \`wa sidecar start\`\n`,
+    }
+  }
+  return { code: 0, message: "sidecar stopped\n" }
 }

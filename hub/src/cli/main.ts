@@ -38,7 +38,11 @@ Commands:
   daemon run|start|stop|status  manage the hub daemon
   sidecar status|start|stop|restart
                                   inspect, start, stop or restart the embedded
-                                  WhatsApp sidecar
+                                  WhatsApp sidecar. "restart" stops it,
+                                  (optionally upgrades it), starts it and
+                                  verifies it; an upgrade that fails is rolled
+                                  back. Flags: --binary <path> --dry-run
+                                  --force --verify-timeout <s> --stop-timeout <s>
   migrate [--from dir] [--dry-run] [--force]
                                   copy a legacy whatsapp-tui session into wa
   import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
@@ -67,6 +71,9 @@ interface Flags {
   from?: string
   out?: string
   dryRun: boolean
+  binary?: string
+  verifyTimeout?: number
+  stopTimeout?: number
   adoptSession: boolean
   help: boolean
 }
@@ -103,6 +110,13 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--from") flags.from = next()
     else if (a === "--out") flags.out = next()
     else if (a === "--dry-run") flags.dryRun = true
+    else if (a === "--binary") flags.binary = next()
+    else if (a === "--verify-timeout" || a === "--stop-timeout") {
+      const n = Number(next())
+      if (!Number.isFinite(n) || n <= 0) throw new HubError("bad_request", `${a} must be a positive number of seconds`)
+      if (a === "--verify-timeout") flags.verifyTimeout = n
+      else flags.stopTimeout = n
+    }
     else if (a === "--adopt-session") flags.adoptSession = true
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
@@ -167,6 +181,42 @@ export async function run(argv: string[]): Promise<number> {
   if (cmd === "daemon") {
     const { runDaemon } = await import("./daemon.ts")
     return runDaemon(pos.slice(1))
+  }
+  if (cmd === "sidecar") {
+    const sub = pos[1]
+    if (sub !== "status" && sub !== "start" && sub !== "stop" && sub !== "restart") {
+      process.stderr.write(
+        "usage: wa sidecar status|start|stop|restart [--binary <path>] [--dry-run] [--force]\n",
+      )
+      return 2
+    }
+    const asJson = jsonMode({ json: flags.json, tty: flags.text || Boolean(process.stdout.isTTY) })
+    if (sub === "start" || sub === "stop") {
+      const sc = await import("./sidecar.ts")
+      const r = sub === "start" ? await sc.startSidecar() : await sc.stopSidecar()
+      if (asJson) emitJson({ ok: r.code === 0, action: sub, message: r.message.trim() })
+      else process.stdout.write(r.message)
+      return r.code
+    }
+    const sc = await import("./sidecar-restart.ts")
+    if (sub === "status") {
+      const st = await sc.sidecarStatus()
+      if (asJson) emitJson(st)
+      else process.stdout.write(sc.renderStatusText(st))
+      // A stopped sidecar is not an error of the command, but the caller has to
+      // know: the exit code says the sidecar is not there.
+      return st.socketLive ? 0 : 3
+    }
+    const r = await sc.restartSidecar({
+      binary: flags.binary,
+      force: flags.force,
+      dryRun: flags.dryRun,
+      verifyTimeoutMs: flags.verifyTimeout !== undefined ? flags.verifyTimeout * 1000 : undefined,
+      stopTimeoutMs: flags.stopTimeout !== undefined ? flags.stopTimeout * 1000 : undefined,
+    })
+    if (asJson) emitJson(r)
+    else process.stdout.write(sc.renderRestart(r))
+    return r.ok ? 0 : r.action === "refused" ? 2 : 1
   }
   if (cmd === "tui") {
     if (process.env.WA_AUTOSTART !== "0") {

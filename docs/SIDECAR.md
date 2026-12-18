@@ -105,3 +105,55 @@ What whatsmeow exposes, and what it does not:
 
 - Exposed: `Connected`, `Disconnected` (no reason), `LoggedOut` (with reason code), `StreamReplaced`, `ClientOutdated`, `TemporaryBan`, `ConnectFailure`, `StreamError`, `KeepAliveTimeout`/`KeepAliveRestored`, `OfflineSyncPreview` (pending counts) and `OfflineSyncCompleted`, `HistorySync` chunks with a `Progress` percentage, `Store.ID` (session exists) and `Store.PushName`.
 - Not exposed: an end-of-history-sync event, a reason on `Disconnected`, the next reconnect time (the sidecar owns the backoff loop, so it records it), and whether the phone itself is online. `syncing` therefore ends when offline sync completes, or history reaches 100%, or no chunk arrived for 90 s.
+
+## Restarting and upgrading the sidecar
+
+`wa sidecar restart` is the supported way to restart the embedded WhatsApp sidecar or switch it to a new build. It is a CLI command for a human; the MCP server stays read-only and has no restart tool. Agents advise the human to run it and can parse `--json` output to report what happened.
+
+### Commands
+
+- `wa sidecar status [--json]`: the matching process(es), the socket and whether it answers, the binary's sha256, and the health state. Read-only.
+- `wa sidecar restart [--binary <path>] [--dry-run] [--force] [--verify-timeout <s>] [--stop-timeout <s>] [--json]`
+  - no flags: stop the running sidecar, start the same binary, verify.
+  - `--binary <path>`: upgrade. The new build is installed over the path of the running binary (old one backed up first), then started.
+  - `--dry-run`: print the exact plan and change nothing.
+  - `--force`: when several sidecar processes match, stop all of them and start one. Without it the command refuses.
+  - `--verify-timeout` (default 60) and `--stop-timeout` (default 15) are seconds.
+- Exit codes: 0 ok, 1 the handoff ran and failed (see `rollback`), 2 refused by a guard rail or bad usage.
+- Environment: `WA_SIDECAR_SOCKET` (socket, as for the adapter), `WA_SIDECAR_BIN` (binary to start when nothing is running), `WA_SIDECAR_PROCESS_NAME` (default `wa-sidecar`, used for discovery; tests use it to stay away from a real sidecar).
+
+### Why sequenced, not overlapped
+
+wa hands its sidecar off by starting the new process before stopping the old one, because its state is safe to share. The sidecar's is not: two sidecars cannot use the same whatsmeow sqlite session store, and WhatsApp allows one companion stream per linked device, so a second instance would either corrupt the store or evict the first with `stream_replaced`. The handoff is therefore stop old, install, start new, verify. The session persists on disk, so the downtime is the reconnect, normally a few seconds. Messages that arrive in that gap are caught up by WhatsApp offline sync (no events are emitted for it; use `read`).
+
+### The steps
+
+1. Discover. Take the process table (`ps`), keep processes whose argv0 (or script, behind an interpreter such as node) has the sidecar's basename and that carry the `serve` subcommand. A `grep` or an editor that merely mentions the name does not match. A match is *ours* only when it serves our socket (`--socket <path>`) or the pid file we wrote names it.
+2. Guard rails. A match that is not ours (another installation, another socket) is reported, never signalled. More than one of our matches: refuse unless `--force`. A live socket but no matching process: refuse, since starting a second sidecar next to something unidentified is exactly what must not happen. A missing or non-executable `--binary`, an unwritable install directory, or another restart already running (lock file in the state dir) also refuse before anything is stopped.
+3. Back up the installed binary to `<state>/sidecar-backups/` (upgrade only; the last 5 are kept).
+4. Stop with SIGTERM. Before every signal the process table is re-read and the pid must still carry the exact command line seen at discovery, so a recycled pid is never signalled. After `--stop-timeout`, SIGKILL (reported as `escalated`).
+5. Install (upgrade only): copy beside the target, then atomic rename. The target gets a new inode; a binary is never overwritten in place (macOS kills a process whose signed binary is rewritten under it).
+6. Start `<binary> serve --socket <socket> --session-db <db>` detached, stdout and stderr appended to `<state>/sidecar.log`, pid recorded in `<state>/sidecar.pid`. This is separate from the sidecar's own `server.log`, which it keeps writing as before. A sidecar that was running in a terminal is now detached from it.
+7. Verify by polling `health` until the state is `ready` or `syncing`. `error` and `logged_out` fail immediately, `connecting` and `reconnecting` are waited out until the timeout, a dead process fails at once. A sidecar that predates `health` is checked through `status` (connected) and the result is marked `degraded`.
+8. On failure of an upgrade: stop the new process, restore the backup over the target (again by atomic rename), start and verify the previous binary, and report `rollback.ok`. A restart of the same binary has nothing to roll back to and only reports.
+
+It never pairs, never logs out, and never reads or writes `session.db` or any session state. The state dir holds only the log, pidfile, lock and binary backups.
+
+### JSON result
+
+`wa --json sidecar restart` prints one object: `ok`, `action` (`restart`, `upgrade`, `start`, `refused`), `dryRun`, `steps`, `old` and `new` (`pid`, `binary`, `fingerprint` with path, ino, size, mtimeMs, sha256), `installed`, `backup`, `stop` (`signal`, `escalated`, `ms`), `verification` (`ok`, `degraded`, `state`, `source`, `waitedMs`, `reason`), `rollback` (`attempted`, `ok`, `reason`, `restoredFrom`, `verification`), `logFile`, `error`, `hint`.
+
+### Failure modes
+
+- New build crashes on start or reports `error`: verification fails fast, rollback restores the previous binary. If rollback also fails to verify, `rollback.ok` is false and the hint names the backup path; the sidecar may be down, so check `wa sidecar status` and the log.
+- WhatsApp rejects the session (`logged_out`, `client_outdated`, a ban): the restart reports it and, for an upgrade, rolls back, which will not fix a server-side cause. Pair again only through `wa pair`, never from here.
+- `stream_replaced` after a restart: something else is using the session; stop it.
+- A sidecar of another installation (same name, different socket) is not ours: the command refuses and names it instead of stopping it. Use `--force` only when you mean to stop it too.
+- A binary path containing spaces is not recognized by discovery (the process table flattens argv).
+
+### Operator workflow: upgrading the sidecar
+
+1. Build the new whatsapp-tui to a scratch path.
+2. `wa sidecar restart --binary /path/to/new --dry-run` and read the plan.
+3. `wa sidecar restart --binary /path/to/new`. Confirm `verification.ok` and `rollback.attempted: false`; `degraded: true` means the new build still has no `health`.
+4. `wa status` for the full health picture. The old build stays in `<state>/sidecar-backups/` for a manual revert (`wa sidecar restart --binary <backup>`).
