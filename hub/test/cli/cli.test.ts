@@ -428,7 +428,7 @@ test("HubClient connects and calls directly", async () => {
 
 test("status: rich human output for a hub with health (error state)", async () => {
   await withHub({ health: "error" }, async (hub) => {
-    const res = await runCli(["--text", "status"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const res = await runCli(["--text", "status"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.equal(res.code, 0)
     assert.match(res.stdout, /^state: error$/m)
     assert.match(res.stdout, /^hint: Another client took over this session/m)
@@ -440,7 +440,7 @@ test("status: rich human output for a hub with health (error state)", async () =
 
 test("status --json: the health wire, a superset of the legacy shape", async () => {
   await withHub({ health: "reconnecting" }, async (hub) => {
-    const res = await runCli(["status", "--json"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const res = await runCli(["status", "--json"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     const parsed = JSON.parse(res.stdout)
     assert.equal(parsed.state, "reconnecting")
     assert.equal(typeof parsed.connected, "boolean")
@@ -454,7 +454,7 @@ test("status --json: the health wire, a superset of the legacy shape", async () 
 
 test("status: a hub without health falls back to status", async () => {
   await withHub({}, async (hub) => {
-    await runCli(["status"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    await runCli(["status"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.deepEqual(
       hub.requests.map((r) => r.method),
       ["health", "status"],

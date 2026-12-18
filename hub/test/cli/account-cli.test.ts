@@ -88,7 +88,7 @@ test("wa account list asks the hub when the hub will serve the list", async () =
   const i = iso()
   const hub: FakeHub = await startFakeHub()
   try {
-    const res = await runCliIn(i.dir, ["account", "list", "--json"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
+    const res = await runCliIn(i.dir, ["account", "list", "--json"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN })
     assert.equal(res.code, 0, res.stderr)
     // The JSON output is one object per line, like every other list wa prints.
     const rows = res.stdout
@@ -171,7 +171,7 @@ test("the account commands reach the hub as the human, even when another account
     writeFileSync(join(i.state, "wa", "human.token"), TOKEN)
     assert.equal((await runCliIn(i.dir, ["account", "create", "assistant", "--json"])).code, 0)
     assert.equal((await runCliIn(i.dir, ["account", "select", "assistant", "--json"])).code, 0)
-    const res = await runCliIn(i.dir, ["account", "status", "--json"], { WA_SOCKET: hub.path })
+    const res = await runCliIn(i.dir, ["account", "status", "--json"], { WA_HUB_ADDR: hub.path })
     assert.equal(res.code, 0, res.stderr)
     assert.ok(hub.requests.some((r) => r.method === "profiles.list"), "the hub was asked")
     assert.ok(hub.requests.some((r) => r.method === "health"), "the hub served the device state")
@@ -220,7 +220,7 @@ test("wa token create mints as the human, whatever account the token is for", as
     mkdirSync(join(i.state, "wa"), { recursive: true })
     writeFileSync(join(i.state, "wa", "human.token"), TOKEN)
     const res = await runCliIn(i.dir, ["token", "create", "--profile", "assistant", "--json"], {
-      WA_SOCKET: hub.path,
+      WA_HUB_ADDR: hub.path,
     })
     assert.equal(res.code, 0, res.stderr)
     const row = JSON.parse(res.stdout.trim()) as { id: string; profile: string }
@@ -281,7 +281,7 @@ test("wa account delete revokes the tokens of that account before it removes it"
       { mode: 0o600 },
     )
     const res = await runCliIn(i.dir, ["account", "delete", "assistant", "--profile", "human"], {
-      WA_SOCKET: hub.path,
+      WA_HUB_ADDR: hub.path,
       WA_TOKEN: TOKEN,
     })
     assert.equal(res.code, 0, res.stderr)
@@ -363,7 +363,7 @@ test("wa token revoke takes a token away through the hub", async () => {
       { mode: 0o600 },
     )
     const res = await runCliIn(i.dir, ["token", "revoke", "t1", "--json"], {
-      WA_SOCKET: hub.path,
+      WA_HUB_ADDR: hub.path,
       WA_TOKEN: TOKEN,
     })
     assert.equal(res.code, 0, res.stderr)

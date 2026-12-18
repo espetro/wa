@@ -109,6 +109,18 @@ for (const area of areas) {
 }
 out.push("")
 
+// Kind index
+out.push("## Kind index")
+out.push("")
+out.push("| Kind | Status |")
+out.push("|---|---|")
+for (const entity of registry.entities) {
+  for (const kind of entity.kinds) {
+    out.push(`| \`${kind.id}\` | ${statusWord(kind.status)} |`)
+  }
+}
+out.push("")
+
 for (const area of areas) {
   out.push(`## ${area.title}`)
   out.push("")

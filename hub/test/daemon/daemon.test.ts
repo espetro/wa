@@ -300,7 +300,7 @@ test("health: human gets the full structured state, additive state on status", a
   const rig = await setup()
   rig.net.healthState = "syncing"
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
     assert.equal(h.v, 1)
     assert.equal(h.state, "syncing")
@@ -324,7 +324,7 @@ test("health: agents see the state but not the linked account, and cannot send",
   rig.net.healthState = "ready"
   try {
     const { token } = await agentToken(rig, "reader")
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const h = (await c.request("health", {}, token)) as Record<string, any>
     assert.equal(h.state, "ready")
     assert.equal(h.send_allowed, false)
@@ -340,7 +340,7 @@ test("health: an adapter without health is described from status", async () => {
   const rig = await setup()
   rig.net.connected = false
   try {
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
     assert.equal(h.state, "disconnected")
     assert.equal(h.source, "status-fallback")
@@ -359,7 +359,7 @@ test("health: sidecar unreachable is sidecar_down with the reason", async () => 
   })
   try {
     await new Promise((r) => setTimeout(r, 50))
-    const c = await Client.connect(rig.sockPath)
+    const c = await Client.connect(rig.addrFile)
     const h = (await c.request("health", {}, rig.humanToken)) as Record<string, any>
     assert.equal(h.state, "sidecar_down")
     assert.equal(h.source, "hub")

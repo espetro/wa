@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -174,9 +173,8 @@ func TestHealthReportsTheKeepaliveFailures(t *testing.T) {
 	if ka["errors"] != 2 {
 		t.Fatalf("keepalive.errors = %v, want 2", ka["errors"])
 	}
-	if ka["last_success"] != 1700000000 {
+	if ka["last_success"] != int64(1700000000) {
 		t.Fatalf("keepalive.last_success = %v, want 1700000000", ka["last_success"])
 	}
 }
 
-func itoa(i int) string { return strconv.Itoa(i) }

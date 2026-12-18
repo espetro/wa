@@ -246,7 +246,7 @@ export async function run(argv: string[]): Promise<number> {
       else process.stdout.write(sc.renderStatusText(st))
       // A stopped sidecar is not an error of the command, but the caller has to
       // know: the exit code says the sidecar is not there.
-      return st.socketLive ? 0 : 3
+      return st.endpointLive ? 0 : 3
     }
     const r = await sc.restartSidecar({
       binary: flags.binary,

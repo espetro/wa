@@ -16,19 +16,17 @@ import { stateDir } from "./paths.ts"
 import { isWindows, mkdirSecure } from "../platform.ts"
 import {
   requestSidecarShutdown,
-  sidecarPidFile,
   spawnSidecar,
+  sidecarPidFile,
   type SidecarHandle,
 } from "../sidecar/supervisor.ts"
+
+/** Re-export sidecarPidFile from supervisor for CLI and tests. */
+export { sidecarPidFile }
 import { readSidecarAddr, sidecarAddrPath, type SidecarEndpointState } from "../sidecar/addr.ts"
 import { probeEndpoint } from "../hubaddr.ts"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { processCommand } from "./daemon.ts"
-
-/** The pid file of the sidecar wa spawned. */
-export function sidecarPidFile(): string {
-  return join(stateDir(), "sidecar.pid")
-}
 
 /** The log of the sidecar wa spawned. */
 export function sidecarLogFile(): string {

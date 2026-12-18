@@ -35,11 +35,11 @@ function rig(variant: FakeVariant): Rig {
   const name = `fakesc-${Math.random().toString(36).slice(2, 10)}`
   const bin = join(dir, name)
   writeFakeSidecar(bin, variant)
-  const socket = join(dir, "api.sock")
+  const endpointFile = join(dir, "sidecar.addr")
   const stateDir = join(dir, "state")
   mkdirSync(stateDir)
   const procEnv = {
-    WA_SIDECAR_SOCKET: socket,
+    WA_SIDECAR_ADDR: endpointFile,
     WA_SIDECAR_BIN: bin,
     XDG_STATE_HOME: join(dir, "xdg"),
     WA_SIDECAR_PROCESS_NAME: name,
@@ -48,7 +48,7 @@ function rig(variant: FakeVariant): Rig {
   const env: SidecarEnv = {
     ...defaultSidecarEnv(),
     processName: name,
-    socket,
+    endpointFile,
     stateDir,
     pollMs: 50,
     defaultBinary: async () => bin,
@@ -57,8 +57,8 @@ function rig(variant: FakeVariant): Rig {
   return { dir, bin, env, procEnv }
 }
 
-function startFake(r: Rig, socket = r.env.socket): number {
-  const c = spawn(r.bin, ["serve", "--socket", socket, "--session-db", join(r.dir, "session.db")], {
+function startFake(r: Rig, endpointFile = r.env.endpointFile): number {
+  const c = spawn(r.bin, ["serve", "--session-db", join(r.dir, "session.db"), "--addr-file", endpointFile], {
     detached: true,
     stdio: "ignore",
     env: process.env,
@@ -100,7 +100,7 @@ test("matchSidecar needs the name as argv0 or script, plus serve", () => {
 test("restart: same binary, new pid, health verified, log + pidfile written", async () => {
   const r = rig("ready")
   const oldPid = startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ verifyTimeoutMs: 5000, stopTimeoutMs: 5000 }, r.env)
   assert.equal(res.ok, true, JSON.stringify(res))
   assert.equal(res.action, "restart")
@@ -120,7 +120,7 @@ test("restart: same binary, new pid, health verified, log + pidfile written", as
 test("restart: slow sidecar is waited for; stubborn old process is escalated to SIGKILL", async () => {
   const r = rig("stubborn")
   startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ verifyTimeoutMs: 5000, stopTimeoutMs: 400 }, r.env)
   assert.equal(res.stop?.escalated, true)
   assert.equal(res.stop?.signal, "SIGKILL")
@@ -128,7 +128,7 @@ test("restart: slow sidecar is waited for; stubborn old process is escalated to 
   assert.equal(res.ok, true, JSON.stringify(res))
   const s = rig("slow")
   startFake(s)
-  await until(() => s.env.socketLive(s.env.socket))
+  await until(() => s.env.endpointLive(s.env.endpointFile))
   const res2 = await restartSidecar({ verifyTimeoutMs: 5000, stopTimeoutMs: 5000 }, s.env)
   assert.equal(res2.ok, true, JSON.stringify(res2))
   assert.ok((res2.verification?.waitedMs ?? 0) >= 200, "should have waited out connecting")
@@ -140,7 +140,7 @@ test("upgrade: new binary is installed over the old path, old one backed up, fin
   writeFakeSidecar(newBin, "slow") // different content
   const before = fingerprint(r.bin)!
   startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ binary: newBin, verifyTimeoutMs: 5000, stopTimeoutMs: 5000 }, r.env)
   assert.equal(res.ok, true, JSON.stringify(res))
   assert.equal(res.action, "upgrade")
@@ -160,7 +160,7 @@ test("failed verification of an upgrade rolls back to the previous binary", asyn
   writeFakeSidecar(badBin, "error")
   const before = fingerprint(r.bin)!
   const oldPid = startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ binary: badBin, verifyTimeoutMs: 3000, stopTimeoutMs: 5000 }, r.env)
   assert.equal(res.ok, false)
   assert.equal(res.action, "upgrade")
@@ -179,7 +179,7 @@ test("failed verification of an upgrade rolls back to the previous binary", asyn
 test("same-binary restart that fails verification reports it without a rollback", async () => {
   const r = rig("stuck")
   startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ verifyTimeoutMs: 700, stopTimeoutMs: 5000 }, r.env)
   assert.equal(res.ok, false)
   assert.equal(res.rollback.attempted, false)
@@ -190,18 +190,18 @@ test("same-binary restart that fails verification reports it without a rollback"
 test("a sidecar without health is verified through status and marked degraded", async () => {
   const r = rig("legacy")
   startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ verifyTimeoutMs: 5000, stopTimeoutMs: 5000 }, r.env)
   assert.equal(res.ok, true, JSON.stringify(res))
   assert.equal(res.verification?.degraded, true)
   assert.equal(res.verification?.source, "status-fallback")
 })
 
-test("ambiguous: two sidecar processes on our socket are refused without --force, nothing signalled", async () => {
+test("ambiguous: two sidecar processes on our endpoint are refused without --force, nothing signalled", async () => {
   const r = rig("ready")
   const a = startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
-  // a second process with the same name, on the same socket
+  await until(() => r.env.endpointLive(r.env.endpointFile))
+  // a second process with the same name, on the same endpoint
   const b = startFake(r)
   await until(async () => (await discover(r.env)).length === 2)
   const res = await restartSidecar({}, r.env)
@@ -219,8 +219,8 @@ test("ambiguous: two sidecar processes on our socket are refused without --force
 
 test("a sidecar of another installation is reported, never signalled", async () => {
   const r = rig("ready")
-  // the same binary, but serving another socket: it is not ours to stop
-  const other = join(r.dir, "other.sock")
+  // the same binary, but serving another endpoint: it is not ours to stop
+  const other = join(r.dir, "other.addr")
   const c = startFake(r, other)
   await until(async () => (await discover(r.env)).some((p) => !p.ours))
   const res = await restartSidecar({}, r.env)
@@ -230,14 +230,14 @@ test("a sidecar of another installation is reported, never signalled", async () 
   assert.doesNotThrow(() => process.kill(c, 0))
 })
 
-test("a live socket with no identifiable process is refused", async () => {
+test("a live endpoint with no identifiable process is refused", async () => {
   const r = rig("ready")
   // run the fake under a different name so it is not identifiable as the sidecar
   const other = join(r.dir, "something-else")
   writeFakeSidecar(other, "ready")
-  const c = spawn(other, ["serve", "--socket", r.env.socket], { detached: true, stdio: "ignore", env: process.env })
+  const c = spawn(other, ["serve", "--session-db", join(r.dir, "session.db"), "--addr-file", r.env.endpointFile], { detached: true, stdio: "ignore", env: process.env })
   c.unref()
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({}, r.env)
   assert.equal(res.action, "refused")
   assert.match(res.error ?? "", /no .* process was found/)
@@ -250,7 +250,7 @@ test("dry run prints the plan and changes nothing", async () => {
   writeFakeSidecar(newBin, "slow")
   const before = fingerprint(r.bin)!
   const pid = startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const res = await restartSidecar({ binary: newBin, dryRun: true }, r.env)
   assert.equal(res.ok, true)
   assert.equal(res.dryRun, true)
@@ -275,7 +275,7 @@ test("nothing running: restart starts the default binary", async () => {
 test("CLI: wa sidecar restart --json and --dry-run through the real entry point", async () => {
   const r = rig("ready")
   startFake(r)
-  await until(() => r.env.socketLive(r.env.socket))
+  await until(() => r.env.endpointLive(r.env.endpointFile))
   const run = (args: string[]) =>
     new Promise<{ code: number; stdout: string }>((res) => {
       const c = spawn(process.execPath, [MAIN, ...args], {

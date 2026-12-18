@@ -1414,7 +1414,7 @@ const runtimeFlows: FlowDefinition[] = [
     ],
     implementedBy: [
       { module: "hub/src/cli/daemon.ts", exports: ["runDaemon", "startDetached", "ensureHub", "restartDaemon"], note: "Starts the daemon and waits for the endpoint. The same module also implements the restart verb, which starts a new daemon with the same helper." },
-      { module: "hub/src/daemon/main.ts", exports: ["main", "defaultSocketPath"], note: "The daemon entry point." },
+      { module: "hub/src/daemon/main.ts", exports: ["main"], note: "The daemon entry point." },
     ],
     gaps: [],
   },

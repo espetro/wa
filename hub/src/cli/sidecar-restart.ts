@@ -5,8 +5,8 @@
 // Hard rules: never pair, never log out, never touch session state. The only files this
 // writes are the sidecar binary (with a backup), a log, a pidfile and a lock in the wa state dir.
 //
-// Ownership (from the socket recovery work): a sidecar is only ever signalled when it is
-// ours. "Ours" means the process serves our socket, or the pid file we wrote names it. A
+// Ownership (from the endpoint recovery work): a sidecar is only ever signalled when it is
+// ours. "Ours" means the process serves our endpoint, or the pid file we wrote names it. A
 // sidecar that belongs to another wa installation is reported, never killed.
 
 import { spawn, execFile } from "node:child_process"
@@ -30,7 +30,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import type { NetHealth } from "../health.ts"
-import { sidecarSocketPath, stateDir } from "./paths.ts"
+import { sidecarAddrPath, stateDir } from "./paths.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
 
 // ---------- types ----------
@@ -48,7 +48,7 @@ export interface ProcInfo {
   command: string
   /** The sidecar executable path as it appears in the command line. */
   binary: string
-  /** True when the process serves our socket, or the pid file names it. */
+  /** True when the process serves our endpoint, or the pid file names it. */
   ours: boolean
 }
 
@@ -101,11 +101,11 @@ export interface RestartOptions {
 /** Everything that touches the machine, so tests can substitute pieces. The defaults are real. */
 export interface SidecarEnv {
   listProcesses: () => Promise<{ pid: number; command: string }[]>
-  probeHealth: (socket: string) => Promise<NetHealth>
-  socketLive: (socket: string) => Promise<boolean>
+  probeHealth: (endpointFile: string) => Promise<NetHealth>
+  endpointLive: (endpointFile: string) => Promise<boolean>
   sleep: (ms: number) => Promise<void>
   processName: string
-  socket: string
+  endpointFile: string
   stateDir: string
   /** The binary to start when nothing is running and none was given. */
   defaultBinary: () => Promise<string | null>
@@ -128,8 +128,8 @@ function ps(): Promise<{ pid: number; command: string }[]> {
   })
 }
 
-async function probeHealth(socket: string): Promise<NetHealth> {
-  const sc = new WaSidecar({ path: socket, timeoutMs: 2_000 })
+async function probeHealth(endpointFile: string): Promise<NetHealth> {
+  const sc = new WaSidecar({ path: endpointFile, timeoutMs: 2_000 })
   try {
     return await sc.health()
   } finally {
@@ -137,24 +137,10 @@ async function probeHealth(socket: string): Promise<NetHealth> {
   }
 }
 
-async function socketLive(socket: string): Promise<boolean> {
-  const { connect } = await import("node:net")
-  return new Promise((res) => {
-    const s = connect({ path: socket })
-    const t = setTimeout(() => {
-      s.destroy()
-      res(false)
-    }, 500)
-    s.once("connect", () => {
-      clearTimeout(t)
-      s.destroy()
-      res(true)
-    })
-    s.once("error", () => {
-      clearTimeout(t)
-      res(false)
-    })
-  })
+async function endpointLive(endpointFile: string): Promise<boolean> {
+  const { probeEndpoint } = await import("../hubaddr.ts")
+  const state = await probeEndpoint(endpointFile, { timeoutMs: 500 })
+  return state.kind === "alive"
 }
 
 function which(name: string): string | null {
@@ -174,10 +160,10 @@ export function defaultSidecarEnv(): SidecarEnv {
   return {
     listProcesses: ps,
     probeHealth,
-    socketLive,
+    endpointLive,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     processName,
-    socket: sidecarSocketPath(),
+    endpointFile: sidecarAddrPath(),
     stateDir: stateDir(),
     defaultBinary: async () => {
       const override = process.env.WA_SIDECAR_BIN
@@ -217,11 +203,11 @@ export function matchSidecar(command: string, name: string): string | null {
   return null
 }
 
-/** Does the command serve exactly this socket? */
-function servesSocket(command: string, socket: string): boolean {
+/** Does the command serve exactly this endpoint? */
+function servesEndpoint(command: string, endpointFile: string): boolean {
   const tokens = command.trim().split(/\s+/)
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === "--socket" && tokens[i + 1] === socket) return true
+    if (tokens[i] === "--addr-file" && tokens[i + 1] === endpointFile) return true
   }
   return false
 }
@@ -257,7 +243,7 @@ function backupDir(env: SidecarEnv): string {
 
 /**
  * Every sidecar process we can see, and which of them are ours. Ours means: it serves our
- * socket, or the pid file we wrote names it. A process that is not ours is never signalled.
+ * endpoint, or the pid file we wrote names it. A process that is not ours is never signalled.
  */
 export async function discover(env: SidecarEnv): Promise<ProcInfo[]> {
   const out: ProcInfo[] = []
@@ -276,7 +262,7 @@ export async function discover(env: SidecarEnv): Promise<ProcInfo[]> {
         pid: p.pid,
         command: p.command,
         binary,
-        ours: servesSocket(p.command, env.socket) || p.pid === recorded,
+        ours: servesEndpoint(p.command, env.endpointFile) || p.pid === recorded,
       })
     }
   }
@@ -287,25 +273,25 @@ export async function discover(env: SidecarEnv): Promise<ProcInfo[]> {
 
 export interface SidecarStatus {
   processes: ProcInfo[]
-  socket: string
-  socketLive: boolean
+  endpointFile: string
+  endpointLive: boolean
   binary: BinFingerprint | null
   health?: { state: string; source: string; connected: boolean }
 }
 
 export async function sidecarStatus(env: SidecarEnv = defaultSidecarEnv()): Promise<SidecarStatus> {
   const processes = await discover(env)
-  const live = await env.socketLive(env.socket)
+  const live = await env.endpointLive(env.endpointFile)
   const st: SidecarStatus = {
     processes,
-    socket: env.socket,
-    socketLive: live,
+    endpointFile: env.endpointFile,
+    endpointLive: live,
     binary: processes[0] ? fingerprint(processes[0].binary) : null,
     health: undefined,
   }
   if (live) {
     try {
-      const h = await env.probeHealth(env.socket)
+      const h = await env.probeHealth(env.endpointFile)
       st.health = { state: h.state, source: h.source, connected: h.connected }
     } catch {}
   }
@@ -329,7 +315,7 @@ export async function verify(
     state: undefined,
     source: undefined,
     waitedMs: 0,
-    reason: "no response from the sidecar socket",
+    reason: "no response from the sidecar endpoint",
   }
   for (;;) {
     const waitedMs = Date.now() - start
@@ -337,7 +323,7 @@ export async function verify(
       return { ...last, ok: false, waitedMs, reason: "the sidecar process exited during verification" }
     }
     try {
-      const h = await env.probeHealth(env.socket)
+      const h = await env.probeHealth(env.endpointFile)
       const degraded = h.source === "status-fallback"
       last = { ...last, ok: false, degraded, state: h.state, source: h.source, waitedMs }
       if (h.state === "ready" || h.state === "syncing") return { ...last, ok: true, reason: undefined }
@@ -346,7 +332,7 @@ export async function verify(
       }
       last.reason = `still ${h.state}`
     } catch (e) {
-      last = { ...last, waitedMs, reason: `socket not answering: ${e instanceof Error ? e.message : String(e)}` }
+      last = { ...last, waitedMs, reason: `endpoint not answering: ${e instanceof Error ? e.message : String(e)}` }
     }
     if (Date.now() - start >= opts.timeoutMs) return { ...last, waitedMs: Date.now() - start, reason: `timeout: ${last.reason}` }
     await env.sleep(env.pollMs)
@@ -404,13 +390,17 @@ function startProcess(env: SidecarEnv, binary: string): { pid: number | null; ch
   const out = openSync(logFile(env), "a", 0o600)
   const state = { exited: false }
   const session = sessionDbPath()
-  const args = ["serve", "--socket", env.socket, "--session-db", session]
+  const args = ["serve", "--session-db", session, "--addr-file", env.endpointFile]
   if (process.env.WA_SIDECAR_ALLOW_SEND === "1") args.push("--allow-send")
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
   const child = spawn(binary, args, {
     detached: true,
     stdio: ["ignore", out, out],
-    env: { ...process.env, WA_SIDECAR_SOCKET: env.socket, WA_SESSION_DB: session },
+    env: {
+      ...process.env,
+      WA_SIDECAR_ADDR: env.endpointFile,
+      WA_SESSION_DB: session,
+    },
   })
   child.once("exit", () => {
     state.exited = true
@@ -494,12 +484,12 @@ export async function restartSidecar(opts: RestartOptions, env: SidecarEnv = def
   const all = await discover(env)
   const foreign = all.filter((p) => !p.ours)
   const procs = all.filter((p) => p.ours)
-  const live = await env.socketLive(env.socket)
+  const live = await env.endpointLive(env.endpointFile)
 
   // Guard rails.
   if (foreign.length > 0 && !opts.force) {
     return refuse(
-      `the sidecar on ${foreign[0]!.pid} is not this installation's (it serves another socket); not stopping it`,
+      `the sidecar on ${foreign[0]!.pid} is not this installation's (it serves another endpoint); not stopping it`,
       "Stop it by hand if it is in the way, or pass --force to stop it too.",
     )
   }
@@ -511,8 +501,8 @@ export async function restartSidecar(opts: RestartOptions, env: SidecarEnv = def
   }
   if (procs.length === 0 && live) {
     return refuse(
-      `the sidecar socket ${env.socket} answers but no ${env.processName} serve process was found; refusing to start a second sidecar next to something unidentified`,
-      "Find the owner of the socket (lsof -U | grep sidecar.sock) and stop it, or set WA_SIDECAR_PROCESS_NAME if the binary has another name.",
+      `the sidecar endpoint ${env.endpointFile} answers but no ${env.processName} serve process was found; refusing to start a second sidecar next to something unidentified`,
+      "Find the owner of the endpoint (lsof -i | grep wa-sidecar) and stop it, or set WA_SIDECAR_PROCESS_NAME if the binary has another name.",
     )
   }
 
@@ -554,7 +544,7 @@ export async function restartSidecar(opts: RestartOptions, env: SidecarEnv = def
     res.steps.push(`install ${requested} over ${target} (copy + atomic rename)`)
   }
   res.steps.push(`start ${upgrade ? target : toRun} serve detached, log ${logFile(env)}`)
-  res.steps.push(`verify on ${env.socket}: health until ready/syncing, up to ${verifyTimeoutMs / 1000}s (falls back to status, degraded, for a sidecar without health)`)
+  res.steps.push(`verify on ${env.endpointFile}: health until ready/syncing, up to ${verifyTimeoutMs / 1000}s (falls back to status, degraded, for a sidecar without health)`)
   if (upgrade) res.steps.push(`on failure: stop the new process, restore ${backupPath} over ${target}, start and verify it again`)
   else res.steps.push("on failure: report only (same binary, nothing to roll back to)")
   res.steps.push("never touches session.db, pairing or login")
@@ -581,13 +571,15 @@ export async function restartSidecar(opts: RestartOptions, env: SidecarEnv = def
       pruneBackups(backupDir(env))
     }
 
-    // 0. a socket file nobody answers on would block the new sidecar.
-    if (existsSync(env.socket) && !(await env.socketLive(env.socket))) {
-      try {
-        unlinkSync(env.socket)
-      } catch {
-        // best effort: the sidecar removes a stale socket itself
+    // 0. an endpoint file nobody answers on would block the new sidecar.
+    try {
+      const { probeEndpoint } = await import("../hubaddr.ts")
+      const state = await probeEndpoint(env.endpointFile, { timeoutMs: 100 })
+      if (state.kind === "published" || state.kind === "refused") {
+        // best effort: the sidecar removes a stale endpoint itself
       }
+    } catch {
+      // ignore
     }
 
     // 1. stop old
@@ -709,16 +701,16 @@ export function renderRestart(r: RestartResult): string {
 
 export function renderStatusText(s: SidecarStatus): string {
   const l: string[] = []
-  if (s.socketLive) {
-    l.push(`socket: ${s.socket} (live)`)
+  if (s.endpointLive) {
+    l.push(`endpoint: ${s.endpointFile} (live)`)
   } else {
-    // The socket file can be there and nobody answering: a sidecar that died, or one
-    // that lost its socket. Say which, so the reader knows whether to restart.
+    // The endpoint file can be there and nobody answering: a sidecar that died, or one
+    // that lost its endpoint. Say which, so the reader knows whether to restart.
     const holder = s.processes.find((p) => p.ours)
     l.push(
       holder
-        ? `socket: ${s.socket} (not answering; sidecar pid ${holder.pid} is alive)`
-        : `socket: ${s.socket} (not answering)`,
+        ? `endpoint: ${s.endpointFile} (not answering; sidecar pid ${holder.pid} is alive)`
+        : `endpoint: ${s.endpointFile} (not answering)`,
     )
   }
   if (s.processes.length === 0) l.push("process: none found")

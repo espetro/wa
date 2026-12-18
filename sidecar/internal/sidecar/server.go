@@ -118,27 +118,6 @@ type Server struct {
 	obs   map[int]func(Event)
 	obsID int
 
-	// The health facts: what the sidecar knows about the link, learned from
-	// the event handler. The health method reads them and never asks the
-	// network, so it answers while the link is down.
-	healthStateName          string
-	healthSince              time.Time
-	healthEverConnected      bool
-	healthReconnectAttempts  int
-	healthReconnectNextAt    time.Time
-	healthReconnectBackoffMs int64
-	healthLastConnected      time.Time
-	healthLastDisconnect     time.Time
-	healthLastError          *healthError
-	healthOfflinePending     int
-	healthOfflineDone        bool
-	healthHistoryChunks      int
-	healthHistoryProgress    int
-	healthHistoryLastAt      time.Time
-	healthKeepAliveErrors    int
-	healthKeepAliveLastOK    time.Time
-	healthPermanent          bool
-
 	sendMu    sync.Mutex
 	sendTimes []time.Time
 }
