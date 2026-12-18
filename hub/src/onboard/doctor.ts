@@ -266,6 +266,15 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     if (s.connected) {
       facts.sidecar_state = "connected"
       push("sidecar", "pass", `reachable at ${sidecarSocket}; connected to WhatsApp`)
+    } else if (s.paired === false) {
+      // The sidecar answers and no device is linked: the link is missing, so
+      // the repair is a pairing, not a restart.
+      facts.sidecar_state = "up"
+      push(
+        "sidecar",
+        "warn",
+        `reachable at ${sidecarSocket} but no device is linked; the sidecar is fine, the phone link is missing. Next: ${NEXT_PAIR}`,
+      )
     } else {
       facts.sidecar_state = "up"
       push(

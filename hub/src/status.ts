@@ -33,21 +33,57 @@ export const SIDECAR_UNREACHABLE_REASON =
 /** Why the sidecar is up but WhatsApp is not. */
 export const SIDECAR_UP_REASON = "the sidecar is up but WhatsApp is not connected"
 
+/** Why the sidecar is up and no device is linked. */
+export const SIDECAR_NOT_PAIRED_REASON = "the sidecar is up but no device is linked yet"
+
 /** The command that repairs a sidecar that does not answer. */
 export const SIDECAR_RESTART_ACTION = "run `wa sidecar restart`"
 
-/** The raw status record the daemon returns. */
+/** The command that links a device that was never paired. */
+export const PAIR_ACTION = "run `wa pair`"
+
+/**
+ * The raw status record the daemon returns.
+ *
+ * The daemon sends JSON, so every field arrives untyped. The fields are
+ * declared with the type they really have, and the callers narrow them with
+ * a check before reading them, so the compiler can keep the comparisons
+ * static.
+ */
 export interface RawStatus {
-  connected?: unknown
-  send_allowed?: unknown
-  profile?: unknown
-  logged_out?: unknown
+  connected?: boolean
+  send_allowed?: boolean
+  profile?: string
+  logged_out?: boolean
   /** The sidecar state, as the daemon saw it. */
-  sidecar?: unknown
+  sidecar?: string
   /** A short cause, when the stack is not connected. */
-  reason?: unknown
+  reason?: string
   /** True when the session store holds a linked device. */
-  paired?: unknown
+  paired?: boolean
+}
+
+/** Reads a raw status record out of an untyped JSON value. */
+export function readRawStatus(value: unknown): RawStatus {
+  if (value === null || typeof value !== "object") return {}
+  const raw = value as {
+    connected?: unknown
+    send_allowed?: unknown
+    profile?: unknown
+    logged_out?: unknown
+    sidecar?: unknown
+    reason?: unknown
+    paired?: unknown
+  }
+  const out: RawStatus = {}
+  if (typeof raw.connected === "boolean") out.connected = raw.connected
+  if (typeof raw.send_allowed === "boolean") out.send_allowed = raw.send_allowed
+  if (typeof raw.profile === "string") out.profile = raw.profile
+  if (typeof raw.logged_out === "boolean") out.logged_out = raw.logged_out
+  if (typeof raw.sidecar === "string") out.sidecar = raw.sidecar
+  if (typeof raw.reason === "string") out.reason = raw.reason
+  if (typeof raw.paired === "boolean") out.paired = raw.paired
+  return out
 }
 
 /** The sidecar state of a raw status record. */
@@ -76,7 +112,7 @@ export function shapeStatus(raw: RawStatus): Record<string, unknown> {
   const out: Record<string, unknown> = {
     connected: raw.connected === true,
     send_allowed: raw.send_allowed === true,
-    profile: typeof raw.profile === "string" ? raw.profile : "",
+    profile: raw.profile ?? "",
     loggedOut,
     sidecar: state,
   }
@@ -93,6 +129,14 @@ export function shapeStatus(raw: RawStatus): Record<string, unknown> {
     return out
   }
   if (state === "up") {
+    // The sidecar answers but WhatsApp is not linked. A device that was
+    // never paired needs a pairing, not a restart; a paired device with a
+    // dead link needs the sidecar to come back.
+    if (raw.paired === false) {
+      out.reason = typeof raw.reason === "string" && raw.reason !== "" ? raw.reason : SIDECAR_NOT_PAIRED_REASON
+      out.action = PAIR_ACTION
+      return out
+    }
     out.reason = typeof raw.reason === "string" && raw.reason !== "" ? raw.reason : SIDECAR_UP_REASON
     out.action = SIDECAR_RESTART_ACTION
     return out

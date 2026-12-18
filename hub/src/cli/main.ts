@@ -2,7 +2,7 @@
 
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
-import { shapeStatus } from "../status.ts"
+import { readRawStatus, shapeStatus } from "../status.ts"
 import { waVersion } from "../version.ts"
 import {
   emitJson,
@@ -240,7 +240,7 @@ export async function run(argv: string[]): Promise<number> {
   try {
     switch (cmd) {
       case "status": {
-        const res = shapeStatus(record(await client.call("status")))
+        const res = shapeStatus(readRawStatus(await client.call("status")))
         if (json) emitJson(res)
         else renderStatus(res)
         break

@@ -19,6 +19,12 @@ test("shapeStatus tells the three sidecar states apart", () => {
   assert.equal(connected.action, undefined)
 })
 
+test("shapeStatus points at wa pair when no device is linked", () => {
+  const out = shapeStatus({ connected: false, sidecar: "up", paired: false })
+  assert.equal(out.action, "run `wa pair`")
+  assert.match(String(out.reason), /no device is linked/)
+})
+
 test("shapeStatus keeps the logged-out contract", () => {
   const out = shapeStatus({ connected: false, logged_out: true, sidecar: "up" })
   assert.equal(out.loggedOut, true)

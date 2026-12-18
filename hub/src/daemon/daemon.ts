@@ -25,7 +25,12 @@ import {
   type NetworkPort,
   type NetworkStatus,
 } from "../ports.ts"
-import { LOGGED_OUT_MESSAGE, SIDECAR_UNREACHABLE_REASON, SIDECAR_UP_REASON } from "../status.ts"
+import {
+  LOGGED_OUT_MESSAGE,
+  SIDECAR_NOT_PAIRED_REASON,
+  SIDECAR_UNREACHABLE_REASON,
+  SIDECAR_UP_REASON,
+} from "../status.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus } from "../onboard/warmup.ts"
@@ -575,7 +580,10 @@ export class Daemon {
       }
     }
     const loggedOut = st.loggedOut === true
-    return {
+    // Paired is unknown when the sidecar does not report it (an older
+    // sidecar), false when it says the store holds no linked device.
+    const paired = st.paired
+    const out: Record<string, unknown> = {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
@@ -584,9 +592,16 @@ export class Daemon {
       logged_out: loggedOut,
       // The sidecar state: connected, up (but not linked) or unreachable.
       sidecar: st.connected ? "connected" : "up",
-      paired: st.paired === true,
-      reason: st.connected ? "" : loggedOut ? LOGGED_OUT_MESSAGE : SIDECAR_UP_REASON,
+      reason: st.connected
+        ? ""
+        : loggedOut
+          ? LOGGED_OUT_MESSAGE
+          : paired === false
+            ? SIDECAR_NOT_PAIRED_REASON
+            : SIDECAR_UP_REASON,
     }
+    if (paired !== undefined) out.paired = paired
+    return out
   }
 
   private async mChats(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {

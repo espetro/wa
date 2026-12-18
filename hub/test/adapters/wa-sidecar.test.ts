@@ -99,7 +99,6 @@ test(
       connected: true,
       capabilities: { send: true, reply: true, markRead: true },
       loggedOut: false,
-      paired: false,
     })
     assert.equal("schedule" in s.capabilities, false)
   }),

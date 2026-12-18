@@ -217,6 +217,20 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
     assert.match(byName.get("sidecar")?.detail ?? "", /4242/)
     assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa sidecar restart$/)
 
+    // The sidecar answers but no device is linked: the repair is a pairing.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarSocket: socket,
+      hubProbe: async () => ({ connected: false, send_allowed: false }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("sidecar")?.status, "warn")
+    assert.match(byName.get("sidecar")?.detail ?? "", /no device is linked/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa pair$/)
+
     // The sidecar answers but WhatsApp is not connected.
     report = await runDoctor({
       stateDir: dir,

@@ -410,7 +410,7 @@ export class WaSidecar implements NetworkPort {
       paired?: boolean
     }
     const allowed = r.send_allowed === true
-    return {
+    const out: NetworkStatus = {
       connected: r.connected === true,
       capabilities: {
         send: allowed,
@@ -420,10 +420,12 @@ export class WaSidecar implements NetworkPort {
       // The sidecar knows when WhatsApp logged the device out; wa never
       // re-pairs on its own, so the state has to reach the surfaces.
       loggedOut: r.logged_out === true,
-      // Paired is a different fact from connected: the store holds a linked
-      // device, but the link may be down right now.
-      paired: r.paired === true,
     }
+    // Paired is a different fact from connected: the store holds a linked
+    // device, but the link may be down right now. A sidecar that does not
+    // report it leaves the fact unknown, not false.
+    if (typeof r.paired === "boolean") out.paired = r.paired
+    return out
   }
 
   async chats(opts: { limit?: number } = {}): Promise<ChatSummary[]> {
