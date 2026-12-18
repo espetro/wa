@@ -238,10 +238,6 @@ export async function run(argv: string[]): Promise<number> {
     const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
     return cmd === "pair" ? pairCommand(flags) : doctorCommand(flags)
   }
-  if (cmd === "sidecar") {
-    const { runSidecarCommand } = await import("./sidecar.ts")
-    return runSidecarCommand(pos.slice(1))
-  }
   if (cmd === "migrate") {
     const { migrateFromWhatsappTui, formatMigrateResult } = await import("../onboard/migrate.ts")
     try {

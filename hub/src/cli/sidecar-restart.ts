@@ -301,6 +301,7 @@ export async function sidecarStatus(env: SidecarEnv = defaultSidecarEnv()): Prom
     socket: env.socket,
     socketLive: live,
     binary: processes[0] ? fingerprint(processes[0].binary) : null,
+    health: undefined,
   }
   if (live) {
     try {
@@ -322,7 +323,14 @@ export async function verify(
   opts: { timeoutMs: number; alive: () => boolean },
 ): Promise<Verification> {
   const start = Date.now()
-  let last: Verification = { ok: false, degraded: false, waitedMs: 0, reason: "no response from the sidecar socket" }
+  let last: Verification = {
+    ok: false,
+    degraded: false,
+    state: undefined,
+    source: undefined,
+    waitedMs: 0,
+    reason: "no response from the sidecar socket",
+  }
   for (;;) {
     const waitedMs = Date.now() - start
     if (!opts.alive()) {
@@ -331,7 +339,7 @@ export async function verify(
     try {
       const h = await env.probeHealth(env.socket)
       const degraded = h.source === "status-fallback"
-      last = { ok: false, degraded, state: h.state, source: h.source, waitedMs }
+      last = { ...last, ok: false, degraded, state: h.state, source: h.source, waitedMs }
       if (h.state === "ready" || h.state === "syncing") return { ...last, ok: true }
       if (h.state === "error" || h.state === "logged_out") {
         return { ...last, reason: `sidecar reports ${h.state}${h.lastError ? `: ${h.lastError.message}` : ""}` }
@@ -463,9 +471,23 @@ export async function restartSidecar(opts: RestartOptions, env: SidecarEnv = def
     action: "restart",
     dryRun,
     steps: [],
+    old: undefined,
+    new: undefined,
     installed: false,
-    rollback: { attempted: false, ok: false },
+    backup: undefined,
+    stop: undefined,
+    verification: undefined,
+    rollback: {
+      attempted: false,
+      ok: false,
+      reason: undefined,
+      restoredFrom: undefined,
+      pid: undefined,
+      verification: undefined,
+    },
     logFile: logFile(env),
+    error: undefined,
+    hint: undefined,
   }
   const refuse = (error: string, hint?: string): RestartResult => ({ ...res, action: "refused", error, hint })
 
@@ -629,7 +651,14 @@ async function rollBack(
   backup: string | null,
   verifyTimeoutMs: number,
 ): Promise<RollbackResult> {
-  const rb: RollbackResult = { attempted: true, ok: false }
+  const rb: RollbackResult = {
+    attempted: true,
+    ok: false,
+    reason: undefined,
+    restoredFrom: undefined,
+    pid: undefined,
+    verification: undefined,
+  }
   try {
     if (backup && res.installed) {
       installBinary(backup, target)

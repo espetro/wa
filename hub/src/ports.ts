@@ -64,3 +64,21 @@ export interface NetworkPort {
   events(): AsyncIterable<NetEvent>
   close(): Promise<void>
 }
+
+export interface Clock {
+  now(): number // unix seconds
+}
+
+export interface AuditEntry {
+  ts: number
+  actor: string // client or profile name
+  action: string // "read" | "search" | "draft.put" | "send" | ...
+  chatAlias?: string // aliased, never raw jid
+  size?: number // bytes or count, never content
+  allowed: boolean
+  reason?: string
+}
+
+export interface AuditPort {
+  record(e: AuditEntry): void
+}

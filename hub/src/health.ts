@@ -94,47 +94,48 @@ export function parseSidecarHealth(raw: unknown): NetHealth | null {
   const err = rec(h.last_error)
   const account = rec(h.account)
   const keep = rec(h.keepalive)
+  const backoffMs = num(reconnect.backoff_ms)
+  const nextAt = num(reconnect.next_at)
+  const progress = num(sync.history_progress)
+  const histAt = num(sync.history_last_at)
+  const jid = str(account.jid)
+  const pushName = str(account.push_name)
+  const lc = num(h.last_connected)
+  const ld = num(h.last_disconnect)
+  const errMessage = str(err.message)
+  const errCode = str(err.code)
+  const keepErrors = num(keep.errors)
+  const keepLast = num(keep.last_success)
+  // Every key of the type is created here, in the order the type enumerates
+  // them: the native build and Node must agree on the key order.
   const out: NetHealth = {
     state: state as HealthState,
     connected: h.connected === true,
     loggedIn: h.logged_in === true,
     since: num(h.since) ?? 0,
     now: num(h.now) ?? Math.floor(Date.now() / 1000),
-    reconnect: { active: reconnect.active === true, attempt: num(reconnect.attempt) ?? 0 },
+    account: jid ? { jid: String(jid), pushName: pushName } : undefined,
+    lastConnected: lc,
+    lastDisconnect: ld,
+    lastError: errMessage
+      ? { message: String(errMessage), code: errCode, at: num(err.at) ?? 0, permanent: err.permanent === true }
+      : undefined,
+    reconnect: {
+      active: reconnect.active === true,
+      attempt: num(reconnect.attempt) ?? 0,
+      backoffMs,
+      nextAt,
+    },
     sync: {
       offlinePending: num(sync.offline_pending) ?? 0,
       offlineDone: sync.offline_done === true,
       historyChunks: num(sync.history_chunks) ?? 0,
+      historyProgress: progress,
+      historyLastAt: histAt,
     },
     warnings: Array.isArray(h.warnings) ? h.warnings.filter((w): w is string => typeof w === "string") : [],
+    keepAlive: keepErrors ? { errors: keepErrors, lastSuccess: keepLast } : undefined,
     source: "sidecar",
-  }
-  const backoffMs = num(reconnect.backoff_ms)
-  if (backoffMs !== undefined) out.reconnect.backoffMs = backoffMs
-  const nextAt = num(reconnect.next_at)
-  if (nextAt !== undefined) out.reconnect.nextAt = nextAt
-  const progress = num(sync.history_progress)
-  if (progress !== undefined) out.sync.historyProgress = progress
-  const histAt = num(sync.history_last_at)
-  if (histAt !== undefined) out.sync.historyLastAt = histAt
-  if (str(account.jid)) {
-    out.account = { jid: String(account.jid) }
-    const pushName = str(account.push_name)
-    if (pushName) out.account.pushName = pushName
-  }
-  const lc = num(h.last_connected)
-  if (lc !== undefined) out.lastConnected = lc
-  const ld = num(h.last_disconnect)
-  if (ld !== undefined) out.lastDisconnect = ld
-  if (str(err.message)) {
-    out.lastError = { message: String(err.message), at: num(err.at) ?? 0, permanent: err.permanent === true }
-    const code = str(err.code)
-    if (code) out.lastError.code = code
-  }
-  if (num(keep.errors)) {
-    out.keepAlive = { errors: num(keep.errors) ?? 0 }
-    const ls = num(keep.last_success)
-    if (ls !== undefined) out.keepAlive.lastSuccess = ls
   }
   return out
 }
@@ -146,9 +147,20 @@ function base(state: HealthState, now: number, source: NetHealth["source"]): Net
     loggedIn: false,
     since: now,
     now,
-    reconnect: { active: false, attempt: 0 },
-    sync: { offlinePending: 0, offlineDone: false, historyChunks: 0 },
+    account: undefined,
+    lastConnected: undefined,
+    lastDisconnect: undefined,
+    lastError: undefined,
+    reconnect: { active: false, attempt: 0, backoffMs: undefined, nextAt: undefined },
+    sync: {
+      offlinePending: 0,
+      offlineDone: false,
+      historyChunks: 0,
+      historyProgress: undefined,
+      historyLastAt: undefined,
+    },
     warnings: [],
+    keepAlive: undefined,
     source,
   }
 }
@@ -240,15 +252,67 @@ export function summaryFor(h: NetHealth): string {
   return s
 }
 
+/**
+ * The health fields as one object literal, in the order the type enumerates
+ * them. Every optional field is present (undefined when there is nothing to
+ * say), so the key order never depends on the path the program took.
+ */
+function netFields(net: NetHealth): NetHealth {
+  return {
+    state: net.state,
+    connected: net.connected,
+    loggedIn: net.loggedIn,
+    since: net.since,
+    now: net.now,
+    account: net.account ? { jid: net.account.jid, pushName: net.account.pushName } : undefined,
+    lastConnected: net.lastConnected,
+    lastDisconnect: net.lastDisconnect,
+    lastError: net.lastError
+      ? { message: net.lastError.message, code: net.lastError.code, at: net.lastError.at, permanent: net.lastError.permanent }
+      : undefined,
+    reconnect: {
+      active: net.reconnect.active,
+      attempt: net.reconnect.attempt,
+      backoffMs: net.reconnect.backoffMs,
+      nextAt: net.reconnect.nextAt,
+    },
+    sync: {
+      offlinePending: net.sync.offlinePending,
+      offlineDone: net.sync.offlineDone,
+      historyChunks: net.sync.historyChunks,
+      historyProgress: net.sync.historyProgress,
+      historyLastAt: net.sync.historyLastAt,
+    },
+    warnings: [...net.warnings],
+    keepAlive: net.keepAlive ? { errors: net.keepAlive.errors, lastSuccess: net.keepAlive.lastSuccess } : undefined,
+    source: net.source,
+  }
+}
+
 /** Build the hub-level health from the sidecar's. */
 export function hubHealth(
   net: NetHealth,
   extra: { sendAllowed: boolean; profile: string; diagnostics: Diagnostics; redactAccount: boolean },
 ): HubHealth {
-  const n: NetHealth = { ...net }
-  if (extra.redactAccount) delete n.account
+  const n = netFields(net)
+  // Undefined, not deleted: the key stays in place, so the key order of the
+  // object does not depend on the path the program took.
+  if (extra.redactAccount) n.account = undefined
   return {
-    ...n,
+    state: n.state,
+    connected: n.connected,
+    loggedIn: n.loggedIn,
+    since: n.since,
+    now: n.now,
+    account: n.account,
+    lastConnected: n.lastConnected,
+    lastDisconnect: n.lastDisconnect,
+    lastError: n.lastError,
+    reconnect: n.reconnect,
+    sync: n.sync,
+    warnings: n.warnings,
+    keepAlive: n.keepAlive,
+    source: n.source,
     v: 1,
     sendAllowed: extra.sendAllowed,
     profile: extra.profile,
@@ -287,11 +351,13 @@ export function healthToWire(h: HubHealth): Record<string, unknown> {
     hint: h.hint,
     summary: h.summary,
     diagnostics: {
-      ...(h.diagnostics.hubSocket ? { hub_socket: h.diagnostics.hubSocket } : {}),
-      ...(h.diagnostics.sidecarSocket ? { sidecar_socket: h.diagnostics.sidecarSocket } : {}),
-      ...(h.diagnostics.stateDir ? { state_dir: h.diagnostics.stateDir } : {}),
-      ...(h.diagnostics.hubLog ? { hub_log: h.diagnostics.hubLog } : {}),
-      ...(h.diagnostics.sidecarLog ? { sidecar_log: h.diagnostics.sidecarLog } : {}),
+      // Every key is created, in the order the type enumerates them: the
+      // native build and Node must agree on the key order.
+      hub_socket: h.diagnostics.hubSocket,
+      sidecar_socket: h.diagnostics.sidecarSocket,
+      state_dir: h.diagnostics.stateDir,
+      hub_log: h.diagnostics.hubLog,
+      sidecar_log: h.diagnostics.sidecarLog,
     },
   }
   if (h.account) out.account = { jid: h.account.jid, ...(h.account.pushName ? { push_name: h.account.pushName } : {}) }
@@ -311,16 +377,30 @@ export function healthFromWire(raw: unknown): HubHealth | null {
   const net = parseSidecarHealth({ health: r })
   if (!net) return null
   const diag = rec(r.diagnostics)
-  const d: Diagnostics = {}
-  if (str(diag.hub_socket)) d.hubSocket = String(diag.hub_socket)
-  if (str(diag.sidecar_socket)) d.sidecarSocket = String(diag.sidecar_socket)
-  if (str(diag.state_dir)) d.stateDir = String(diag.state_dir)
-  if (str(diag.hub_log)) d.hubLog = String(diag.hub_log)
-  if (str(diag.sidecar_log)) d.sidecarLog = String(diag.sidecar_log)
+  const d: Diagnostics = {
+    hubSocket: str(diag.hub_socket) ? String(diag.hub_socket) : undefined,
+    sidecarSocket: str(diag.sidecar_socket) ? String(diag.sidecar_socket) : undefined,
+    stateDir: str(diag.state_dir) ? String(diag.state_dir) : undefined,
+    hubLog: str(diag.hub_log) ? String(diag.hub_log) : undefined,
+    sidecarLog: str(diag.sidecar_log) ? String(diag.sidecar_log) : undefined,
+  }
   const source = str(r.source)
   net.source = source === "status-fallback" || source === "hub" ? source : "sidecar"
   return {
-    ...net,
+    state: net.state,
+    connected: net.connected,
+    loggedIn: net.loggedIn,
+    since: net.since,
+    now: net.now,
+    account: net.account,
+    lastConnected: net.lastConnected,
+    lastDisconnect: net.lastDisconnect,
+    lastError: net.lastError,
+    reconnect: net.reconnect,
+    sync: net.sync,
+    warnings: net.warnings,
+    keepAlive: net.keepAlive,
+    source: net.source,
     v: 1,
     sendAllowed: r.send_allowed === true,
     profile: str(r.profile) ?? "",
