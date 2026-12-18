@@ -1,8 +1,8 @@
 {
   "version": "0.5.2",
-  "statementsAnalyzed": 11347,
-  "compileStatically": 11347,
-  "dynamicTier": 663,
+  "statementsAnalyzed": 11583,
+  "compileStatically": 11583,
+  "dynamicTier": 689,
   "npmPackages": [
     "uqr  static"
   ]
