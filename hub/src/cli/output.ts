@@ -1,4 +1,5 @@
 import { healthFromWire, renderHealthLines } from "../health.ts"
+import type { AccountRow, AgentTokenRow } from "./account.ts"
 
 // Output shaping: JSON lines when stdout is not a TTY (or --json), compact
 // human text otherwise.
@@ -112,6 +113,54 @@ export function renderToken(result: Record<string, unknown>): void {
   write(`token: ${text(result.token)}`)
   write(`profile: ${text(result.profile)}`)
   if (result.id !== undefined) write(`id: ${text(result.id)}`)
+}
+
+/** The accounts, one per line: who it is, what it may do, whether it has a token. */
+export function renderAccounts(accounts: AccountRow[]): void {
+  if (accounts.length === 0) {
+    write("no accounts")
+    return
+  }
+  for (const a of accounts) {
+    const marker = a.current ? "*" : " "
+    const role = a.role === "human" ? "human (may send)" : "agent (read and draft)"
+    const token = a.hasToken ? "token" : "no token"
+    const caps = capabilityText(a)
+    write(`${marker} ${a.name}  ${role}  ${token}  ${caps}`.trimEnd())
+  }
+}
+
+/** The state of the accounts: the device state and the health next to it. */
+export function renderAccountStatus(accounts: AccountRow[]): void {
+  if (accounts.length === 0) {
+    write("no accounts")
+    return
+  }
+  for (const a of accounts) {
+    const marker = a.current ? "*" : " "
+    write(`${marker} ${a.name}  ${a.role}  ${a.state}  health: ${a.health}  ${a.hasToken ? "token" : "no token"}`.trimEnd())
+  }
+}
+
+/** The tokens the daemon keeps, without their secrets. */
+export function renderTokens(tokens: AgentTokenRow[]): void {
+  if (tokens.length === 0) {
+    write("no tokens")
+    return
+  }
+  for (const t of tokens) {
+    const state = t.active ? "active" : `revoked ${t.revokedAt ?? "?"}`
+    write(`${t.id}  ${t.profile}  ${state}  created ${t.createdAt}`)
+  }
+}
+
+function capabilityText(a: AccountRow): string {
+  const bits: string[] = []
+  if (a.readChats.length > 0) bits.push(`reads ${a.readChats.join(", ")}`)
+  if (a.readWindowDays !== null) bits.push(`window ${a.readWindowDays}d`)
+  if (a.readFields.length > 0) bits.push(`fields ${a.readFields.join(", ")}`)
+  if (a.draftChats.length > 0) bits.push(`drafts ${a.draftChats.join(", ")}`)
+  return bits.length > 0 ? bits.join("; ") : "no capabilities"
 }
 
 export function renderDoctor(info: Record<string, unknown>): void {

@@ -2,7 +2,8 @@
 
 import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
-import { DEFAULT_PROFILE } from "./paths.ts"
+import { resolveAccount } from "./account.ts"
+import type { AccountFlags } from "./account-command.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
 import { waVersion } from "../version.ts"
 import {
@@ -22,6 +23,9 @@ Usage:
 
 Commands:
   status                        client health: logged in, connected, syncing, or what is wrong (--json for JSON)
+  account create|list|select|update|delete|status
+                                the accounts a client acts as: an agent account
+                                may read and draft, only the human account sends
   chats [--limit <n>]           list chats
   read <chat> [--limit <n>] [--before <id>]   read messages
   search <query> [--chat <chat>] [--limit <n>]  search messages
@@ -31,6 +35,8 @@ Commands:
   draft discard <id>            discard a draft
   send <chat> <text> [--reply-to <id>]        human-only send
   token create [--profile <name>]             create an agent token
+  token list                                   the tokens this machine has minted
+  token revoke <id>                            revoke an agent token
   pair [--code|--qr] [--phone +NN...] [--force]   pair this device (one-time wizard)
   doctor [--bundle <dir>] [--repair]      PII-scrubbed diagnostics
   version                        print the version of this wa
@@ -78,10 +84,20 @@ interface Flags {
   stopTimeout?: number
   adoptSession: boolean
   help: boolean
+  /** Chats an account may read. */
+  readChat?: string[]
+  /** The window an account may read, like 30d. */
+  readWindow?: string
+  /** The fields an account may read. */
+  readField?: string[]
+  /** Chats an account may draft in. */
+  draftChat?: string[]
+  /** The user answered that the account may send. */
+  maySend: boolean
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
-  const flags: Flags = { json: false, text: false, help: false, dryRun: false, adoptSession: false }
+  const flags: Flags = { json: false, text: false, help: false, dryRun: false, adoptSession: false, maySend: false }
   const pos: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -120,6 +136,11 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
       else flags.stopTimeout = n
     }
     else if (a === "--adopt-session") flags.adoptSession = true
+    else if (a === "--read-chat") flags.readChat = [...(flags.readChat ?? []), next()]
+    else if (a === "--read-window") flags.readWindow = next()
+    else if (a === "--read-field") flags.readField = [...(flags.readField ?? []), next()]
+    else if (a === "--draft-chat") flags.draftChat = [...(flags.draftChat ?? []), next()]
+    else if (a === "--may-send") flags.maySend = true
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -135,8 +156,24 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function clientFor(flags: Flags): HubClient {
-  const profile = flags.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
+  // One notion of the account a client acts as: the flag, then WA_PROFILE,
+  // then the selected account, then the human one.
+  const profile = resolveAccount(flags.profile)
   return new HubClient({ profile })
+}
+
+/** The account flags, in the shape the account commands take them. */
+function accountFlags(flags: Flags): AccountFlags {
+  return {
+    profile: flags.profile,
+    json: flags.json,
+    text: flags.text,
+    readChat: flags.readChat,
+    readWindow: flags.readWindow,
+    readField: flags.readField,
+    draftChat: flags.draftChat,
+    maySend: flags.maySend,
+  }
 }
 
 async function runWatch(client: HubClient, flags: Flags): Promise<void> {
@@ -228,6 +265,15 @@ export async function run(argv: string[]): Promise<number> {
     }
     const { runTui } = await import("../tui/main.ts")
     return runTui({ profile: flags.profile })
+  }
+  if (cmd === "account" || (cmd === "token" && pos[1] !== "create")) {
+    // One dynamic import for both: the account commands are the only ones that
+    // need the daemon helpers, and a dynamic import keeps them out of the
+    // path of every other command.
+    const mod = await import("./account-command.ts")
+    return cmd === "account"
+      ? mod.runAccountCommand(pos.slice(1), accountFlags(flags))
+      : mod.runTokenCommand(pos.slice(1), accountFlags(flags))
   }
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
@@ -376,7 +422,9 @@ export async function run(argv: string[]): Promise<number> {
         break
       }
       case "token": {
-        if (pos[1] !== "create") throw new HubError("bad_request", "usage: wa token create [--profile <name>]")
+        if (pos[1] !== "create") {
+          throw new HubError("bad_request", "usage: wa token create [--profile <name>]")
+        }
         const profile = flags.profile ?? process.env.WA_PROFILE
         if (!profile) throw new HubError("bad_request", "token create requires --profile <name>")
         const res = record(await client.call("token.create", { profile }))
