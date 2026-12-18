@@ -41,14 +41,24 @@ export interface JsonRpcRequest {
   params?: unknown
 }
 
+/** One property of a tool input schema. */
+export interface ToolProperty {
+  type: "string" | "number" | "boolean" | "array"
+  description: string
+  items?: { type: "string" }
+}
+
+/** The input schema of a tool: an object with named properties. */
+export interface ToolInputSchema {
+  type: "object"
+  properties: Record<string, ToolProperty>
+  required?: string[]
+}
+
 export interface ToolDefinition {
   name: string
   description: string
-  inputSchema: {
-    type: "object"
-    properties: Record<string, unknown>
-    required?: string[]
-  }
+  inputSchema: ToolInputSchema
 }
 
 export const TOOLS: ToolDefinition[] = [

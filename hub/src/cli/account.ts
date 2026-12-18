@@ -367,6 +367,11 @@ interface AgentTokenFileRow {
   revokedAt?: number | null
 }
 
+/** The token file, as the daemon writes it. */
+interface AgentTokenFile {
+  tokens?: Record<string, AgentTokenFileRow>
+}
+
 /**
  * The agent tokens the daemon keeps, without their secrets. The daemon's
  * tokens.json is the only place the ids live, so reading it is how a client
@@ -382,7 +387,7 @@ export function readAgentTokens(dir: string = stateDir()): AgentTokenRow[] {
   if (!parsed || typeof parsed !== "object") return []
   // The token file is typed the way the daemon types it, so the two agree on
   // what a token row is.
-  const file = parsed as { tokens?: Record<string, AgentTokenFileRow> }
+  const file = parsed as AgentTokenFile
   const tokens = file.tokens
   if (!tokens || typeof tokens !== "object") return []
   const out: AgentTokenRow[] = []
