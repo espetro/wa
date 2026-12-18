@@ -26,6 +26,8 @@ export interface FakeHubOptions {
   token?: string
   /** Override the `status` result. */
   status?: Record<string, unknown>
+  /** The rows `profiles.list` answers with. */
+  profiles?: Record<string, unknown>[]
 }
 
 export interface FakeHub {
@@ -151,6 +153,20 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
         return
       case "token.create":
         sock.write(JSON.stringify({ id: req.id, result: { id: "tok_1", profile: req.params?.profile, token: "new-token" } }) + "\n")
+        return
+      case "token.revoke":
+        sock.write(JSON.stringify({ id: req.id, result: { revoked: true, id: req.params?.id } }) + "\n")
+        return
+      case "profiles.list":
+        sock.write(
+          JSON.stringify({
+            id: req.id,
+            result: opts.profiles ?? [
+              { name: "human", readChats: ["*"], readWindowDays: null, readFields: ["text", "time"], draftChats: ["*"] },
+              { name: "assistant", readChats: ["Team*"], readWindowDays: 30, readFields: ["text"], draftChats: ["Team*"] },
+            ],
+          }) + "\n",
+        )
         return
       case "subscribe": {
         const ack = JSON.stringify({ id: req.id, result: { subscribed: true } }) + "\n"

@@ -204,3 +204,44 @@ export async function runCli(
     await proc.dispose()
   }
 }
+
+/**
+ * Run a CLI command in an isolation the caller owns.
+ *
+ * Several commands in a row have to see what the previous one wrote, so the
+ * test needs one directory for the whole sequence, not one per command.
+ */
+export async function runCliIn(
+  iso: string,
+  args: string[],
+  env: Record<string, string | undefined> = {},
+  timeoutMs = WAIT_TIMEOUT_MS,
+): Promise<RunResult> {
+  const child = spawn(process.execPath, [MAIN, ...args], {
+    env: isolatedCliEnv(iso, env),
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let stdout = ""
+  let stderr = ""
+  child.stdout?.setEncoding("utf8")
+  child.stderr?.setEncoding("utf8")
+  child.stdout?.on("data", (chunk: string) => {
+    stdout += chunk
+  })
+  child.stderr?.on("data", (chunk: string) => {
+    stderr += chunk
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`CLI ${args.join(" ")} timed out after ${timeoutMs}ms: ${stdout} ${stderr}`))
+    }, timeoutMs)
+  })
+  try {
+    const exit = await Promise.race([waitForExit(child), deadline])
+    return { ...exit, stdout, stderr }
+  } finally {
+    if (timer) clearTimeout(timer)
+    await stopChild(child)
+  }
+}

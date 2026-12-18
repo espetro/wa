@@ -56,8 +56,12 @@ test("the help dialog scrolls on a short terminal and lists login/logout and the
     h.app.settle()
     assert.equal(h.controller.state.mode, "help")
     assert.doesNotMatch(h.screen().join("\n"), /log in \/ log out/, "not on the first page of a short terminal")
-    for (let i = 0; i < 22; i++) h.app.press("j")
-    h.app.settle()
+    // The help list grows with every key the app adds, so the scroll is a
+    // loop until the entry is in view rather than a fixed number of presses.
+    for (let i = 0; i < 40 && !/L\s+log in \/ log out/.test(h.screen().join("\n")); i++) {
+      h.app.press("j")
+      h.app.settle()
+    }
     assert.match(h.screen().join("\n"), /L\s+log in \/ log out/, "scrolling brings the auth entry into view")
     for (let i = 0; i < 40; i++) h.app.press("down")
     h.app.settle()

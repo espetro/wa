@@ -80,6 +80,8 @@ export interface FakeHubExtOptions {
   events?: Record<string, unknown>[]
   /** A function called on each request; return a result or `{ error }` to override. */
   onRequest?: (method: string, params: Record<string, unknown>) => unknown
+  /** The rows `profiles.list` answers with. */
+  profiles?: Record<string, unknown>[]
 }
 
 export interface FakeHubExt {
@@ -287,6 +289,15 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
           else view.code = "FAKE-1234"
         }
         reply({ result: view })
+        return
+      }
+      case "profiles.list": {
+        reply({
+          result: opts.profiles ?? [
+            { name: "human", readChats: ["*"], readWindowDays: null, readFields: ["text", "time"], draftChats: ["*"] },
+            { name: "assistant", readChats: ["Team*"], readWindowDays: 30, readFields: ["text"], draftChats: ["Team*"] },
+          ],
+        })
         return
       }
       case "subscribe": {
