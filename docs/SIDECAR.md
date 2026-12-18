@@ -25,7 +25,7 @@ See `docs/TRANSPORT.md` for the transport in full.
 
 | Method | Params | Result |
 |---|---|---|
-| `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "version": string}` |
+| `status` | none | `{"connected": bool, "send_allowed": bool, "logged_out": bool, "paired": bool, "version": string}` |
 | `health` | none | `{"health": Health, "send_allowed": bool}`, see below; optional: against a sidecar without it the adapter falls back to `status` |
 | `chats` | `limit` (optional int) | `[Chat]`, pinned first then newest |
 | `messages` | `chat` (required); `limit` (default 50, max 1000); `before` (unix seconds, older pages) | `[Message]`, oldest first |
@@ -41,7 +41,8 @@ Notes:
 - `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send` and `reply` capabilities; `markRead` is always available. The sidecar protocol has no `schedule` method, so no schedule capability is exposed.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
-- `pair` is a subcommand of the binary (`wa-sidecar pair`), not a socket method.
+- `pair` is a subcommand of the binary (`wa-sidecar pair`), not a protocol method.
+- `linked` is a subcommand of the binary (`wa-sidecar linked --session-db <path>`). It reads the session store and reports whether it holds a linked device. It never talks to WhatsApp, so it is safe to run right after a pairing. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process.
 
 ## Shapes
 
