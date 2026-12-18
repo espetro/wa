@@ -227,6 +227,40 @@ test("wa daemon stop removes a pid file whose process is already gone", async ()
   }
 })
 
+test("wa daemon restart refuses to kill an unrelated pid and starts no daemon", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-daemon-restart-refuse-"))
+  const stateHome = join(dir, "state")
+  const unrelated = spawn("sleep", ["30"], { stdio: "ignore" })
+  try {
+    await new Promise((r) => setTimeout(r, 100))
+    mkdirSync(join(stateHome, "wa"), { recursive: true })
+    writeFileSync(join(stateHome, "wa", "hub.pid"), String(unrelated.pid))
+    const res = await runCli(["daemon", "restart"], {
+      ...process.env,
+      XDG_STATE_HOME: stateHome,
+      XDG_RUNTIME_DIR: join(dir, "run"),
+      XDG_CONFIG_HOME: join(dir, "cfg"),
+      WA_SOCKET: join(dir, "run", "hub.sock"),
+      WA_SIDECAR_SOCKET: join(dir, "run", "sidecar.sock"),
+      WA_SESSION_DB: join(dir, "session.db"),
+    })
+    // The restart refuses: it says what it found and how to stop it by hand.
+    assert.equal(res.code, 1)
+    assert.match(res.stdout, /refusing to restart/)
+    assert.match(res.stdout, /daemon stop/)
+    // The unrelated process was NOT signalled.
+    assert.equal(unrelated.exitCode, null)
+    assert.equal(unrelated.signalCode, null)
+    // The stale pid file is gone and no second daemon was started.
+    assert.equal(existsSync(join(stateHome, "wa", "hub.pid")), false)
+    assert.equal(existsSync(join(dir, "run", "hub.sock")), false)
+  } finally {
+    unrelated.kill("SIGKILL")
+    await exited(unrelated)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 function stateDir(dir: string): string {
   return join(dir, "state")
 }

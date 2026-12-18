@@ -1,4 +1,4 @@
-// `wa daemon run|start|stop|status` and ensureHub(): auto-start the hub when its socket is down.
+// `wa daemon run|start|stop|status|restart` and ensureHub(): auto-start the hub when its socket is down.
 
 import { spawn, execFileSync } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
@@ -234,6 +234,93 @@ export async function ensureHub(): Promise<boolean> {
   return (await probe()) || (await startDetached())
 }
 
+/** What happened when wa tried to stop the daemon it owns. */
+export type StopOutcome =
+  /** The daemon was signalled and is gone. */
+  | { readonly outcome: "stopped"; readonly pid: number }
+  /** There was no daemon running. */
+  | { readonly outcome: "not-running" }
+  /** The pid file named a process that is not wa's daemon, so nothing was signalled. */
+  | { readonly outcome: "refused"; readonly pid: number }
+  /** The daemon was signalled but did not go away. */
+  | { readonly outcome: "still-running"; readonly pid: number }
+
+function removePidFile(): void {
+  try {
+    unlinkSync(pidFile())
+  } catch {
+    // nothing to remove
+  }
+}
+
+/**
+ * Stop the daemon wa owns.
+ *
+ * The ownership evidence is the pid file plus the command line of that pid:
+ * a pid wa cannot prove is its own daemon is never signalled, exactly as the
+ * stop path has always done. A stale pid file is removed either way.
+ */
+export async function stopOwnedDaemon(): Promise<StopOutcome> {
+  const pid = readPid()
+  if (pid === null || !alive(pid)) {
+    removePidFile()
+    return { outcome: "not-running" }
+  }
+  if (!looksLikeWaDaemon(pid)) {
+    removePidFile()
+    return { outcome: "refused", pid }
+  }
+  process.kill(pid, "SIGTERM")
+  // Wait for the hub to release the socket and stop its sidecar, so no
+  // orphan process outlives the command.
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline && alive(pid)) {
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  if (alive(pid)) return { outcome: "still-running", pid }
+  removePidFile()
+  return { outcome: "stopped", pid }
+}
+
+/**
+ * Restart the daemon wa owns.
+ *
+ * The old daemon is stopped with the same ownership evidence the stop path
+ * uses, then a new one is started with the same helper the start path uses.
+ * Nothing about the session, the token or the profile is touched. When no
+ * daemon is running this is a start, not an error. When the pid file names a
+ * process wa cannot prove is its own daemon, nothing is signalled, no second
+ * daemon is started, and the command that stops it by hand is printed.
+ */
+export async function restartDaemon(): Promise<number> {
+  const stopped = await stopOwnedDaemon()
+  if (stopped.outcome === "refused") {
+    process.stdout.write(
+      `refusing to restart: pid ${stopped.pid} is not this wa daemon (removed the stale pid file); stop it by hand with: ${selfArgv(["daemon", "stop"]).join(" ")}\n`,
+    )
+    return 1
+  }
+  if (stopped.outcome === "still-running") {
+    process.stdout.write(`hub did not stop; see ${logFile()}\n`)
+    return 1
+  }
+  const oldPid = stopped.outcome === "stopped" ? stopped.pid : null
+  if (await probe()) {
+    process.stdout.write(
+      `a hub is already answering on ${socketPath()} and wa does not own its pid file; not starting a second daemon\n`,
+    )
+    return 1
+  }
+  if (!(await startDetached())) {
+    process.stdout.write(`hub failed to start; see ${logFile()}\n`)
+    return 1
+  }
+  const newPid = readPid()
+  process.stdout.write(`hub restarted old_pid=${oldPid ?? "none"} new_pid=${newPid ?? "unknown"}\n`)
+  process.stdout.write(`check it with: wa daemon status\n`)
+  return 0
+}
+
 export async function runDaemon(args: string[]): Promise<number> {
   const sub = args[0] ?? "status"
   switch (sub) {
@@ -265,37 +352,24 @@ export async function runDaemon(args: string[]): Promise<number> {
       return ok ? 0 : 1
     }
     case "stop": {
-      const pid = readPid()
-      if (pid === null || !alive(pid)) {
-        try {
-          unlinkSync(pidFile())
-        } catch {}
+      const res = await stopOwnedDaemon()
+      if (res.outcome === "not-running") {
         process.stdout.write("hub not running\n")
         return 0
       }
-      if (!looksLikeWaDaemon(pid)) {
-        try {
-          unlinkSync(pidFile())
-        } catch {}
-        process.stdout.write(`hub not running (removed stale pid file for unrelated pid ${pid})\n`)
+      if (res.outcome === "refused") {
+        process.stdout.write(`hub not running (removed stale pid file for unrelated pid ${res.pid})\n`)
         return 0
       }
-      process.kill(pid, "SIGTERM")
-      // Wait for the hub to release the socket and stop its sidecar, so no
-      // orphan process outlives the command.
-      const deadline = Date.now() + 5000
-      while (Date.now() < deadline && alive(pid)) {
-        await new Promise((r) => setTimeout(r, 50))
-      }
-      if (alive(pid)) {
+      if (res.outcome === "still-running") {
         process.stdout.write(`hub did not stop; see ${logFile()}\n`)
         return 1
       }
-      try {
-        unlinkSync(pidFile())
-      } catch {}
       process.stdout.write("hub stopped\n")
       return 0
+    }
+    case "restart": {
+      return restartDaemon()
     }
     case "status": {
       const up = await probe()
@@ -303,7 +377,7 @@ export async function runDaemon(args: string[]): Promise<number> {
       return up ? 0 : 3
     }
     default:
-      process.stderr.write("usage: wa daemon run|start|stop|status\n")
+      process.stderr.write("usage: wa daemon run|start|stop|status|restart\n")
       return 1
   }
 }

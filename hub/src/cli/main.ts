@@ -32,7 +32,7 @@ Commands:
   pair [--code|--qr] [--phone +NN...] [--force]   pair this device (one-time wizard)
   doctor [--bundle <dir>]               PII-scrubbed diagnostics
   mcp                           MCP server over stdio
-  daemon run|start|stop|status  manage the hub daemon
+  daemon run|start|stop|status|restart  manage the hub daemon
   sidecar status|start|stop    inspect or start the embedded WhatsApp sidecar
   migrate [--from dir] [--dry-run] [--force]
                                   copy a legacy whatsapp-tui session into wa
@@ -156,7 +156,8 @@ export async function run(argv: string[]): Promise<number> {
     return flags.help ? 0 : 1
   }
   if (cmd === "daemon") {
-    const { runDaemon } = await import("./daemon.ts")
+    const { runDaemon, restartDaemon } = await import("./daemon.ts")
+    if (pos[1] === "restart") return restartDaemon()
     return runDaemon(pos.slice(1))
   }
   if (cmd === "tui") {
