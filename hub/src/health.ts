@@ -1,7 +1,9 @@
 // Client health: one structured model shared by the daemon, `wa status`, the MCP
-// `wa_status` tool and the TUI. The sidecar computes the facts (see whatsapp-tui
-// internal/messages/health.go, served as the `health` method); the hub adds the
-// states only it can know (sidecar unreachable) and a hint per state.
+// `wa_status` tool and the TUI. The sidecar is meant to compute the facts and
+// serve them as the `health` method; the sidecar in this repo does not answer
+// that method yet, so the hub falls back to the plain `status` result
+// (source "status-fallback"). The hub adds the states only it can know (sidecar
+// unreachable) and a hint per state.
 
 import { LOGGED_OUT_MESSAGE } from "./status.ts"
 
