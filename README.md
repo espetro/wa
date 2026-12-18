@@ -18,7 +18,8 @@ WhatsApp from the terminal. One native binary holds a three-pane TUI for you, a 
 | Linux x64 (glibc 2.34+) | `linux-x64-gnu` | Native |
 | Linux x64 (Alpine, musl, or static) | `linux-x64-musl` | Native |
 | Linux ARM64 (glibc 2.34+) | `linux-arm64-gnu` | Native |
-| Windows 10/11 | WSL2 (`linux-x64-musl` or `linux-arm64-gnu`) | Inside WSL2; no native Windows binary in v0.1.0 |
+| Windows 10/11 x64 | `windows-x64` | Native. The hub and the sidecar serve a loopback endpoint with a token. |
+| Windows 10/11 (WSL2) | `linux-x64-musl` or `linux-arm64-gnu` | Inside WSL2, for setups that cannot run the native binary yet. |
 
 ## Install
 
@@ -34,7 +35,16 @@ The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, veri
 curl -fsSL https://github.com/espetro/wa/releases/download/v0.1.0/install.sh | sh -s -- --version 0.1.0 --install-dir ~/.local/bin
 ```
 
-Every release publishes exactly eight assets: the five `.tar.gz` archives for the supported targets, one `SHA256SUMS` manifest covering them, and the two installers (`install.sh`, `install.ps1`).
+Every release publishes exactly ten assets: the five `.tar.gz` archives for the macOS and Linux targets, one `windows-x64.zip` for Windows, one `SHA256SUMS` manifest covering the six archives, and the three installers (`install.sh`, `install.ps1`, `install-wsl.ps1`).
+
+### Windows (`install.ps1`)
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+The native installer downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest, checks that the archive holds exactly `wa.exe`, installs it to `%LOCALAPPDATA%\Programs\wa`, and offers to put that directory on your user `PATH`. It needs no WSL2, no `sudo`, and no administrator rights. The WSL2 path is still available as `install-wsl.ps1`. See [docs/WINDOWS.md](docs/WINDOWS.md) for how the Windows transport works and what is still unproven there.
 
 ### mise
 

@@ -120,12 +120,17 @@ jobs:
             exit 1
           fi
 
-      - name: install.ps1 (syntax and download path)
+      # The native Windows installer is proved end to end on windows-latest,
+      # against a local fixture with the real binary. Here both installers are
+      # parsed, and the WSL2 one runs its download path.
+      - name: the PowerShell installers parse and download
         run: |
           set -euo pipefail
           command -v pwsh
-          pwsh -NoProfile -NonInteractive -Command "\$errors = \$null; [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]\$null, [ref]\$errors) | Out-Null; if (\$errors.Count -gt 0) { \$errors | ForEach-Object { Write-Host \$_.Message }; exit 1 }"
-          pwsh -NoProfile -NonInteractive -File install.ps1 -Version 0.1.0 -BaseUrl http://127.0.0.1:18766 -DownloadOnly -OutDir "$RUNNER_TEMP/ps"
+          for script in install.ps1 install-wsl.ps1; do
+            pwsh -NoProfile -NonInteractive -Command "\$errors = \$null; [System.Management.Automation.Language.Parser]::ParseFile('$script', [ref]\$null, [ref]\$errors) | Out-Null; if (\$errors.Count -gt 0) { \$errors | ForEach-Object { Write-Host \$_.Message }; exit 1 }"
+          done
+          pwsh -NoProfile -NonInteractive -File install-wsl.ps1 -Version 0.1.0 -BaseUrl http://127.0.0.1:18766 -DownloadOnly -OutDir "$RUNNER_TEMP/ps"
           test -f "$RUNNER_TEMP/ps/wa-0.1.0-linux-x64-musl.tar.gz"
 
       - name: Stop the fixture servers
@@ -180,29 +185,37 @@ jobs:
             # like the artifact the release job downloads
             chmod 0644 "$dist/wa-$version-$target"
           done
+          # The Windows archive holds exactly wa.exe, like the one the
+          # Windows job packages.
+          python3 - "$dist/wa-$version-windows-x64.zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "w") as z:
+              z.writestr("wa.exe", "MZ fixture")
+          PY
           scripts/package-release-assets.sh "$dist" "$release" "$version"
 
-      - name: The staged release set is exactly the published eight
+      - name: The staged release set is exactly the published ten
         run: |
           set -euo pipefail
           version=0.1.0
           release="$RUNNER_TEMP/release"
-          expected="SHA256SUMS install.sh install.ps1"
+          expected="SHA256SUMS install.sh install.ps1 install-wsl.ps1"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-$version-$target.tar.gz"
           done
+          expected="$expected wa-$version-windows-x64.zip"
           actual="$(cd "$release" && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
-            echo "::error::the staged release set is not the expected eight assets"
+            echo "::error::the staged release set is not the expected ten assets"
             echo "expected: $want"
             echo "actual:   $actual"
             exit 1
           fi
-          # the manifest covers exactly the tarballs and nothing else
+          # the manifest covers exactly the archives and nothing else
           lines="$(wc -l < "$release/SHA256SUMS" | tr -d ' ')"
-          if [ "$lines" -ne 5 ]; then
-            echo "::error::SHA256SUMS has $lines entries, expected 5"
+          if [ "$lines" -ne 6 ]; then
+            echo "::error::SHA256SUMS has $lines entries, expected 6"
             cat "$release/SHA256SUMS"
             exit 1
           fi
@@ -429,3 +442,113 @@ jobs:
         shell: bash
         timeout-minutes: 10
         run: bash scripts/windows-smoke.sh ./dist/wa.exe
+
+      # The installer is proven against a local fixture: the archive is built
+      # from the binary that was just built and smoke-tested, served from a
+      # local HTTP server, and installed. The installed binary has to run, and
+      # a corrupted archive has to be refused.
+      - name: Build the installer fixture
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "0.0.0-ci"
+          $fixture = Join-Path $env:RUNNER_TEMP "release-fixture"
+          foreach ($name in @("good", "bad")) {
+            $dir = Join-Path $fixture $name
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $zip = Join-Path $dir "wa-$version-windows-x64.zip"
+            Compress-Archive -Path "dist/wa.exe" -DestinationPath $zip -Force
+            $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            # The manifest covers the archive, exactly like the release one.
+            "$hash  wa-$version-windows-x64.zip" | Out-File -FilePath (Join-Path $dir "SHA256SUMS") -Encoding ascii
+          }
+          # The bad copy is the same archive with one byte flipped in the
+          # compressed payload: the checksum has to catch it.
+          $good = Join-Path $fixture "good/wa-$version-windows-x64.zip"
+          $bad = Join-Path $fixture "bad/wa-$version-windows-x64.zip"
+          $bytes = [System.IO.File]::ReadAllBytes($good)
+          $index = [int]($bytes.Length / 2)
+          $bytes[$index] = $bytes[$index] -bxor 0xFF
+          [System.IO.File]::WriteAllBytes($bad, $bytes)
+
+      - name: Prove the native installer against a local fixture
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "0.0.0-ci"
+          $fixture = Join-Path $env:RUNNER_TEMP "release-fixture"
+          $port = 18771
+
+          # The installer runs as its own process, so its exit code is read
+          # from the process itself and not from the PowerShell error stream.
+          function Invoke-Installer([string]$Label, [string]$Kind, [string]$Destination) {
+            $outFile = Join-Path $env:RUNNER_TEMP "$Label.out"
+            $errFile = Join-Path $env:RUNNER_TEMP "$Label.err"
+            $proc = Start-Process -FilePath "pwsh" -NoNewWindow -Wait -PassThru `
+              -ArgumentList @(
+                "-NoProfile", "-File", "install.ps1",
+                "-Version", $version,
+                "-BaseUrl", "\"http://127.0.0.1:$port/$Kind\"",
+                "-InstallDir", "\"$Destination\"",
+                "-NoPath"
+              ) `
+              -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+            foreach ($file in @($outFile, $errFile)) {
+              if (Test-Path $file) {
+                Get-Content $file | ForEach-Object { Write-Host $_ }
+              }
+            }
+            return $proc.ExitCode
+          }
+
+          $server = Start-Process -FilePath "python" -WindowStyle Hidden -PassThru `
+            -ArgumentList @("-m", "http.server", "$port", "--bind", "127.0.0.1", "--directory", "\"$fixture\"")
+          try {
+            $ready = $false
+            $deadline = (Get-Date).AddSeconds(30)
+            while ((Get-Date) -lt $deadline) {
+              try {
+                $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$port/good/SHA256SUMS" -UseBasicParsing -TimeoutSec 2
+                if ($probe.StatusCode -eq 200) { $ready = $true; break }
+              } catch { }
+              Start-Sleep -Milliseconds 300
+            }
+            if (-not $ready) { throw "the fixture server never came up on port $port" }
+
+            # Every default state path is isolated, so the run leaves nothing
+            # behind in the runner's real profile.
+            $local = Join-Path $env:RUNNER_TEMP "localappdata"
+            $roaming = Join-Path $env:RUNNER_TEMP "appdata"
+            $temp = Join-Path $env:RUNNER_TEMP "temp"
+            foreach ($dir in @($local, $roaming, $temp)) {
+              New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            }
+            $env:LOCALAPPDATA = $local
+            $env:APPDATA = $roaming
+            $env:TEMP = $temp
+            $env:TMP = $temp
+            $env:USERPROFILE = $local
+            $env:HOME = $local
+
+            $installDir = Join-Path $env:RUNNER_TEMP "wa-install"
+            $code = Invoke-Installer "good" "good" $installDir
+            if ($code -ne 0) { throw "the installer failed against the fixture (exit $code)" }
+            $exe = Join-Path $installDir "wa.exe"
+            if (-not (Test-Path $exe)) { throw "the installer did not install wa.exe" }
+            # The installed binary has to run.
+            & $exe --help | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "the installed wa.exe did not run" }
+            Write-Host "the installer installed a working wa.exe"
+
+            # A corrupted archive has to be refused, and nothing may be
+            # installed from it.
+            $badDir = Join-Path $env:RUNNER_TEMP "wa-install-bad"
+            $code = Invoke-Installer "bad" "bad" $badDir
+            if ($code -eq 0) { throw "the installer accepted a corrupted archive" }
+            if (Test-Path (Join-Path $badDir "wa.exe")) { throw "the installer installed a corrupted archive" }
+            Write-Host "the installer refused the corrupted archive"
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }

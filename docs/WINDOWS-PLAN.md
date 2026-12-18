@@ -1,8 +1,10 @@
 # Native Windows build of wa: feasibility and plan
 
 **Status (2026-12-18).** This memo is the decision record for slices 0 and 1, which
-are now implemented on branch `agent/windows-native`. The state of the port as it
-stands is in [WINDOWS.md](WINDOWS.md). The memo's "never executed" caveat was
+are now implemented on branch `agent/windows-native`. Slices 2, 3 and 4 (the
+sidecar transport, `wa daemon stop` and the native release asset) followed it and
+are implemented as well. The state of the port as it stands is in
+[WINDOWS.md](WINDOWS.md). The memo's "never executed" caveat was
 settled afterwards by the `windows-latest` CI job, which builds `wa.exe` and runs
 it. The one deviation from the memo's toolchain: the Windows runtime pack is
 linked with zig 0.16.0, not 0.14.1, because the pack's objects are built with

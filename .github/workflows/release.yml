@@ -263,28 +263,123 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # Windows: the whatsmeow sidecar and the scriptc runtime both support
-  # windows-x64-msvc, but wa's own path handling and the unix-socket hub are
-  # POSIX-only. Windows support is therefore an explicit WSL/Linux fallback
-  # for v0.1.x, not a native claim: no windows asset is published.
-  windows-note:
-    name: windows support statement
+  # Windows binaries are built natively on windows-latest. The hub, the Go
+  # sidecar and the installer all work on Windows: the hub and the sidecar
+  # serve a loopback endpoint with a token, and `wa daemon stop` asks the
+  # daemon to stop over that endpoint.
+  #
+  # The archive that ships is a zip with exactly wa.exe in it, and the binary
+  # inside it is the exact one that passes the Windows smoke battery.
+  windows-binaries:
+    name: build and smoke windows binaries
     needs: gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # The scriptc runtime pack for Windows is built with zig 0.16.0 (clang
+      # 21.1.0), and the pack's objects are linked by the local zig. A zig with
+      # a different clang links them against a different C runtime and leaves
+      # symbols like stat64i32 undefined.
+      ZIG_VERSION: "0.16.0"
     steps:
-      - name: Record the Windows story
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+
+      - name: Compute the release version
         run: |
-          echo "wa v0.1.0 ships linux-x64 (gnu and musl) and darwin (arm64 and x64)."
-          echo "Windows is not shipped as a native binary: the hub and the"
-          echo "sidecar use unix sockets. Windows users run wa under WSL2 with"
-          echo "the linux-x64-musl build, which is static and needs no libc."
+          set -euo pipefail
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tarball = "scriptc-$env:SCRIPTC_VERSION-win32-x64-msvc.tar.gz"
+          $url = "https://github.com/vercel-labs/scriptc/releases/download/v$env:SCRIPTC_VERSION/$tarball"
+          Invoke-WebRequest -Uri $url -OutFile $tarball
+          $hash = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "88e8b15e6113299f081078a3b5fcb717c03bea02212e0c5866b20aceb3de67b1") {
+            throw "scriptc checksum mismatch: $hash"
+          }
+          $dest = Join-Path $env:RUNNER_TEMP "scriptc"
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          tar -xzf $tarball -C $dest
+          "$dest\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Install zig ${{ env.ZIG_VERSION }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = "zig-x86_64-windows-$env:ZIG_VERSION.zip"
+          $url = "https://ziglang.org/download/$env:ZIG_VERSION/$zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e") {
+            throw "zig checksum mismatch: $hash"
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP\zig-x86_64-windows-$env:ZIG_VERSION" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+
+      - name: Build wa.exe
+        shell: bash
+        timeout-minutes: 20
+        env:
+          SCRIPTC_TARGET: x86_64-windows-gnu
+        run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
+
+      - name: Smoke-test wa.exe
+        shell: bash
+        timeout-minutes: 10
+        run: bash scripts/windows-smoke.sh ./dist/wa.exe
+
+      # The archive holds exactly one file: wa.exe. An archive with anything
+      # else in it is not the one this release ships.
+      - name: Package the Windows archive
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = "dist/wa-$($env:VERSION)-windows-x64.zip"
+          Compress-Archive -Path "dist/wa.exe" -DestinationPath $zip -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally {
+            $archive.Dispose()
+          }
+          if ($names.Count -ne 1 -or $names[0] -ne "wa.exe") {
+            throw "the Windows archive holds $($names -join ', '), expected exactly wa.exe"
+          }
+          Write-Host "the Windows archive holds exactly wa.exe"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wa-binaries-windows-${{ github.ref_name }}
+          path: dist/wa-${{ env.VERSION }}-windows-x64.zip
+          if-no-files-found: error
 
   # Both platform build jobs gate the release: a binary that fails its native
   # smoke battery never reaches the GitHub Release.
   release:
     name: attach to the GitHub Release
-    needs: [gate, linux-binaries, darwin-binaries]
+    needs: [gate, linux-binaries, darwin-binaries, windows-binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -307,7 +402,7 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           # The script stores every tarball with a single `wa` at mode 0755
-          # and stages exactly the eight published assets in release/. The
+          # and stages exactly the ten published assets in release/. The
           # staged binaries come out of download-artifact without an
           # executable bit, and mise extracts the stored mode as it is, so
           # the mode has to be set before tarring. The raw binaries stay in
@@ -318,14 +413,15 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          expected="SHA256SUMS install.sh install.ps1"
+          expected="SHA256SUMS install.sh install.ps1 install-wsl.ps1"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-${VERSION}-${target}.tar.gz"
           done
+          expected="$expected wa-${VERSION}-windows-x64.zip"
           actual="$(cd release && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
-            echo "::error::the staged release set is not the expected eight assets"
+            echo "::error::the staged release set is not the expected ten assets"
             echo "expected: $want"
             echo "actual:   $actual"
             exit 1
@@ -365,6 +461,7 @@ jobs:
           # Validate the bytes we attach, and prove they are the reviewed ones.
           cmp -s install.sh release/install.sh || { echo "::error::release/install.sh differs from install.sh"; exit 1; }
           cmp -s install.ps1 release/install.ps1 || { echo "::error::release/install.ps1 differs from install.ps1"; exit 1; }
+          cmp -s install-wsl.ps1 release/install-wsl.ps1 || { echo "::error::release/install-wsl.ps1 differs from install-wsl.ps1"; exit 1; }
           sh -n release/install.sh
           shellcheck release/install.sh
           python3 -m http.server 18765 --bind 127.0.0.1 --directory release >/tmp/wa-http.log 2>&1 &
@@ -456,6 +553,8 @@ jobs:
             release/SHA256SUMS
             release/install.sh
             release/install.ps1
+            release/install-wsl.ps1
+            release/wa-${{ env.VERSION }}-windows-x64.zip
             release/wa-${{ env.VERSION }}-darwin-arm64.tar.gz
             release/wa-${{ env.VERSION }}-darwin-x64.tar.gz
             release/wa-${{ env.VERSION }}-linux-arm64-gnu.tar.gz

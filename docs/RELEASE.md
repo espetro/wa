@@ -25,18 +25,20 @@ git push origin v0.1.0
    - `linux-arm64-gnu`
    The `linux-x64-gnu` and `linux-x64-musl` binaries run `scripts/native-smoke.sh` on the build runner; `linux-arm64-gnu` is format-checked with `file`.
 3. `darwin-binaries`: builds `darwin-arm64` natively on a `macos-15` (Apple Silicon) runner and runs `scripts/native-smoke.sh` against it, then cross-compiles `darwin-x64` (Intel) from the same runner with a `file` format check. The `darwin-arm64` asset attached to the release is the exact native binary that passed the smoke battery.
-4. `windows-note`: records that v0.1.0 ships no native Windows binary and points Windows users at WSL2.
+4. `windows-binaries`: builds `wa.exe` natively on `windows-latest` with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2 and zig 0.16.0, runs `scripts/windows-smoke.sh` against it, and packages it into `wa-<version>-windows-x64.zip`, which has to hold exactly `wa.exe` and nothing else.
 5. `release`: runs once all build jobs pass:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.
    - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`). The raw binaries stay in `dist/` and are never attached.
-   - Stages exactly eight published assets in `release/`: the five tarballs, a `SHA256SUMS` manifest that covers exactly those five tarballs, `install.sh`, and `install.ps1`. The job asserts the staged set is exactly those eight files and verifies `SHA256SUMS` with `sha256sum -c`.
+   - Stages exactly ten published assets in `release/`: the five tarballs, the Windows zip, a `SHA256SUMS` manifest that covers exactly those six archives, `install.sh`, `install.ps1`, and `install-wsl.ps1`. The job asserts the staged set is exactly those ten files and verifies `SHA256SUMS` with `sha256sum -c`.
    - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
    - Validates the attached `install.sh` and `install.ps1` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`).
-   - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, and the five `wa-*.tar.gz` tarballs to the GitHub Release using `GITHUB_TOKEN`. No raw binary and no per-asset `.sha256` file is published.
+   - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, `install-wsl.ps1`, the five `wa-*.tar.gz` tarballs and `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary and no per-asset `.sha256` file is published.
 
-The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and its download-and-verify path under `pwsh`.
+The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and `install-wsl.ps1` and the download-and-verify path of the WSL2 one under `pwsh`.
 
-The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts the staged set is exactly the eight published assets with a `SHA256SUMS` manifest over the five tarballs, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
+The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts the staged set is exactly the ten published assets with a `SHA256SUMS` manifest over the six archives, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
+
+The `ci` workflow also runs the native Windows installer against a local fixture on `windows-latest`: it builds the release archive from the binary that just passed the smoke battery, serves it over local HTTP, installs it, runs the installed `wa.exe`, and proves a corrupted archive is refused and not installed.
 
 A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it does not become the `latest` download used by the installers.
 
@@ -45,10 +47,11 @@ A tag with a hyphen (like `v0.1.0-beta.1`) is published as a prerelease so it do
 The release asset names are part of the public interface:
 
 - `install.sh` downloads `wa-<version>-<os>-<arch>[-<libc>].tar.gz` and verifies it against the `SHA256SUMS` manifest published with the release.
-- `install.ps1` downloads `wa-<version>-linux-x64-musl.tar.gz` on x64 WSL2, or `wa-<version>-linux-arm64-gnu.tar.gz` on ARM64 WSL2, and verifies it with `Get-FileHash`.
+- `install.ps1` downloads `wa-<version>-windows-x64.zip` and verifies it with `Get-FileHash` against the same manifest. The archive has to hold exactly `wa.exe`.
+- `install-wsl.ps1` downloads `wa-<version>-linux-x64-musl.tar.gz` on x64 WSL2, or `wa-<version>-linux-arm64-gnu.tar.gz` on ARM64 WSL2, and verifies it with `Get-FileHash`.
 - `mise use -g github:espetro/wa@<version>` discovers releases through the GitHub API and selects the matching `wa-<version>-<target>.tar.gz` asset for the host OS, architecture, and libc.
 
-Renaming an asset or changing the tarball layout (each tarball must extract to a bare `wa` binary) breaks all three install paths.
+Renaming an asset or changing the archive layout (each tarball must extract to a bare `wa` binary, the Windows zip to exactly `wa.exe`) breaks the install paths that depend on it.
 
 The stored mode is part of that contract. `install.sh` runs `chmod 0755` on the extracted file, but mise extracts the archive as it is stored and does not add the executable bit, so every tarball has to store `wa` with mode `0755`. A `0644` entry is the defect v0.1.0 shipped: `mise use -g github:espetro/wa@0.1.0` installed a file that could not be executed. `scripts/verify-release-tarball.sh` is the gate that fails on it.
 
@@ -68,4 +71,4 @@ To test `install.sh` against staged artifacts without publishing, serve the stag
 
 ## What is not shipped
 
-Windows has no native binary in v0.1.0. The hub and the sidecar use Unix sockets, and the Windows transport is not implemented. Windows users run `wa` under WSL2 with the static `linux-x64-musl` build (or `linux-arm64-gnu` on ARM64).
+Only x64 is built for Windows. Windows on ARM runs the x64 binary through emulation, and that path is not tested. The Windows TUI has not been run on a Windows console, and no test pairs a phone on Windows.

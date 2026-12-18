@@ -11,11 +11,11 @@ Each release publishes one native executable per platform with the Go `whatsmeow
 | Linux x64 | `wa-<version>-linux-x64-gnu` | Needs glibc 2.34 or newer. Smoke-tested on Ubuntu. |
 | Linux x64 | `wa-<version>-linux-x64-musl` | Statically linked. Runs on Alpine and WSL2. Smoke-tested on Ubuntu. |
 | Linux arm64 | `wa-<version>-linux-arm64-gnu` | Needs glibc 2.34 or newer. Cross-compiled and format-checked. |
-| Windows | none | Run under WSL2 with `linux-x64-musl` (x64) or `linux-arm64-gnu` (ARM64). |
+| Windows x64 | `wa-<version>-windows-x64.zip` | Native. The zip holds exactly `wa.exe`. Built and smoke-tested on `windows-latest`. |
 
-Windows has no native binary in v0.1.0. The hub and the sidecar talk over Unix sockets, and the Windows named-pipe transport is not implemented. WSL2 provides a Linux kernel; the static musl build needs nothing from the Linux distribution beyond a shell and `tar`.
+Windows has a native binary: `wa.exe` is built on `windows-latest` and the archive that ships holds exactly that file. The hub and the Go sidecar serve a loopback endpoint with a token on Windows, because Windows has no unix socket; see [WINDOWS.md](WINDOWS.md). The WSL2 path still works: `install-wsl.ps1` installs the static `linux-x64-musl` build inside a WSL2 distribution.
 
-Every binary is published both as a raw executable (`wa-<version>-<target>`) and as a `.tar.gz` archive containing a single `wa` file (`wa-<version>-<target>.tar.gz`). The installers use the `.tar.gz` archives.
+Every binary is published both as a raw executable (`wa-<version>-<target>`) and as an archive: a `.tar.gz` holding a single `wa` file for macOS and Linux, and a `.zip` holding a single `wa.exe` for Windows. The installers use those archives.
 
 ## Install with `install.sh` (macOS and Linux)
 
@@ -49,13 +49,37 @@ mise use -g github:espetro/wa@0.1.0
 
 mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
 
-## Install on Windows with `install.ps1` (WSL2)
+## Install on Windows with `install.ps1` (native)
 
 From a PowerShell window:
 
 ```powershell
 Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
 .\install.ps1
+```
+
+Parameters:
+
+| Parameter | Default | Purpose |
+|---|---|---|
+| `-Version <ver>` | `0.1.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
+| `-InstallDir <dir>` | `%LOCALAPPDATA%\Programs\wa` (or `WA_INSTALL_DIR`) | Where `wa.exe` is written. |
+| `-BaseUrl <url>` | GitHub release URL (or `WA_BASE_URL`) | Mirror or local fixture URL. |
+| `-Asset <name>` | `wa-<version>-windows-x64.zip` | Override the release asset name. |
+| `-DownloadOnly` | off | Download and verify the archive without installing it. |
+| `-OutDir <dir>` | Current directory | Where `-DownloadOnly` saves the verified archive. |
+| `-AddPath` | off | Add the install directory to the user `PATH` without asking. |
+| `-NoPath` | off | Never touch the user `PATH`. |
+
+The script downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest with `Get-FileHash`, checks that the archive holds exactly `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa`, prints where wa keeps its state (`%LOCALAPPDATA%\wa`) and offers to put the install directory on your user `PATH`. It never uses `sudo` and never writes outside your profile.
+
+## Install on Windows with `install-wsl.ps1` (WSL2)
+
+This is the WSL2 path: it installs the Linux build inside a WSL2 distribution, for the setups that cannot run the native binary yet.
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install-wsl.ps1 -OutFile install-wsl.ps1
+.\install-wsl.ps1
 ```
 
 Parameters:
@@ -74,7 +98,7 @@ The script checks that `wsl.exe` and a ready Linux distribution exist, maps the 
 
 ## Manual install and checksum verification
 
-Every release carries one `SHA256SUMS` manifest covering the five published tarballs. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
+Every release carries one `SHA256SUMS` manifest covering the five published tarballs and the Windows zip. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
 
 ```sh
 curl -fsSLO https://github.com/espetro/wa/releases/download/v0.1.0/wa-0.1.0-linux-x64-musl.tar.gz
@@ -160,6 +184,14 @@ Stop the hub, install the new binary (or run the installer / `mise use -g github
 ```sh
 wa daemon stop
 curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh -s -- --version <new-version>
+wa daemon start
+```
+
+On Windows the same three steps, from PowerShell:
+
+```powershell
+wa daemon stop
+.\install.ps1 -Version <new-version>
 wa daemon start
 ```
 

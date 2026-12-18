@@ -4,16 +4,18 @@
 Installs wa for Windows inside WSL2 using the static Linux release build.
 
 .DESCRIPTION
-wa v0.1.0 has no native Windows binary because the hub and the Go sidecar talk
-over Unix sockets. This script downloads the release tarball on Windows,
-verifies its SHA-256 with Get-FileHash, and extracts the static musl binary
-(linux-x64-musl, or linux-arm64-gnu on ARM64) into your WSL2 distribution.
+This installs the Linux build inside WSL2. It is the WSL2 path only: for the
+native Windows binary use install.ps1, which needs no WSL2 at all.
+
+The script downloads the release tarball on Windows, verifies its SHA-256 with
+Get-FileHash, and extracts the static musl binary (linux-x64-musl, or
+linux-arm64-gnu on ARM64) into your WSL2 distribution.
 
 .EXAMPLE
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install-wsl.ps1
 
 .EXAMPLE
-.\install.ps1 -Distro Ubuntu -InstallDir /usr/local/bin
+.\install-wsl.ps1 -Distro Ubuntu -InstallDir /usr/local/bin
 #>
 [CmdletBinding()]
 param(

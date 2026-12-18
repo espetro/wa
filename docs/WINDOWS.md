@@ -1,6 +1,6 @@
 # Windows
 
-The Windows port is in progress. This page says what works there today, how it works, and what is still unproven.
+wa runs natively on Windows x64: one `wa.exe` with the Go sidecar embedded in it, no WSL2 and no runtime dependency on Node or Go. This page says how it works there and what is still unproven.
 
 ## Paths
 
@@ -13,7 +13,7 @@ Windows has no XDG directories and no uid, so wa maps its paths onto the platfor
 | Runtime | `%LOCALAPPDATA%\wa\runtime\<USERNAME>` | `$XDG_RUNTIME_DIR/wa`, else `$TMPDIR/wa-<uid>` |
 | Session | `%LOCALAPPDATA%\wa\session.db` | `$XDG_STATE_HOME/wa/session.db` |
 | Hub endpoint | `%LOCALAPPDATA%\wa\hub.addr` | `$XDG_RUNTIME_DIR/wa/hub.sock` |
-| Sidecar socket | `%LOCALAPPDATA%\wa\runtime\<USERNAME>\sidecar.sock` | `$XDG_RUNTIME_DIR/wa/sidecar.sock` |
+| Sidecar endpoint | `%LOCALAPPDATA%\wa\sidecar.addr` | `$XDG_RUNTIME_DIR/wa/sidecar.sock` |
 
 The runtime directory is keyed on the user name rather than a uid, because Windows has no uid: `process.getuid` is missing and Go's `os.Getuid` returns -1, so every account would share one directory.
 
@@ -55,13 +55,40 @@ Two daemons never share an endpoint. A published address that still answers is r
 
 Every client reads the address file instead of a socket path on Windows: the CLI, the MCP server, the TUI and `wa doctor`. The TUI re-reads it on every reconnect, because the daemon publishes a new port when it restarts.
 
-## What is not there yet
+## The sidecar endpoint
 
-- The sidecar speaks unix sockets only. It has no Windows transport, so the hub on Windows has no network port: it reports `connected:false` and the doctor reports the sidecar as unreachable. That is the state of the port, not a passing check.
-- `wa daemon stop` refuses on Windows. The check that a pid still belongs to this wa binary reads `/proc` or `ps`, and neither exists there, so the daemon is never signalled and has to be stopped by hand.
-- The process identity of a pid (`processCommand`, `processExecutable`) has no Windows implementation.
-- The TUI has not been run on a Windows console.
-- The installers and the release assets have no Windows target yet.
+The sidecar has the same problem as the hub and the same answer. On Windows it binds `127.0.0.1` on an ephemeral port and publishes the endpoint in `sidecar.addr`:
+
+```
+host=127.0.0.1
+port=5124
+token=<64 hex characters>
+```
+
+A client reads the file, dials the port and sends `token <the token>` as the first line. Every request also carries the token in an `auth` field, and a request without it is refused. On unix the sidecar keeps serving its unix socket and needs no token at all, so nothing changes for macOS and Linux.
+
+The sidecar answers a `shutdown` request, which is how the hub stops it on Windows: there is no signal to send.
+
+`WA_SIDECAR_ADDR` overrides the address file path, the way `WA_SIDECAR_SOCKET` overrides the socket path.
+
+## Stopping the daemon
+
+Windows delivers no catchable `SIGTERM`, so the daemon cannot be asked to stop with a signal. `wa daemon stop` therefore asks the daemon to stop over the transport it already serves: the daemon answers the `daemon.stop` request from the human token and then shuts down.
+
+If the daemon does not answer, it is killed only after the operating system has confirmed that the pid is this wa binary or the Node development entrypoint. The identity comes from `Win32_Process` through PowerShell (image name, executable path and command line), so it works in the compiled binary. A pid that belongs to any other program is refused and left running.
+
+## Installing
+
+`install.ps1` installs the native build: it downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest with `Get-FileHash`, checks that the archive holds exactly `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on the user `PATH`. It needs no WSL2 and no administrator rights.
+
+`install-wsl.ps1` is the old WSL2 installer, kept for setups that cannot run the native binary. It is the only script that uses `wslpath` or `wsl.exe`.
+
+## What is not proven yet
+
+- The TUI has not been run on a Windows console. The smoke test drives the CLI, not the interactive interface.
+- The native binary is built and smoke-tested on `windows-latest` only. It has not been run on a real desktop.
+- Pairing a phone and talking to WhatsApp on Windows is not covered by any test: the smoke never touches a live session.
+- Only x64 is built. Windows on ARM runs the x64 binary through emulation, which is not tested.
 
 ## The gate
 

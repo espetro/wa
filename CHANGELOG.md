@@ -2,6 +2,23 @@
 
 All notable changes to `wa` are recorded here.
 
+## Unreleased
+
+### Added
+
+- A native Windows x64 build. `wa.exe` is built on `windows-latest` and published as `wa-<version>-windows-x64.zip`, which holds exactly that one file. A release now publishes ten assets: the five macOS and Linux tarballs, the Windows zip, one `SHA256SUMS` manifest covering all six archives, and three installers.
+- A native Windows installer, `install.ps1`. It downloads the Windows zip, verifies its SHA-256 against the release manifest, refuses an archive that holds anything other than `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on the user `PATH`. It needs no WSL2 and no administrator rights. The old WSL2 installer is kept as `install-wsl.ps1`.
+- A loopback transport for the sidecar on Windows. The sidecar binds `127.0.0.1` on an ephemeral port, publishes the endpoint in `sidecar.addr`, and requires a token handshake per connection plus a token on every request. On unix the sidecar keeps its unix socket and needs no token, so macOS and Linux are unchanged.
+
+### Changed
+
+- `wa daemon stop` works on Windows. The daemon answers a `daemon.stop` request over the transport it already serves, because Windows has no catchable `SIGTERM`. When it does not answer, it is killed only after the operating system has confirmed the pid belongs to this wa binary or the Node development entrypoint; a pid of any other program is refused and left running.
+
+### Known gaps
+
+- The Windows TUI has not been run on a Windows console, and pairing a phone on Windows is not covered by a test.
+- Only x64 is built; Windows on ARM is not tested.
+
 ## 0.1.0 (2026-12-17)
 
 First public release. `wa` ships as one native executable with the Go `whatsmeow` sidecar embedded inside it. You do not need Node or Go installed to run a release binary.
