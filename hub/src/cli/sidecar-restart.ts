@@ -340,7 +340,7 @@ export async function verify(
       const h = await env.probeHealth(env.socket)
       const degraded = h.source === "status-fallback"
       last = { ...last, ok: false, degraded, state: h.state, source: h.source, waitedMs }
-      if (h.state === "ready" || h.state === "syncing") return { ...last, ok: true }
+      if (h.state === "ready" || h.state === "syncing") return { ...last, ok: true, reason: undefined }
       if (h.state === "error" || h.state === "logged_out") {
         return { ...last, reason: `sidecar reports ${h.state}${h.lastError ? `: ${h.lastError.message}` : ""}` }
       }
