@@ -8,10 +8,18 @@
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
+import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
-import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli/paths.ts"
+import { DEFAULT_PROFILE, hubAddrPath, sidecarAddrPath, stateDir as defaultStateDir } from "../cli/paths.ts"
 import { sidecarHolder, type SidecarHolder } from "../cli/sidecar.ts"
+import {
+  describeEndpointState,
+  endpointRepairCommand,
+  probeEndpoint,
+  type EndpointState,
+  type EndpointStateKind,
+} from "../hubaddr.ts"
+import { probeSidecarEndpoint } from "../sidecar/addr.ts"
 import { loadOnboard, onboardPath, sessionDbPath } from "./onboard.ts"
 import { scrubJsonl, scrubString, scrubValue } from "./scrub.ts"
 import { warmupStatus, WARMUP_WHY, type WarmupStatus } from "./warmup.ts"
@@ -33,8 +41,18 @@ export interface DoctorCheck {
 }
 
 export interface DoctorFacts {
-  socket_path: string
-  socket_exists: boolean
+  /** The hub's published endpoint file. */
+  hub_endpoint_path: string
+  /** What a client finds at that endpoint: missing, unreadable, published, refused or alive. */
+  hub_endpoint_state: EndpointStateKind
+  /** Why the endpoint state is what it is. */
+  hub_endpoint_detail?: string
+  /** The sidecar's published endpoint file. */
+  sidecar_endpoint_path: string
+  /** What a client finds at the sidecar's endpoint. */
+  sidecar_endpoint_state: EndpointStateKind
+  /** Why the sidecar endpoint state is what it is. */
+  sidecar_endpoint_detail?: string
   state_dir: string
   profile: string
   token_file: string
@@ -47,13 +65,11 @@ export interface DoctorFacts {
   logged_out: boolean
   /** The sidecar state: connected, up (but not linked), unreachable or unknown. */
   sidecar_state: "connected" | "up" | "unreachable" | "unknown"
-  /** True when the sidecar socket file exists on disk. */
-  sidecar_socket_exists: boolean
   /** Where the session database really lives. */
   session_db: string
   /** The directory that holds the session database. */
   session_db_dir: string
-  /** The pid of a live sidecar that holds the socket, when there is one. */
+  /** The pid of a live sidecar that holds the endpoint, when there is one. */
   sidecar_pid: number | null
   hub_error?: string
   sidecar_error?: string
@@ -69,8 +85,10 @@ export interface DoctorReport {
 
 export interface DoctorOptions {
   stateDir?: string
-  hubSocket?: string
-  sidecarSocket?: string
+  /** The hub's endpoint file. Default: `$WA_HUB_ADDR`, else `<state dir>/hub.addr`. */
+  hubEndpoint?: string
+  /** The sidecar's endpoint file. Default: `$WA_SIDECAR_ADDR`, else `<state dir>/sidecar.addr`. */
+  sidecarEndpoint?: string
   profile?: string
   token?: string
   sessionDb?: string
@@ -78,10 +96,14 @@ export interface DoctorOptions {
   version?: string
   now?: () => number
   /** Injectable probes; tests substitute fakes. */
-  hubProbe?: (socket: string, token: string | null) => Promise<Record<string, unknown>>
-  sidecarProbe?: (socket: string) => Promise<{ connected: boolean; paired?: boolean }>
+  hubProbe?: (endpoint: string, token: string | null) => Promise<Record<string, unknown>>
+  sidecarProbe?: (endpoint: string) => Promise<{ connected: boolean; paired?: boolean }>
+  /** The endpoint probe; tests substitute fakes. */
+  endpointProbe?: (path: string) => Promise<EndpointState>
+  /** The sidecar endpoint probe; tests substitute fakes. */
+  sidecarEndpointProbe?: (path: string) => Promise<EndpointState>
   /** Injectable holder lookup; tests substitute fakes. */
-  sidecarHolderProbe?: (socket: string) => SidecarHolder | null
+  sidecarHolderProbe?: (endpoint: string) => SidecarHolder | null
 }
 
 /** What the doctor knows about the linked device. */
@@ -132,32 +154,53 @@ function modeOf(path: string): number | null {
   }
 }
 
-function defaultHubProbe(socket: string, token: string | null): Promise<Record<string, unknown>> {
-  const client = new HubClient({ socket, token: token ?? undefined })
+function defaultHubProbe(endpoint: string, token: string | null): Promise<Record<string, unknown>> {
+  const client = new HubClient({ socket: endpoint, token: token ?? undefined })
   return client.call("status").then((r) => {
     client.close()
     return r && typeof r === "object" ? (r as Record<string, unknown>) : {}
   })
 }
 
-function defaultSidecarProbe(socket: string): Promise<{ connected: boolean; paired?: boolean }> {
+function defaultSidecarProbe(endpoint: string): Promise<{ connected: boolean; paired?: boolean }> {
   // No retries: the doctor has to report the state now, not after a wait.
-  const sc = new WaSidecar({ path: socket, timeoutMs: 2_000, retryAttempts: 0 })
+  const sc = new WaSidecar({ path: endpoint, timeoutMs: 2_000 })
   return sc
     .status()
     .then((s) => ({ connected: s.connected, paired: s.paired }))
     .finally(() => sc.close())
 }
 
-function sidecarSocketDefault(): string {
-  return sidecarSocketPath()
+/** The command that repairs an endpoint state, or nothing when it needs none. */
+function endpointNext(state: EndpointState): string {
+  const repair = endpointRepairCommand(state)
+  return repair ? ` Next: ${repair}` : ""
+}
+
+/**
+ * The command that repairs the sidecar's endpoint state.
+ *
+ * The sidecar is its own process: the repair is the sidecar command, not the
+ * daemon one.
+ */
+function sidecarEndpointNext(state: EndpointState): string {
+  if (state.kind === "alive") return ""
+  if (state.kind === "unreadable") {
+    return ` Next: ${NEXT_DOCTOR} --bundle <dir> (the endpoint file ${state.path} cannot be read)`
+  }
+  return ` Next: ${NEXT_SIDECAR_RESTART}`
+}
+
+/** The status an endpoint state earns: alive passes, everything else warns. */
+function endpointStatus(state: EndpointState): CheckStatus {
+  return state.kind === "alive" ? "pass" : "warn"
 }
 
 export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport> {
   const stateDir = opts.stateDir ?? defaultStateDir()
   const profile = opts.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
-  const hubSocket = opts.hubSocket ?? socketPath()
-  const sidecarSocket = opts.sidecarSocket ?? sidecarSocketDefault()
+  const hubEndpoint = opts.hubEndpoint ?? hubAddrPath()
+  const sidecarEndpoint = opts.sidecarEndpoint ?? sidecarAddrPath()
   const sessionDb = opts.sessionDb ?? sessionDbPath()
   const sessionDbDir = dirname(sessionDb)
   const auditPath = opts.auditPath ?? join(stateDir, "audit.jsonl")
@@ -209,10 +252,12 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     push("token_file", "pass", `${tokenFile} mode 600`)
   }
 
-  // hub reachable
+  // The hub's published endpoint: what a client finds there.
   const facts: DoctorFacts = {
-    socket_path: hubSocket,
-    socket_exists: existsSync(hubSocket),
+    hub_endpoint_path: hubEndpoint,
+    hub_endpoint_state: "missing",
+    sidecar_endpoint_path: sidecarEndpoint,
+    sidecar_endpoint_state: "missing",
     state_dir: stateDir,
     profile,
     token_file: tokenFile,
@@ -223,14 +268,37 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     send_allowed: false,
     logged_out: false,
     sidecar_state: "unknown",
-    sidecar_socket_exists: existsSync(sidecarSocket),
     session_db: sessionDb,
     session_db_dir: sessionDbDir,
     sidecar_pid: null,
   }
+
+  // The endpoint file is the truth about where the hub listens. The five
+  // states are told apart, because the repairs differ.
+  const endpointProbe = opts.endpointProbe ?? probeEndpoint
+  try {
+    const state = await endpointProbe(hubEndpoint)
+    facts.hub_endpoint_state = state.kind
+    facts.hub_endpoint_detail = state.detail
+    push(
+      "hub_endpoint",
+      endpointStatus(state),
+      `${describeEndpointState(state)}${endpointNext(state)}`,
+    )
+  } catch (e) {
+    facts.hub_endpoint_state = "unreadable"
+    facts.hub_endpoint_detail = e instanceof Error ? e.message : String(e)
+    push(
+      "hub_endpoint",
+      "warn",
+      `the endpoint file ${hubEndpoint} cannot be read: ${facts.hub_endpoint_detail}. Next: ${NEXT_DOCTOR}`,
+    )
+  }
+
+  // hub reachable
   const hubProbe = opts.hubProbe ?? defaultHubProbe
   try {
-    const status = await hubProbe(hubSocket, token)
+    const status = await hubProbe(hubEndpoint, token)
     facts.hub_reachable = true
     facts.connected = status.connected === true
     facts.send_allowed = status.send_allowed === true
@@ -251,21 +319,42 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
       push(
         "hub",
         "warn",
-        `unreachable at ${hubSocket} (${code}); the hub daemon is not answering. Next: ${NEXT_DAEMON_START}`,
+        `unreachable at ${hubEndpoint} (${code}); the hub daemon is not answering. Next: ${NEXT_DAEMON_START}`,
       )
     }
+  }
+
+  // The sidecar's published endpoint: the same five states.
+  const sidecarEndpointProbe = opts.sidecarEndpointProbe ?? probeSidecarEndpoint
+  try {
+    const state = await sidecarEndpointProbe(sidecarEndpoint)
+    facts.sidecar_endpoint_state = state.kind
+    facts.sidecar_endpoint_detail = state.detail
+    push(
+      "sidecar_endpoint",
+      endpointStatus(state),
+      `${describeEndpointState(state)}${sidecarEndpointNext(state)}`,
+    )
+  } catch (e) {
+    facts.sidecar_endpoint_state = "unreadable"
+    facts.sidecar_endpoint_detail = e instanceof Error ? e.message : String(e)
+    push(
+      "sidecar_endpoint",
+      "warn",
+      `the endpoint file ${sidecarEndpoint} cannot be read: ${facts.sidecar_endpoint_detail}. Next: ${NEXT_SIDECAR_RESTART}`,
+    )
   }
 
   // sidecar: three different failures, three different repairs
   const sidecarProbe = opts.sidecarProbe ?? defaultSidecarProbe
   const holderProbe = opts.sidecarHolderProbe ?? sidecarHolder
-  const holder = holderProbe(sidecarSocket)
+  const holder = holderProbe(sidecarEndpoint)
   facts.sidecar_pid = holder?.pid ?? null
   try {
-    const s = await sidecarProbe(sidecarSocket)
+    const s = await sidecarProbe(sidecarEndpoint)
     if (s.connected) {
       facts.sidecar_state = "connected"
-      push("sidecar", "pass", `reachable at ${sidecarSocket}; connected to WhatsApp`)
+      push("sidecar", "pass", `reachable at ${sidecarEndpoint}; connected to WhatsApp`)
     } else if (s.paired === false) {
       // The sidecar answers and no device is linked: the link is missing, so
       // the repair is a pairing, not a restart.
@@ -273,35 +362,27 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
       push(
         "sidecar",
         "warn",
-        `reachable at ${sidecarSocket} but no device is linked; the sidecar is fine, the phone link is missing. Next: ${NEXT_PAIR}`,
+        `reachable at ${sidecarEndpoint} but no device is linked; the sidecar is fine, the phone link is missing. Next: ${NEXT_PAIR}`,
       )
     } else {
       facts.sidecar_state = "up"
       push(
         "sidecar",
         "warn",
-        `reachable at ${sidecarSocket} but WhatsApp is not connected; the sidecar is fine, the phone link is not. Next: ${NEXT_SIDECAR_RESTART}`,
+        `reachable at ${sidecarEndpoint} but WhatsApp is not connected; the sidecar is fine, the phone link is not. Next: ${NEXT_SIDECAR_RESTART}`,
       )
     }
   } catch (e) {
     facts.sidecar_error = e instanceof Error ? e.message : String(e)
     facts.sidecar_state = "unreachable"
-    if (!facts.sidecar_socket_exists) {
-      const holderNote = holder
-        ? `; the sidecar process ${holder.pid} is alive and still holds it, but the path was unlinked`
-        : ""
-      push(
-        "sidecar",
-        "warn",
-        `socket file missing at ${sidecarSocket}${holderNote} (${facts.sidecar_error}); nothing can reach the sidecar. Next: ${NEXT_SIDECAR_RESTART}`,
-      )
-    } else {
-      push(
-        "sidecar",
-        "warn",
-        `socket file exists at ${sidecarSocket} but nothing answers on it (stale socket): ${facts.sidecar_error}. Next: ${NEXT_SIDECAR_RESTART}`,
-      )
-    }
+    const holderNote = holder
+      ? `; the sidecar process ${holder.pid} is alive, but its endpoint file is gone`
+      : ""
+    push(
+      "sidecar",
+      "warn",
+      `nothing answers at ${sidecarEndpoint}${holderNote} (${facts.sidecar_error}); nothing can reach the sidecar. Next: ${NEXT_SIDECAR_RESTART}`,
+    )
   }
 
   // session.db: the file holds the device keys, and its directory must not be

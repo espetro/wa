@@ -6,9 +6,18 @@ import { test } from "node:test"
 import { doctorExitCode, runDoctor, writeBundle } from "../../src/onboard/doctor.ts"
 import { hashId } from "../../src/onboard/scrub.ts"
 import { recordOnboard, defaultIdentity } from "../../src/onboard/onboard.ts"
+import type { EndpointState, EndpointStateKind } from "../../src/hubaddr.ts"
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), "wa-doctor-"))
+}
+
+/** A fake endpoint probe: the state the test wants the doctor to find. */
+function fakeEndpoint(kind: EndpointStateKind, path: string, detail?: string): EndpointState {
+  if (kind === "published" || kind === "alive" || kind === "refused") {
+    return { kind, path, addr: { host: "127.0.0.1", port: 5123, token: "t".repeat(64) }, detail }
+  }
+  return { kind, path, detail }
 }
 
 const JID = "15550000003@s.whatsapp.net"
@@ -43,8 +52,8 @@ test("runDoctor reports pass/warn/fail with injected probes", async () => {
       stateDir: dir,
       sessionDb,
       auditPath: audit,
-      hubSocket: "/tmp/no-hub.sock",
-      sidecarSocket: "/tmp/no-sidecar.sock",
+      hubEndpoint: "/tmp/no-hub.addr",
+      sidecarEndpoint: "/tmp/no-sidecar.addr",
       hubProbe: async () => ({ connected: true, send_allowed: true }),
       sidecarProbe: async () => ({ connected: true }),
       now: () => Date.parse("2026-01-02T00:00:00Z"),
@@ -195,25 +204,25 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
   const dir = tmp()
   try {
     const { sessionDb, audit } = seedState(dir)
-    const socket = join(dir, "sidecar.sock")
+    const endpoint = join(dir, "sidecar.addr")
 
-    // The sidecar does not answer and the socket file is gone.
+    // The sidecar does not answer and its endpoint file is gone.
     let report = await runDoctor({
       stateDir: dir,
       sessionDb,
       auditPath: audit,
-      sidecarSocket: socket,
+      sidecarEndpoint: endpoint,
       hubProbe: async () => ({ connected: false, send_allowed: false }),
       sidecarProbe: async () => {
         throw new Error("connect ENOENT")
       },
-      sidecarHolderProbe: () => ({ pid: 4242, command: "wa-sidecar serve --socket " + socket }),
+      sidecarHolderProbe: () => ({ pid: 4242, command: "wa-sidecar serve --addr-file " + endpoint }),
     })
     let byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("sidecar")?.status, "warn")
     assert.equal(report.facts.sidecar_state, "unreachable")
     assert.equal(report.facts.sidecar_pid, 4242)
-    assert.match(byName.get("sidecar")?.detail ?? "", /socket file missing/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /nothing answers at/)
     assert.match(byName.get("sidecar")?.detail ?? "", /4242/)
     assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa sidecar restart$/)
 
@@ -222,7 +231,7 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
       stateDir: dir,
       sessionDb,
       auditPath: audit,
-      sidecarSocket: socket,
+      sidecarEndpoint: endpoint,
       hubProbe: async () => ({ connected: false, send_allowed: false }),
       sidecarProbe: async () => ({ connected: false, paired: false }),
     })
@@ -236,7 +245,7 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
       stateDir: dir,
       sessionDb,
       auditPath: audit,
-      sidecarSocket: socket,
+      sidecarEndpoint: endpoint,
       hubProbe: async () => ({ connected: false, send_allowed: false }),
       sidecarProbe: async () => ({ connected: false, paired: true }),
     })
@@ -251,7 +260,7 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
       stateDir: dir,
       sessionDb,
       auditPath: audit,
-      sidecarSocket: socket,
+      sidecarEndpoint: endpoint,
       hubProbe: async () => ({ connected: true, send_allowed: true }),
       sidecarProbe: async () => ({ connected: true, paired: true }),
     })
@@ -263,6 +272,61 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
   }
 })
 
+test("runDoctor tells the five endpoint states apart and names the repair", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const hubEndpoint = join(dir, "hub.addr")
+    const sidecarEndpoint = join(dir, "sidecar.addr")
+
+    const states: EndpointStateKind[] = ["missing", "unreadable", "published", "refused", "alive"]
+    for (const kind of states) {
+      const report = await runDoctor({
+        stateDir: dir,
+        sessionDb,
+        auditPath: audit,
+        hubEndpoint,
+        sidecarEndpoint,
+        endpointProbe: async (path) => fakeEndpoint(kind, path, "because"),
+        sidecarEndpointProbe: async (path) => fakeEndpoint(kind, path, "because"),
+        hubProbe: async () => ({ connected: true, send_allowed: true }),
+        sidecarProbe: async () => ({ connected: true, paired: true }),
+      })
+      const byName = new Map(report.checks.map((c) => [c.name, c]))
+      assert.equal(report.facts.hub_endpoint_state, kind, `the hub endpoint state is not ${kind}`)
+      assert.equal(report.facts.sidecar_endpoint_state, kind, `the sidecar endpoint state is not ${kind}`)
+      const hub = byName.get("hub_endpoint")
+      const sidecar = byName.get("sidecar_endpoint")
+      assert.ok(hub, "the doctor has no hub_endpoint check")
+      assert.ok(sidecar, "the doctor has no sidecar_endpoint check")
+      // Every state says what it is and how to repair it, except the one
+      // that needs no repair.
+      assert.match(hub?.detail ?? "", new RegExp(endpointWords[kind]))
+      assert.match(sidecar?.detail ?? "", new RegExp(endpointWords[kind]))
+      if (kind === "alive") {
+        assert.equal(hub?.status, "pass")
+        assert.equal(sidecar?.status, "pass")
+        assert.ok(!(hub?.detail ?? "").includes("Next:"), "a healthy endpoint names no repair")
+      } else {
+        assert.equal(hub?.status, "warn")
+        assert.equal(sidecar?.status, "warn")
+        assert.match(hub?.detail ?? "", /Next: /)
+        assert.match(sidecar?.detail ?? "", /Next: /)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const endpointWords: Record<EndpointStateKind, string> = {
+  missing: /no endpoint published at/,
+  unreadable: /the endpoint file .* cannot be read/,
+  published: /nothing answering/,
+  refused: /the transport token was refused/,
+  alive: /answering/,
+}
+
 test("every warn and fail of the doctor ends with the command that fixes it", async () => {
   const dir = tmp()
   try {
@@ -273,7 +337,7 @@ test("every warn and fail of the doctor ends with the command that fixes it", as
       stateDir: dir,
       sessionDb: join(dir, "session.db"),
       auditPath: join(dir, "audit.jsonl"),
-      sidecarSocket: join(dir, "gone.sock"),
+      sidecarEndpoint: join(dir, "gone.addr"),
       hubProbe: async () => {
         throw new Error("down")
       },
