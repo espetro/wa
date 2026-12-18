@@ -149,12 +149,12 @@ What wa gave up by not taking one of the libraries: xstate would have given acto
 
 ## How this document relates to the rest of the model
 
-The registry is deliberately self-contained. It does not import from `hub/src/status.ts`, and it does not try to model the health states that the `agent/slice-6-health` and `agent/slice-7-sidecar-restart` branches are still deciding. Two things overlap and are worth naming:
+The registry is deliberately self-contained. It does not import from `hub/src/status.ts`, and it does not model the health states that `hub/src/health.ts` defines, because those are the hub's own words about a sidecar that does not answer the health method yet. Two things overlap and are worth naming:
 
 - `hub/src/status.ts` already knows about a logged-out device, with `LOGGED_OUT_MESSAGE` and `LOGGED_OUT_ACTION`. The flow `runtime.logged-out-device` describes the same product fact from the user's side, and `onboard.device-unlink` describes the recovery.
 - The draft states in `hub/src/drafts.ts` (`pending`, `sent`, `discarded`, `stale`, `expired`) are the message entity's `drafted`, `approved`, `discarded`, `stale` and `expired` states. The registry names the same states and adds the ones a message can be in before anyone writes it.
 
-When the health model lands, the runtime flows will grow a state and the registry will change with it. That is the intended direction: the registry follows the product, it does not lead it.
+The health model and the sidecar restart have both landed, so the runtime flows name them: `runtime.sidecar-restart` describes the command as it works today, stop, start, verify, roll back. What is still missing is on the sidecar side. The Go sidecar does not answer the health method, so the hub reads the plain status result instead, and the restart can only tell whether the sidecar is connected, not which state it is in. When the sidecar answers health, the runtime flows will grow a state and the registry will change with it. That is the intended direction: the registry follows the product, it does not lead it.
 
 ## The flows
 
@@ -199,7 +199,7 @@ When the health model lands, the runtime flows will grow a state and the registr
 | `runtime.sidecar-start` | Start the sidecar | implemented | `shipped` |
 | `runtime.sidecar-stop` | Stop the sidecar | partial | `stability` |
 | `runtime.sidecar-status` | Ask the sidecar how it is doing | implemented | `shipped` |
-| `runtime.sidecar-restart` | Restart the sidecar | not implemented | `stability` |
+| `runtime.sidecar-restart` | Restart the sidecar | partial | `stability` |
 | `runtime.logged-out-device` | Notice that the device was logged out | partial | `stability` |
 
 ## Onboarding
@@ -797,7 +797,7 @@ Implemented by:
 - `hub/src/status.ts` (`shapeStatus`): Shapes the status for a client.
 - `hub/src/cli/output.ts` (`renderStatus`): Renders the status for a human.
 - `hub/src/cli/main.ts` (`run`): The wa status command.
-- `hub/src/cli/sidecar-restart.ts` (`sidecarStatus`, `renderStatusText`): wa sidecar status.
+- `hub/src/cli/sidecar-restart.ts` (`sidecarStatus`): wa sidecar status.
 
 ### `daily.chat-list` List the chats
 
@@ -1489,7 +1489,7 @@ Implemented by:
 
 ### `runtime.sidecar-stop` Stop the sidecar
 
-The sidecar belongs to the hub that started it, so wa sidecar stop does not kill it: it says the sidecar is managed by the hub and asks the user to stop the daemon instead. The sidecar stops when its hub stops.
+The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our socket. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.
 
 - Status: **partial**
 - Reason: `stability`
@@ -1500,7 +1500,7 @@ States and actions:
 | State | What it means |
 |---|---|
 | `running` | The sidecar socket answers. |
-| `refused` | The stop was refused because the hub owns the sidecar. |
+| `refused` | The stop was refused because the sidecar belongs to another installation. |
 | `stopped` | The sidecar is gone. |
 
 | Action | What it means |
@@ -1510,22 +1510,22 @@ States and actions:
 
 | From | Action | To | Guard |
 |---|---|---|---|
-| `running` | `stop` | `refused` |  |
+| `running` | `stop` | `stopped` |  |
+| `running` | `stop` | `refused` | `sidecar-not-ours` |
 | `running` | `hub-stop` | `stopped` |  |
 
 Implemented by:
 
-- `hub/src/cli/sidecar.ts` (`stopSidecar`): Refuses to kill a sidecar it does not own.
+- `hub/src/cli/sidecar.ts` (`stopSidecar`): Stops the sidecar in the pid file, and only that one.
 - `hub/src/sidecar/supervisor.ts` (`spawnSidecar`): The handle the hub uses to stop the sidecar it started.
 
 What is missing:
 
-- There is no way to stop the sidecar on its own: wa sidecar stop only reports that the hub owns it.
-- A sidecar started by wa sidecar start outlives the command and can only be stopped by finding its pid.
+- A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our socket, otherwise wa reports it and leaves the process alone.
 
 ### `runtime.sidecar-status` Ask the sidecar how it is doing
 
-The user runs wa sidecar status and gets the socket path, whether the sidecar is running, whether it is connected to WhatsApp and whether it may send. When the socket is busy the status says so rather than pretending.
+The user runs wa sidecar status and gets the socket path, whether the sidecar is running, which process serves it and what the sidecar reports about itself. When the socket is busy the status says so rather than pretending.
 
 - Status: **implemented**
 - Reason: `shipped`
@@ -1555,15 +1555,14 @@ States and actions:
 
 Implemented by:
 
-- `hub/src/cli/sidecar.ts` (`probeSidecar`): Probes the sidecar socket.
 - `hub/src/cli/sidecar-restart.ts` (`sidecarStatus`): The wa sidecar status command.
 - `hub/src/adapters/wa-sidecar.ts` (`WaSidecar`): Asks the sidecar for its status.
 
 ### `runtime.sidecar-restart` Restart the sidecar
 
-A user whose sidecar is wedged wants to restart it without losing the session. There is no command for that: the sidecar's lifetime belongs to the hub daemon, so the only restart today is to stop the daemon and start it again.
+The user runs wa sidecar restart when the sidecar is wedged: wa stops the sidecar it owns, starts the binary again, asks the new process for its health on the socket, and puts the old binary back when the new one does not come up. A sidecar that belongs to another installation is reported and never signalled.
 
-- Status: **not implemented**
+- Status: **partial**
 - Reason: `stability`
 - Entity: daemon
 
@@ -1572,29 +1571,42 @@ States and actions:
 | State | What it means |
 |---|---|
 | `running` | The sidecar is running. |
+| `refused` | The restart was refused because the sidecar belongs to another installation. |
 | `stopping` | The sidecar is asked to stop. |
 | `stopped` | The sidecar is gone. |
 | `restarting` | A new sidecar is starting. |
 | `restarted` | The new sidecar answers. |
+| `failed` | The new sidecar did not come up. |
+| `restored` | The backed up binary is back in place. |
 
 | Action | What it means |
 |---|---|
 | `restart` | wa sidecar restart. |
 | `stop` | The sidecar process is stopped. |
-| `start` | A new sidecar process is started. |
+| `start` | A sidecar process is started. |
+| `verify` | The new sidecar is asked for its health on the socket. |
+| `rollback` | The backed up binary is put back. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
 | `running` | `restart` | `stopping` |  |
+| `running` | `restart` | `refused` | `sidecar-not-ours` |
 | `stopping` | `stop` | `stopped` |  |
 | `stopped` | `start` | `restarting` |  |
-| `restarting` | `start` | `restarted` |  |
+| `restarting` | `verify` | `restarted` |  |
+| `restarting` | `verify` | `failed` | `verification-failed` |
+| `failed` | `rollback` | `restored` |  |
+| `restored` | `start` | `restarting` |  |
+
+Implemented by:
+
+- `hub/src/cli/sidecar-restart.ts` (`restartSidecar`, `verify`): Stop, start, verify and roll back.
+- `hub/src/cli/main.ts` (`run`): The wa sidecar restart command.
 
 What is missing:
 
-- There is no wa sidecar restart command.
-- The sidecar is a child of the hub daemon, so restarting it in place means restarting the daemon as well.
-- The sidecar's own health model is still being decided, and a restart command needs it to say what a healthy sidecar looks like.
+- The sidecar in this repo does not answer the health method yet, so the verification after a restart only knows whether the sidecar is connected, not which state it is in.
+- The rollback has something to restore only when a different binary was installed; a restart with the same binary reports the failure and leaves the binary in place.
 
 ### `runtime.logged-out-device` Notice that the device was logged out
 
