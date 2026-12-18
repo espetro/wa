@@ -66,7 +66,9 @@ token=<64 hex characters>
 
 A client reads the file, dials the port and sends `token <the token>` as the first line. Every request also carries the token in an `auth` field, and a request without it is refused. macOS and Linux are the same now: there is no unix socket left to serve.
 
-The sidecar answers a `shutdown` request, which is how the hub stops it on Windows: there is no signal to send.
+The sidecar answers a `shutdown` request, which is how the hub stops it on Windows: there is no signal to send. The sidecar wa spawns is recorded in `sidecar.pid`, and only a pid whose command line names `wa-sidecar serve` on our endpoint file is ever signalled, so `wa sidecar stop` and `wa sidecar restart` cannot take down a process wa does not own.
+
+`wa-sidecar linked` reads the session store and says whether it holds a linked device. It never talks to WhatsApp, so pairing can be confirmed without a network.
 
 `WA_SIDECAR_ADDR` overrides the address file path. `WA_SIDECAR_SOCKET` is still read as an alias for it.
 

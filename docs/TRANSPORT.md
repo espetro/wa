@@ -74,3 +74,32 @@ Every client reads the published endpoint: the CLI, the MCP server, the TUI, the
 The sidecar speaks the same transport on every platform. It binds `127.0.0.1`, publishes `host`, `port` and `token` in `sidecar.addr`, answers the handshake with `ok` or `denied`, and requires the transport token in the `auth` field of every request as well.
 
 The sidecar answers a `shutdown` request. That is how the hub stops it: a signal is not deliverable on every platform, a request is.
+
+## The sidecar is a process wa has to own
+
+The sidecar wa spawns is recorded in `<state dir>/sidecar.pid`, 0600, and the file is removed when that sidecar exits. The pid file is what makes `wa sidecar stop` and `wa sidecar restart` possible without ever signalling a process wa did not start.
+
+A pid is only ours when its command line says so: the binary has to be `wa-sidecar`, the command has to be `serve`, and the endpoint file in the command line has to be ours. A pid that was recycled by the operating system, a sidecar of another installation, and a process of another tool all fail that check, and nothing is signalled. When the endpoint answers but the process on it is not ours, `wa sidecar stop` says so and leaves it alone.
+
+The sidecar is asked to stop over its own transport first, because a signal does not reach a Go process on Windows. The signal is the fallback, and only after the identity check passed.
+
+The hub owns the sidecar's lifetime: when the sidecar is gone, the daemon starts one again. The sidecar publishes a new port when it restarts, and every client reads the endpoint file again on every connect, so the daemon follows it to the new port.
+
+## The states of a sidecar
+
+The status reply names the sidecar state, because the repairs differ:
+
+| State | What it means | Repair |
+|---|---|---|
+| `connected` | The sidecar answers and WhatsApp is connected. | nothing |
+| `up` | The sidecar answers but WhatsApp is not connected. | `wa sidecar restart` |
+| `unreachable` | The sidecar does not answer on its published endpoint. | `wa sidecar restart` |
+
+The reply carries a `reason` and an `action` next to the state. A sidecar that answers but is not linked is a different problem again, and the surfaces that can see the linked state say so with the `paired` field.
+
+## The linked state and the session store
+
+The session database holds the device keys. It is created 0600 inside a 0700 directory, and the process runs with a private umask so the SQLite siblings (`-wal`, `-shm`) are private as well.
+
+`wa-sidecar linked` reads the session store and says whether it holds a linked device. It never talks to WhatsApp, so it is safe to run right after a pairing and it works with no network at all.
+
