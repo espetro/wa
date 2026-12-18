@@ -64,6 +64,8 @@ export function readToken(profile: string = DEFAULT_PROFILE): string {
 }
 
 export class HubClient {
+  /** The account this client acts as. */
+  readonly profile: string
   private path: string
   private token: string
   private timeoutMs: number
@@ -79,7 +81,8 @@ export class HubClient {
 
   constructor(opts: HubClientOptions = {}) {
     this.path = opts.socket ?? socketPath()
-    this.token = opts.token ?? readToken(opts.profile ?? DEFAULT_PROFILE)
+    this.profile = opts.profile ?? DEFAULT_PROFILE
+    this.token = opts.token ?? readToken(this.profile)
     this.timeoutMs = opts.timeoutMs ?? 15_000
   }
 

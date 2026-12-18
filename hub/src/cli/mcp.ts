@@ -9,7 +9,7 @@ import { join } from "node:path"
 
 import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
-import { DEFAULT_PROFILE, stateDir } from "./paths.ts"
+import { stateDir } from "./paths.ts"
 import { readRawStatus, shapeStatus } from "../status.ts"
 import { waVersion } from "../version.ts"
 import {
@@ -358,11 +358,13 @@ export async function callTool(
       return client.call("draft.discard", { id })
     }
     case "wa_account_list": {
-      const collected = await collectAccounts(client, { current: resolveAccount(undefined) })
+      // The session's own account is the current one, not the selected one:
+      // a session that acts as an account is not the selection.
+      const collected = await collectAccounts(client, { current: client.profile })
       return collected.accounts
     }
     case "wa_account_status": {
-      const collected = await collectAccounts(client, { current: resolveAccount(undefined) })
+      const collected = await collectAccounts(client, { current: client.profile })
       const only = strArg(args.account)
       if (!only) return collected.accounts
       const accounts = collected.accounts.filter((a) => a.name === only)
@@ -493,6 +495,16 @@ function isHumanSession(client: HubClient): boolean {
 }
 
 function requireHumanSession(client: HubClient): void {
+  // The session has to be the human one twice over: it acts as the human
+  // account, and it presents the human credential. The profile says who the
+  // session claims to be, the bearer says what it holds, and both have to say
+  // human before an account or a token may be touched.
+  if (client.profile !== HUMAN_ACCOUNT) {
+    throw new HubError(
+      "denied",
+      `only the human session may manage accounts and tokens; this session acts as the account ${JSON.stringify(client.profile)}, and an agent account reads and drafts`,
+    )
+  }
   if (isHumanSession(client)) return
   throw new HubError(
     "denied",
@@ -583,9 +595,30 @@ export async function handleRequest(
   }
 }
 
+/**
+ * The client for the account the session acts as.
+ *
+ * A session whose account has no credential yet still starts: the hub
+ * refuses the calls and the account tools are refused by the profile anyway.
+ * Failing to start would hide the reason behind a dead server.
+ */
+function sessionClient(profile: string): HubClient {
+  try {
+    return new HubClient({ profile })
+  } catch {
+    process.stderr.write(
+      `wa mcp: no token for the account ${JSON.stringify(profile)}; the hub will refuse the calls\n`,
+    )
+    return new HubClient({ profile, token: "" })
+  }
+}
+
 /** Read NDJSON requests from stdin and answer on stdout, until stdin ends. */
 export async function serveStdio(opts: McpOptions = {}): Promise<number> {
-  const client = opts.client ?? new HubClient({ profile: opts.profile ?? DEFAULT_PROFILE })
+  // The session acts as the account every other path resolves: the flag, then
+  // WA_PROFILE, then the selected account, then the human one. An agent
+  // session therefore never gets the human's powers over the accounts.
+  const client = opts.client ?? sessionClient(resolveAccount(opts.profile))
   const write = opts.write ?? ((line: string) => process.stdout.write(line + "\n"))
   let buffer = ""
   let exitCode = 0

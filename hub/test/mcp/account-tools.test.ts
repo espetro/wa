@@ -62,7 +62,7 @@ test("wa_account_list shows the accounts to an agent session", async () => {
   const iso = isoState()
   try {
     await withHub(AGENT_TOKEN, async (hub) => {
-      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN })
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
       try {
         const res = await callTool(client, "wa_account_list", {})
         assert.equal(res.isError, false, res.text)
@@ -86,7 +86,7 @@ test("wa_account_status reports the state of one account", async () => {
   const iso = isoState()
   try {
     await withHub(AGENT_TOKEN, async (hub) => {
-      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN })
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
       try {
         const res = await callTool(client, "wa_account_status", { account: "assistant" })
         assert.equal(res.isError, false, res.text)
@@ -107,7 +107,7 @@ test("wa_account_status refuses an account that does not exist", async () => {
   const iso = isoState()
   try {
     await withHub(AGENT_TOKEN, async (hub) => {
-      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN })
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
       try {
         const res = await callTool(client, "wa_account_status", { account: "nobody" })
         assert.equal(res.isError, true)
@@ -125,7 +125,7 @@ test("an agent session may not create an account", async () => {
   const iso = isoState()
   try {
     await withHub(AGENT_TOKEN, async (hub) => {
-      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN })
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
       try {
         const res = await callTool(client, "wa_account_create", { account: "robot", readChats: ["Team*"] })
         assert.equal(res.isError, true)
@@ -145,7 +145,7 @@ test("an agent session may not change, remove or select an account", async () =>
   const iso = isoState()
   try {
     await withHub(AGENT_TOKEN, async (hub) => {
-      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN })
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
       try {
         for (const [tool, args] of [
           ["wa_account_update", { account: "assistant", readWindow: "30d" }],
@@ -157,6 +157,54 @@ test("an agent session may not change, remove or select an account", async () =>
           assert.equal(res.isError, true, `${tool} should be refused`)
           assert.match(res.text, /only the human session/)
         }
+      } finally {
+        client.close()
+      }
+    })
+  } finally {
+    iso.cleanup()
+  }
+})
+
+test("an agent session that holds the human credential is still refused", async () => {
+  const iso = isoState()
+  try {
+    await withHub(HUMAN_TOKEN, async (hub) => {
+      // The credential alone does not make the session human: the session
+      // says which account it acts as, and that account is not the human one.
+      const client = new HubClient({ socket: hub.path, token: HUMAN_TOKEN, profile: "assistant" })
+      try {
+        for (const [tool, args] of [
+          ["wa_account_create", { account: "robot" }],
+          ["wa_account_delete", { account: "assistant" }],
+          ["wa_token_revoke", { id: "t1" }],
+        ] as const) {
+          const res = await callTool(client, tool, args as Record<string, unknown>)
+          assert.equal(res.isError, true, `${tool} should be refused`)
+          assert.match(res.text, /only the human session/)
+          assert.match(res.text, /assistant/)
+        }
+        assert.equal(readFileSafe(join(iso.config, "wa", "profiles.json")), "", "nothing was written")
+      } finally {
+        client.close()
+      }
+    })
+  } finally {
+    iso.cleanup()
+  }
+})
+
+test("the account the session acts as is the current one", async () => {
+  const iso = isoState()
+  try {
+    await withHub(AGENT_TOKEN, async (hub) => {
+      const client = new HubClient({ socket: hub.path, token: AGENT_TOKEN, profile: "assistant" })
+      try {
+        const res = await callTool(client, "wa_account_list", {})
+        assert.equal(res.isError, false, res.text)
+        const rows = JSON.parse(res.text) as { name: string; current: boolean }[]
+        assert.equal(rows.find((r) => r.name === "assistant")?.current, true, "the session's own account is current")
+        assert.equal(rows.find((r) => r.name === "human")?.current, false, "the human is not the current one")
       } finally {
         client.close()
       }
