@@ -221,7 +221,8 @@
       "pairing": "appairage",
       "unknown": "inconnu",
       "unpaired": "non appairé",
-      "warmingUp": "prêt à l'emploi"
+      "warmingUp": "prêt à l'emploi",
+      "linked": "associé"
     },
     "switchHint": "enter changer · esc fermer",
     "switched": "le compte par défaut est maintenant {account}",

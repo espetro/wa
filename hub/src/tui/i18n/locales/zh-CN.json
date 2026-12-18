@@ -221,7 +221,8 @@
       "pairing": "配对中",
       "unknown": "未知",
       "unpaired": "未配对",
-      "warmingUp": "预热中"
+      "warmingUp": "预热中",
+      "linked": "已关联"
     },
     "switchHint": "enter 切换 · esc 关闭",
     "switched": "默认账号现在是 {account}",

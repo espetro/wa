@@ -221,7 +221,8 @@
       "pairing": "koppelt",
       "unknown": "unbekannt",
       "unpaired": "nicht gekoppelt",
-      "warmingUp": "wird warm"
+      "warmingUp": "wird warm",
+      "linked": "verknüpft"
     },
     "switchHint": "enter wechseln · esc schließen",
     "switched": "das Standardkonto ist jetzt {account}",

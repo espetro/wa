@@ -221,7 +221,8 @@
       "pairing": "पेयर हो रहा है",
       "unknown": "अज्ञात",
       "unpaired": "पेयर नहीं है",
-      "warmingUp": "तैयार हो रहा है"
+      "warmingUp": "तैयार हो रहा है",
+      "linked": "लिंक हो गया"
     },
     "switchHint": "enter बदलें · esc बंद करें",
     "switched": "डिफ़ॉल्ट खाता अब {account} है",

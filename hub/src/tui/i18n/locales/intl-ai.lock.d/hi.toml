@@ -48,6 +48,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-18T21:10:27Z"
 
+[entries."accounts.state.linked"]
+value = "लिंक हो गया"
+source_hash = "ff539c96a2ed9f72a47a5e1c7d59e143ba1fba94"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:48:39Z"
+
 [entries."accounts.state.loggedOut"]
 value = "लिंक नहीं है"
 source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"

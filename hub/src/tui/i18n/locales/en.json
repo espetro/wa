@@ -12,6 +12,7 @@
     "state": {
       "unpaired": "not paired",
       "pairing": "pairing",
+      "linked": "linked",
       "warmingUp": "warming up",
       "loggedOut": "not linked",
       "unknown": "unknown"
