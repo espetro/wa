@@ -4,12 +4,20 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 // TestSessionStoreIsPrivate checks that the session database, which holds
 // the device keys, is created 0600 inside a 0700 directory.
+//
+// Windows has no POSIX mode bits: the file mode there is always 0666 and
+// the privacy comes from the ACL of the user's profile directory. So the
+// mode is only asserted where the platform has one.
 func TestSessionStoreIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no POSIX file modes; the profile ACL is what keeps the store private")
+	}
 	dir := shortTempDir(t)
 	db := filepath.Join(dir, "session.db")
 
