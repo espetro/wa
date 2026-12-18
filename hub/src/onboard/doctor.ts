@@ -45,14 +45,14 @@ export interface DoctorFacts {
   hub_endpoint_path: string
   /** What a client finds at that endpoint: missing, unreadable, published, refused or alive. */
   hub_endpoint_state: EndpointStateKind
-  /** Why the endpoint state is what it is. */
-  hub_endpoint_detail?: string
+  /** Why the endpoint state is what it is; empty when there is nothing to add. */
+  hub_endpoint_detail: string
   /** The sidecar's published endpoint file. */
   sidecar_endpoint_path: string
   /** What a client finds at the sidecar's endpoint. */
   sidecar_endpoint_state: EndpointStateKind
-  /** Why the sidecar endpoint state is what it is. */
-  sidecar_endpoint_detail?: string
+  /** Why the sidecar endpoint state is what it is; empty when there is nothing to add. */
+  sidecar_endpoint_detail: string
   state_dir: string
   profile: string
   token_file: string
@@ -256,8 +256,10 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const facts: DoctorFacts = {
     hub_endpoint_path: hubEndpoint,
     hub_endpoint_state: "missing",
+    hub_endpoint_detail: "",
     sidecar_endpoint_path: sidecarEndpoint,
     sidecar_endpoint_state: "missing",
+    sidecar_endpoint_detail: "",
     state_dir: stateDir,
     profile,
     token_file: tokenFile,
@@ -279,7 +281,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   try {
     const state = await endpointProbe(hubEndpoint)
     facts.hub_endpoint_state = state.kind
-    facts.hub_endpoint_detail = state.detail
+    facts.hub_endpoint_detail = state.detail ?? ""
     push(
       "hub_endpoint",
       endpointStatus(state),
@@ -329,7 +331,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   try {
     const state = await sidecarEndpointProbe(sidecarEndpoint)
     facts.sidecar_endpoint_state = state.kind
-    facts.sidecar_endpoint_detail = state.detail
+    facts.sidecar_endpoint_detail = state.detail ?? ""
     push(
       "sidecar_endpoint",
       endpointStatus(state),
