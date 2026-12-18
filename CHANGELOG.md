@@ -2,6 +2,26 @@
 
 All notable changes to `wa` are recorded here.
 
+## Unreleased
+
+### Added
+
+- `wa sidecar restart` brings an unreachable sidecar back, and `wa doctor --repair` does the same repair before it reports. Neither ever signals a process wa did not start: the pid file is only trusted when the process is a `wa-sidecar serve` on wa's own socket, and anything else is reported with the command to stop it by hand.
+- `wa status`, the MCP `wa_status` tool and `wa doctor` now tell the three sidecar failures apart: `connected`, `up` (the sidecar answers but WhatsApp is not linked) and `unreachable` (nothing answers on the socket), each with the reason and the command that repairs it.
+- Every WARN and FAIL line of `wa doctor` ends with the exact command that fixes it.
+- `wa version` prints the version baked into the binary, and the doctor reports it too.
+- `wa-sidecar linked --session-db <path>` reports whether the session store holds a linked device. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process, and `wa pair` now names the session path and points at `wa doctor` when it refuses to re-pair.
+
+### Fixed
+
+- The sidecar re-creates its unix socket when the file disappears underneath a live listener, which is what the operating system does to the per-user temporary directory. The old listener no longer unlinks the socket file of the listener that replaced it.
+- The hub re-dials the socket path when a request finds nothing listening, and starts a sidecar again when the one it had is gone.
+- The session database and its SQLite siblings are created 0600 inside a 0700 directory, and an existing world readable database is tightened when the sidecar opens it. `wa doctor` checks the file, the siblings and the directory, and says where the database really lives.
+
+### Known limitations
+
+- The sidecar socket still lives in the per-user temporary directory, which the operating system purges from time to time. The sidecar now survives that, but moving the socket to a directory that is not purged needs a migration. See `docs/SOCKET-PATH.md`.
+
 ## 0.1.0 (2026-12-17)
 
 First public release. `wa` ships as one native executable with the Go `whatsmeow` sidecar embedded inside it. You do not need Node or Go installed to run a release binary.

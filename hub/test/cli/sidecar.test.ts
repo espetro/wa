@@ -1,0 +1,74 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import {
+  looksLikeWaSidecar,
+  readSidecarPid,
+  repairSidecar,
+  sidecarHolder,
+  sidecarPidFile,
+} from "../../src/cli/sidecar.ts"
+
+function tmp(): string {
+  return mkdtempSync(join(tmpdir(), "wa-sidecar-cli-"))
+}
+
+function withState<T>(fn: (dir: string) => T): T {
+  const dir = tmp()
+  const previous = process.env.XDG_STATE_HOME
+  process.env.XDG_STATE_HOME = dir
+  mkdirSync(join(dir, "wa"), { recursive: true, mode: 0o700 })
+  try {
+    return fn(dir)
+  } finally {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test("looksLikeWaSidecar only accepts a wa sidecar serving our socket", () => {
+  const sock = "/tmp/wa-501/sidecar.sock"
+  assert.equal(
+    looksLikeWaSidecar(10, sock, `/opt/wa/bin/wa-sidecar serve --socket ${sock} --session-db /x`),
+    true,
+  )
+  assert.equal(looksLikeWaSidecar(10, sock, `/opt/wa/bin/wa-sidecar serve --socket /other.sock`), false)
+  assert.equal(looksLikeWaSidecar(10, sock, `/usr/bin/sleep 100 ${sock}`), false)
+  assert.equal(looksLikeWaSidecar(10, sock, `/opt/wa/bin/wa-sidecar pair --socket ${sock}`), false)
+  assert.equal(looksLikeWaSidecar(0, sock, "wa-sidecar serve"), false)
+})
+
+test("sidecarHolder ignores a pid file that names a process that is not ours", () => {
+  withState((dir) => {
+    mkdirSync(join(dir, "wa"), { recursive: true, mode: 0o700 })
+    // A live pid of this test process, but not a sidecar.
+    writeFileSync(sidecarPidFile(), `${process.pid}\n`)
+    assert.equal(readSidecarPid(), process.pid)
+    assert.equal(sidecarHolder("/tmp/wa-501/sidecar.sock"), null)
+  })
+})
+
+test("sidecarHolder ignores a stale pid file", () => {
+  withState(() => {
+    writeFileSync(sidecarPidFile(), "999999\n")
+    assert.equal(sidecarHolder("/tmp/wa-501/sidecar.sock"), null)
+  })
+})
+
+test("the sidecar repair refuses to kill a process it did not start", async () => {
+  await withState(async () => {
+    // This test process is alive and holds the pid file, but it is not a wa
+    // sidecar: wa must report it instead of signalling it.
+    writeFileSync(sidecarPidFile(), `${process.pid}\n`)
+    const repair = await repairSidecar({ socket: join(tmpdir(), "wa-nonexistent", "sidecar.sock"), waitMs: 200 })
+    assert.equal(repair.ok, false)
+    assert.equal(repair.pid, process.pid)
+    assert.match(repair.message, /not a wa sidecar/)
+    assert.match(repair.message, /kill /)
+    // The process is still alive: wa did not signal it.
+    assert.doesNotThrow(() => process.kill(process.pid, 0))
+  })
+})

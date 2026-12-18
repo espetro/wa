@@ -1,3 +1,6 @@
+import { healthFromWire, renderHealthLines } from "../health.ts"
+import type { AccountRow, AgentTokenRow } from "./account.ts"
+
 // Output shaping: JSON lines when stdout is not a TTY (or --json), compact
 // human text otherwise.
 
@@ -42,12 +45,28 @@ function field(row: Record<string, unknown>, key: string): string {
 }
 
 export function renderStatus(status: Record<string, unknown>): void {
+  const health = healthFromWire(status)
+  if (health) {
+    for (const line of renderHealthLines(health)) write(line)
+    return
+  }
+  // a hub without `health`: the legacy three lines
   write(`connected: ${status.connected ? "yes" : "no"}`)
   write(`send_allowed: ${status.send_allowed ? "yes" : "no"}`)
   write(`profile: ${text(status.profile)}`)
   // A logged-out device is not a transient glitch: wa never re-pairs on its
   // own, so the user has to unlink it and pair again.
-  if (status.loggedOut === true || status.logged_out === true) write(LOGGED_OUT_MESSAGE)
+  if (status.loggedOut === true || status.logged_out === true) {
+    write(LOGGED_OUT_MESSAGE)
+    return
+  }
+  // "not connected" has three causes, and each one has its own repair.
+  const sidecar = text(status.sidecar)
+  if (sidecar !== "") write(`sidecar: ${sidecar}`)
+  const reason = text(status.reason)
+  if (reason !== "") write(`reason: ${reason}`)
+  const action = text(status.action)
+  if (action !== "") write(`next: ${action}`)
 }
 
 export function renderChats(chats: Record<string, unknown>[]): void {
@@ -94,6 +113,54 @@ export function renderToken(result: Record<string, unknown>): void {
   write(`token: ${text(result.token)}`)
   write(`profile: ${text(result.profile)}`)
   if (result.id !== undefined) write(`id: ${text(result.id)}`)
+}
+
+/** The accounts, one per line: who it is, what it may do, whether it has a token. */
+export function renderAccounts(accounts: AccountRow[]): void {
+  if (accounts.length === 0) {
+    write("no accounts")
+    return
+  }
+  for (const a of accounts) {
+    const marker = a.current ? "*" : " "
+    const role = a.role === "human" ? "human (may send)" : "agent (read and draft)"
+    const token = a.hasToken ? "token" : "no token"
+    const caps = capabilityText(a)
+    write(`${marker} ${a.name}  ${role}  ${token}  ${caps}`.trimEnd())
+  }
+}
+
+/** The state of the accounts: the device state and the health next to it. */
+export function renderAccountStatus(accounts: AccountRow[]): void {
+  if (accounts.length === 0) {
+    write("no accounts")
+    return
+  }
+  for (const a of accounts) {
+    const marker = a.current ? "*" : " "
+    write(`${marker} ${a.name}  ${a.role}  ${a.state}  health: ${a.health}  ${a.hasToken ? "token" : "no token"}`.trimEnd())
+  }
+}
+
+/** The tokens the daemon keeps, without their secrets. */
+export function renderTokens(tokens: AgentTokenRow[]): void {
+  if (tokens.length === 0) {
+    write("no tokens")
+    return
+  }
+  for (const t of tokens) {
+    const state = t.active ? "active" : `revoked ${t.revokedAt ?? "?"}`
+    write(`${t.id}  ${t.profile}  ${state}  created ${t.createdAt}`)
+  }
+}
+
+function capabilityText(a: AccountRow): string {
+  const bits: string[] = []
+  if (a.readChats.length > 0) bits.push(`reads ${a.readChats.join(", ")}`)
+  if (a.readWindowDays !== null) bits.push(`window ${a.readWindowDays}d`)
+  if (a.readFields.length > 0) bits.push(`fields ${a.readFields.join(", ")}`)
+  if (a.draftChats.length > 0) bits.push(`drafts ${a.draftChats.join(", ")}`)
+  return bits.length > 0 ? bits.join("; ") : "no capabilities"
 }
 
 export function renderDoctor(info: Record<string, unknown>): void {

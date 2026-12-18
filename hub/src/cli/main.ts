@@ -1,8 +1,12 @@
 // `wa` entry point: every subcommand is a thin client of the hub daemon.
 
+import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
+import { resolveAccount } from "./account.ts"
+import type { AccountFlags } from "./account-command.ts"
+import { readRawStatus, shapeStatus } from "../status.ts"
+import { waVersion } from "../version.ts"
 import { DEFAULT_PROFILE } from "./paths.ts"
-import { shapeStatus } from "../status.ts"
 import {
   emitJson,
   jsonMode,
@@ -16,10 +20,13 @@ import {
 const HELP = `wa — WhatsApp hub client
 
 Usage:
-  wa [--profile <name>] [--json] <command> [args]
+  wa [--profile <name>] [--json | --text] <command> [args]
 
 Commands:
-  status                        connection and permission status
+  status                        client health: logged in, connected, syncing, or what is wrong (--json for JSON)
+  account create|list|select|update|delete|status
+                                the accounts a client acts as: an agent account
+                                may read and draft, only the human account sends
   chats [--limit <n>]           list chats
   read <chat> [--limit <n>] [--before <id>]   read messages
   search <query> [--chat <chat>] [--limit <n>]  search messages
@@ -29,11 +36,22 @@ Commands:
   draft discard <id>            discard a draft
   send <chat> <text> [--reply-to <id>]        human-only send
   token create [--profile <name>]             create an agent token
+  token list                                   the tokens this machine has minted
+  token revoke <id>                            revoke an agent token
   pair [--code|--qr] [--phone +NN...] [--force]   pair this device (one-time wizard)
-  doctor [--bundle <dir>]               PII-scrubbed diagnostics
+  doctor [--bundle <dir>] [--repair]      PII-scrubbed diagnostics
+  version                        print the version of this wa
   mcp                           MCP server over stdio
-  daemon run|start|stop|status  manage the hub daemon
-  sidecar status|start|stop    inspect or start the embedded WhatsApp sidecar
+  daemon run|start|stop|status|restart
+                                  manage the hub daemon. "restart" stops the
+                                  daemon and starts it again.
+  sidecar status|start|stop|restart
+                                  inspect, start, stop or restart the embedded
+                                  WhatsApp sidecar. "restart" stops it,
+                                  (optionally upgrades it), starts it and
+                                  verifies it; an upgrade that fails is rolled
+                                  back. Flags: --binary <path> --dry-run
+                                  --force --verify-timeout <s> --stop-timeout <s>
   migrate [--from dir] [--dry-run] [--force]
                                   copy a legacy whatsapp-tui session into wa
   import nchat [--from dir] [--out path] [--dry-run] [--adopt-session]
@@ -46,6 +64,7 @@ const HUB_COMMANDS: ReadonlySet<string> = new Set(["status", "chats", "read", "s
 interface Flags {
   profile?: string
   json: boolean
+  text: boolean
   limit?: number
   before?: string
   chat?: string
@@ -57,15 +76,29 @@ interface Flags {
   phone?: string
   force?: boolean
   bundle?: string
+  repair?: boolean
   from?: string
   out?: string
   dryRun: boolean
+  binary?: string
+  verifyTimeout?: number
+  stopTimeout?: number
   adoptSession: boolean
   help: boolean
+  /** Chats an account may read. */
+  readChat?: string[]
+  /** The window an account may read, like 30d. */
+  readWindow?: string
+  /** The fields an account may read. */
+  readField?: string[]
+  /** Chats an account may draft in. */
+  draftChat?: string[]
+  /** The user answered that the account may send. */
+  maySend: boolean
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
-  const flags: Flags = { json: false, help: false, dryRun: false, adoptSession: false }
+  const flags: Flags = { json: false, text: false, help: false, dryRun: false, adoptSession: false, maySend: false }
   const pos: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -75,6 +108,7 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
       return v
     }
     if (a === "--json") flags.json = true
+    else if (a === "--text") flags.text = true
     else if (a === "--help" || a === "-h") flags.help = true
     else if (a === "--profile") flags.profile = next()
     else if (a === "--limit") {
@@ -91,10 +125,23 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--phone") flags.phone = next()
     else if (a === "--force") flags.force = true
     else if (a === "--bundle") flags.bundle = next()
+    else if (a === "--repair") flags.repair = true
     else if (a === "--from") flags.from = next()
     else if (a === "--out") flags.out = next()
     else if (a === "--dry-run") flags.dryRun = true
+    else if (a === "--binary") flags.binary = next()
+    else if (a === "--verify-timeout" || a === "--stop-timeout") {
+      const n = Number(next())
+      if (!Number.isFinite(n) || n <= 0) throw new HubError("bad_request", `${a} must be a positive number of seconds`)
+      if (a === "--verify-timeout") flags.verifyTimeout = n
+      else flags.stopTimeout = n
+    }
     else if (a === "--adopt-session") flags.adoptSession = true
+    else if (a === "--read-chat") flags.readChat = [...(flags.readChat ?? []), next()]
+    else if (a === "--read-window") flags.readWindow = next()
+    else if (a === "--read-field") flags.readField = [...(flags.readField ?? []), next()]
+    else if (a === "--draft-chat") flags.draftChat = [...(flags.draftChat ?? []), next()]
+    else if (a === "--may-send") flags.maySend = true
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -110,8 +157,24 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function clientFor(flags: Flags): HubClient {
-  const profile = flags.profile ?? process.env.WA_PROFILE ?? DEFAULT_PROFILE
+  // One notion of the account a client acts as: the flag, then WA_PROFILE,
+  // then the selected account, then the human one.
+  const profile = resolveAccount(flags.profile)
   return new HubClient({ profile })
+}
+
+/** The account flags, in the shape the account commands take them. */
+function accountFlags(flags: Flags): AccountFlags {
+  return {
+    profile: flags.profile,
+    json: flags.json,
+    text: flags.text,
+    readChat: flags.readChat,
+    readWindow: flags.readWindow,
+    readField: flags.readField,
+    draftChat: flags.draftChat,
+    maySend: flags.maySend,
+  }
 }
 
 async function runWatch(client: HubClient, flags: Flags): Promise<void> {
@@ -156,8 +219,45 @@ export async function run(argv: string[]): Promise<number> {
     return flags.help ? 0 : 1
   }
   if (cmd === "daemon") {
-    const { runDaemon } = await import("./daemon.ts")
+    const { runDaemon, restartDaemon } = await import("./daemon.ts")
+    if (pos[1] === "restart") return restartDaemon()
     return runDaemon(pos.slice(1))
+  }
+  if (cmd === "sidecar") {
+    const sub = pos[1]
+    if (sub !== "status" && sub !== "start" && sub !== "stop" && sub !== "restart") {
+      process.stderr.write(
+        "usage: wa sidecar status|start|stop|restart [--binary <path>] [--dry-run] [--force]\n",
+      )
+      return 2
+    }
+    const asJson = jsonMode({ json: flags.json, tty: flags.text || Boolean(process.stdout.isTTY) })
+    if (sub === "start" || sub === "stop") {
+      const sc = await import("./sidecar.ts")
+      const r = sub === "start" ? await sc.startSidecar() : await sc.stopSidecar()
+      if (asJson) emitJson({ ok: r.code === 0, action: sub, message: r.message.trim() })
+      else process.stdout.write(r.message)
+      return r.code
+    }
+    const sc = await import("./sidecar-restart.ts")
+    if (sub === "status") {
+      const st = await sc.sidecarStatus()
+      if (asJson) emitJson(st)
+      else process.stdout.write(sc.renderStatusText(st))
+      // A stopped sidecar is not an error of the command, but the caller has to
+      // know: the exit code says the sidecar is not there.
+      return st.socketLive ? 0 : 3
+    }
+    const r = await sc.restartSidecar({
+      binary: flags.binary,
+      force: flags.force,
+      dryRun: flags.dryRun,
+      verifyTimeoutMs: flags.verifyTimeout !== undefined ? flags.verifyTimeout * 1000 : undefined,
+      stopTimeoutMs: flags.stopTimeout !== undefined ? flags.stopTimeout * 1000 : undefined,
+    })
+    if (asJson) emitJson(r)
+    else process.stdout.write(sc.renderRestart(r))
+    return r.ok ? 0 : r.action === "refused" ? 2 : 1
   }
   if (cmd === "tui") {
     if (process.env.WA_AUTOSTART !== "0") {
@@ -167,17 +267,26 @@ export async function run(argv: string[]): Promise<number> {
     const { runTui } = await import("../tui/main.ts")
     return runTui({ profile: flags.profile })
   }
+  if (cmd === "account" || (cmd === "token" && pos[1] !== "create")) {
+    // One dynamic import for both: the account commands are the only ones that
+    // need the daemon helpers, and a dynamic import keeps them out of the
+    // path of every other command.
+    const mod = await import("./account-command.ts")
+    return cmd === "account"
+      ? mod.runAccountCommand(pos.slice(1), accountFlags(flags))
+      : mod.runTokenCommand(pos.slice(1), accountFlags(flags))
+  }
   if (cmd === "mcp") {
     const { runMcp } = await import("./mcp.ts")
     return runMcp(flags.profile)
   }
+  if (cmd === "version") {
+    process.stdout.write(`wa ${waVersion()}\n`)
+    return 0
+  }
   if (cmd === "pair" || cmd === "doctor") {
     const { pairCommand, doctorCommand } = await import("../onboard/commands.ts")
     return cmd === "pair" ? pairCommand(flags) : doctorCommand(flags)
-  }
-  if (cmd === "sidecar") {
-    const { runSidecarCommand } = await import("./sidecar.ts")
-    return runSidecarCommand(pos.slice(1))
   }
   if (cmd === "migrate") {
     const { migrateFromWhatsappTui, formatMigrateResult } = await import("../onboard/migrate.ts")
@@ -221,16 +330,43 @@ export async function run(argv: string[]): Promise<number> {
     throw new HubError("bad_request", `unknown command ${JSON.stringify(cmd)}\n${HELP}`)
   }
 
-  const json = jsonMode({ json: flags.json, tty: Boolean(process.stdout.isTTY) })
+  // --text forces the human-readable output even when stdout is a pipe.
+  const json = jsonMode({ json: flags.json, tty: flags.text || Boolean(process.stdout.isTTY) })
   if (process.env.WA_AUTOSTART !== "0") {
     const { ensureHub } = await import("./daemon.ts")
     await ensureHub()
+  }
+  if (cmd === "token" && pos[1] === "create") {
+    // The person at the keyboard mints the tokens: the flag names the account
+    // the token is for, not who acts. A session that acts as an agent account
+    // may not mint one.
+    const profile = flags.profile ?? process.env.WA_PROFILE
+    if (!profile) throw new HubError("bad_request", "token create requires --profile <name>")
+    const acting = process.env.WA_PROFILE
+    if (acting && acting !== DEFAULT_PROFILE) {
+      throw new HubError(
+        "denied",
+        `the account ${JSON.stringify(acting)} may not mint tokens: the human mints them`,
+      )
+    }
+    const minter = new HubClient({ profile: DEFAULT_PROFILE })
+    try {
+      const res = record(await minter.call("token.create", { profile }))
+      if (json) emitJson(res)
+      else renderToken(res)
+    } finally {
+      minter.close()
+    }
+    return process.exitCode ?? 0
   }
   const client = clientFor(flags)
   try {
     switch (cmd) {
       case "status": {
-        const res = shapeStatus(record(await client.call("status")))
+        // The hub's structured health when it has it; against an older hub
+        // the legacy status is shaped the same way the MCP tool shapes it.
+        const raw = await fetchStatus(client)
+        const res = asHealth(raw) ? raw : shapeStatus(readRawStatus(raw))
         if (json) emitJson(res)
         else renderStatus(res)
         break
@@ -307,15 +443,6 @@ export async function run(argv: string[]): Promise<number> {
         const res = await client.call("send", params)
         if (json) emitJson(res ?? { sent: true })
         else process.stdout.write("sent\n")
-        break
-      }
-      case "token": {
-        if (pos[1] !== "create") throw new HubError("bad_request", "usage: wa token create [--profile <name>]")
-        const profile = flags.profile ?? process.env.WA_PROFILE
-        if (!profile) throw new HubError("bad_request", "token create requires --profile <name>")
-        const res = record(await client.call("token.create", { profile }))
-        if (json) emitJson(res)
-        else renderToken(res)
         break
       }
       default:

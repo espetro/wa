@@ -13,6 +13,8 @@ import type {
   NetworkCapabilities,
   NetworkPort,
 } from "../../src/ports.ts"
+import type { HealthState } from "../../src/health.ts"
+import { netHealthFor } from "../health-fixtures.ts"
 import type { RawProfile } from "../../src/profile.ts"
 
 export const FAMILY = { id: "1@g.us", name: "family-x" }
@@ -34,12 +36,18 @@ export class FakeNet implements NetworkPort {
   sent: { chat: string; text: string; replyTo?: string }[] = []
   readMarks: { chat: string; read: boolean }[] = []
   failNextSend = false
+  /** When set, `health()` reports this state (an adapter without it falls back to `status`). */
+  healthState: HealthState | null = null
   private queue: NetEvent[] = []
   private waiters: Array<() => void> = []
   private genDone = false
 
   status() {
     return Promise.resolve({ connected: this.connected, capabilities: this.capabilities, loggedOut: this.loggedOut })
+  }
+  get health() {
+    const state = this.healthState
+    return state ? () => Promise.resolve(netHealthFor(state)) : undefined
   }
   chats(opts?: { limit?: number }) {
     const list = opts?.limit !== undefined ? this.chatsList.slice(0, opts.limit) : this.chatsList

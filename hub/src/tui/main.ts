@@ -14,10 +14,14 @@
 // The controller is created with createTui(opts) and drawn with createTestApp in tests, or run
 // in the terminal with runTui(opts).
 
-import { type AppOptions, type Frame, type Key, type SplitSize, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf } from "tui"
+import { type AppOptions, type Frame, type Key, type SplitSize, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf, wrap } from "tui"
 import { type I18n, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { createNativeClipboard, currentEnvironment } from "./clipboard.ts"
+import { type HubHealth, healthFromWire } from "../health.ts"
+import { type HealthTone, healthLines } from "./health-view.ts"
+import { accountLines } from "./accounts-view.ts"
+import { type AccountRow, collectAccounts, resolveAccount, writeDefaultAccount } from "../cli/account.ts"
 import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
@@ -65,6 +69,8 @@ export interface RunTuiOptions {
   backoffMs?: number
   maxBackoffMs?: number
   timeoutMs?: number
+  /** How often to ask the hub for client health, in ms (default 4000). */
+  healthPollMs?: number
   /** Extra clipboard writer next to the terminal's OSC 52 (the real run uses the platform tool: pbcopy, wl-copy, xclip, xsel, clip.exe). */
   nativeCopy?: (text: string) => void
   /** Test seam: called instead of runApp when set. */
@@ -79,7 +85,7 @@ export type Pane = "list" | "thread" | "composer"
 /** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
 export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
-export type Mode = "normal" | "filter" | "help" | "confirm" | "auth"
+export type Mode = "normal" | "filter" | "help" | "confirm" | "auth" | "health" | "accounts"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
@@ -158,6 +164,14 @@ export interface TuiState {
   connection: ConnectionState
   connectionDetail: string
   hubConnected: boolean
+  /** Client health from the hub's `health` method; null against a hub that has none. */
+  health: HubHealth | null
+  /** The accounts, as the hub (or the configuration file) has them. */
+  accounts: AccountRow[]
+  /** The account the accounts dialog has the cursor on. */
+  accountsIndex: number
+  /** Whether the account list came from the hub or from the configuration file. */
+  accountsSource: "hub" | "config"
   canSend: boolean
   error: string
   notice: string
@@ -301,6 +315,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     connection: "connecting",
     connectionDetail: "",
     hubConnected: false,
+    health: null,
+    accounts: [],
+    accountsIndex: 0,
+    accountsSource: "config",
     canSend: false,
     error: "",
     notice: "",
@@ -321,7 +339,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     onState: (connection, detail) => {
       state.connection = connection
       state.connectionDetail = detail
-      if (connection !== "connected") state.hubConnected = false
+      if (connection !== "connected") {
+        state.hubConnected = false
+        state.health = null
+      }
       redraw()
     },
     onReconnect: () => {
@@ -429,6 +450,18 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (open) selectChat(chat.id)
   }
 
+  /** Asks the hub for client health. A hub without `health` leaves it null and the bar stays binary. */
+  async function refreshHealth(): Promise<void> {
+    try {
+      const raw = await conn.call("health")
+      if (stopped) return
+      state.health = healthFromWire(raw)
+    } catch {
+      if (!stopped) state.health = null
+    }
+    redraw()
+  }
+
   async function refresh(): Promise<void> {
     try {
       const [statusRaw, chatsRaw, draftsRaw] = await Promise.all([
@@ -440,6 +473,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       const status = statusRaw && typeof statusRaw === "object" ? (statusRaw as Record<string, unknown>) : {}
       state.hubConnected = bool(status.connected)
       state.canSend = bool(status.send_allowed)
+      void refreshHealth()
       const chats: ChatView[] = []
       for (const raw of rows(chatsRaw)) {
         const chat = normalizeChat(raw)
@@ -557,6 +591,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (type === "connection") {
       const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
       state.hubConnected = bool(data.connected)
+      void refreshHealth()
       return
     }
     if (type === "message" || type === "mention") {
@@ -782,6 +817,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   // against it the dialog never opens and a notice says so. Nothing here pairs by itself.
 
   let authTimer: ReturnType<typeof setTimeout> | null = null
+  let healthTimer: ReturnType<typeof setInterval> | null = null
 
   function parseAuth(raw: unknown): AuthInfo {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
@@ -836,6 +872,67 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.auth.confirmLogout = false
     state.mode = "auth"
     pollAuth()
+    redraw()
+  }
+
+  async function openHealth(): Promise<void> {
+    await refreshHealth()
+    state.mode = "health"
+    redraw()
+  }
+
+  function closeHealth(): void {
+    if (state.mode === "health") state.mode = "normal"
+    redraw()
+  }
+
+  /**
+   * Opens the accounts dialog: the accounts on this machine, what they may do
+   * and the one this client acts as. The list comes from the hub when it will
+   * serve it and from the configuration file when it will not; the state of the
+   * device always comes from the hub.
+   */
+  async function openAccounts(): Promise<void> {
+    state.mode = "accounts"
+    try {
+      const collected = await collectAccounts(conn, { current: resolveAccount(opts.profile) })
+      if (stopped) return
+      state.accounts = collected.accounts
+      state.accountsSource = collected.source
+      const current = collected.accounts.findIndex((a) => a.current)
+      state.accountsIndex = current >= 0 ? current : 0
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
+  function closeAccounts(): void {
+    if (state.mode === "accounts") state.mode = "normal"
+    redraw()
+  }
+
+  /** Moves the cursor of the accounts dialog. */
+  function moveAccount(delta: number): void {
+    if (state.accounts.length === 0) return
+    state.accountsIndex = clamp(state.accountsIndex + delta, 0, state.accounts.length - 1)
+  }
+
+  /**
+   * Makes the account under the cursor the one clients act as. It is the same
+   * choice `wa account select` makes, so the terminal and the agents act as
+   * the same account.
+   */
+  function switchAccount(): void {
+    const account = state.accounts[state.accountsIndex]
+    if (!account) return
+    try {
+      writeDefaultAccount(account.name)
+      for (const row of state.accounts) row.current = row.name === account.name
+      state.notice = t("accounts.switched", { account: account.name })
+    } catch (err) {
+      state.error = describeError(err)
+    }
     redraw()
   }
 
@@ -1100,6 +1197,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "auth":
         void openAuth()
         return true
+      case "health":
+        void openHealth()
+        return true
+      case "accounts":
+        void openAccounts()
+        return true
       case "toggle_archived":
         toggleArchived()
         return true
@@ -1199,7 +1302,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (key.mouse) return false
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
-    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth") return true
+    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
     if (state.mode === "filter") {
       if (helpChord(key)) return runAction("toggle_help", quit)
       if (key.name === "escape") return back()
@@ -1552,6 +1655,108 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     )
   }
 
+  function drawHealthDialog(frame: Frame): void {
+    const open = state.mode === "health"
+    Dialog.Root(
+      frame,
+      {
+        id: "health",
+        label: t("dialog.healthTitle"),
+        open,
+        title: ` ${t("dialog.healthTitle")} `,
+        onOpenChange: (next) => {
+          if (!next && state.mode === "health") closeHealth()
+        },
+        keys: (key) => {
+          if (key.event === "release" || key.name !== "char") return false
+          if (key.text === "r") void refreshHealth()
+          else if (key.text === "q") closeHealth()
+          else return false
+          redraw()
+          return true
+        },
+      },
+      (root) => {
+        if (!open) return
+        const lines = healthLines(state.health, i18n, state.now)
+        const width = Math.min(frame.rect.columns - 2, 78)
+        const inner = Math.max(1, width - 4)
+        const wrapped: { text: string; tone: HealthTone }[] = []
+        for (const line of lines) {
+          if (line.text === "") wrapped.push(line)
+          else for (const part of wrap(line.text, inner)) wrapped.push({ text: part, tone: line.tone })
+        }
+        const height = Math.min(frame.rect.rows - 2, wrapped.length + 2)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const box = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          const style = (tone: HealthTone): StyleInput =>
+            tone === "success" ? theme.success : tone === "destructive" ? theme.destructive : tone === "info" ? theme.info : tone === "warning" ? theme.warning : tone === "muted" ? theme.muted : tone === "heading" ? theme.heading : theme.selected
+          wrapped.slice(0, box.rows).forEach((line, index) => text(frame, box.x, box.y + index, truncate(line.text, box.columns), style(line.tone), box))
+        })
+      },
+    )
+  }
+
+  /** The accounts dialog: the accounts, their state, and the one in use. */
+  function drawAccountsDialog(frame: Frame): void {
+    const open = state.mode === "accounts"
+    Dialog.Root(
+      frame,
+      {
+        id: "accounts",
+        label: t("dialog.accountsTitle"),
+        open,
+        title: ` ${t("dialog.accountsTitle")} `,
+        onOpenChange: (next) => {
+          if (!next && state.mode === "accounts") closeAccounts()
+        },
+        keys: (key) => {
+          if (key.event === "release") return false
+          if (key.name === "up" || (key.name === "char" && key.text === "k")) {
+            moveAccount(-1)
+            return true
+          }
+          if (key.name === "down" || (key.name === "char" && key.text === "j")) {
+            moveAccount(1)
+            return true
+          }
+          if (key.name === "enter") {
+            switchAccount()
+            return true
+          }
+          if (key.name === "char" && key.text === "q") {
+            closeAccounts()
+            return true
+          }
+          return false
+        },
+      },
+      (root) => {
+        if (!open) return
+        const lines = accountLines(state.accounts, state.accountsIndex, i18n)
+        if (state.accountsSource === "config") {
+          lines.push({ text: t("accounts.fromConfig"), tone: "muted" })
+        }
+        const width = Math.min(frame.rect.columns - 2, 78)
+        const inner = Math.max(1, width - 4)
+        const wrapped: { text: string; tone: HealthTone }[] = []
+        for (const line of lines) {
+          if (line.text === "") wrapped.push(line)
+          else for (const part of wrap(line.text, inner)) wrapped.push({ text: part, tone: line.tone })
+        }
+        const height = Math.min(frame.rect.rows - 2, wrapped.length + 2)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const box = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          const style = (tone: HealthTone): StyleInput =>
+            tone === "success" ? theme.success : tone === "destructive" ? theme.destructive : tone === "info" ? theme.info : tone === "warning" ? theme.warning : tone === "muted" ? theme.muted : tone === "heading" ? theme.heading : theme.selected
+          wrapped.slice(0, box.rows).forEach((line, index) => text(frame, box.x, box.y + index, truncate(line.text, box.columns), style(line.tone), box))
+        })
+      },
+    )
+  }
+
   function drawDialogs(frame: Frame): void {
     const helpOpen = state.mode === "help"
     Dialog.Root(
@@ -1596,6 +1801,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
     )
     drawAuthDialog(frame)
+    drawHealthDialog(frame)
+    drawAccountsDialog(frame)
     const confirmOpen = state.mode === "confirm"
     const draft = currentDraft()
     Dialog.Root(
@@ -1638,7 +1845,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   /** Moves tui's focus to the pane the state names, once, after the frame's parts are drawn. */
   function applyFocus(frame: Frame): void {
     if (!focusDirty) return
-    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth") return
+    if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return
     const id = state.mode === "filter" ? "filter" : state.pane === "list" ? "chats" : state.pane === "thread" ? "transcript" : "composer"
     // Stays dirty until the part is drawn: the list does not exist before the first chats arrive.
     if (frame.focus(id)) focusDirty = false
@@ -1671,11 +1878,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     async start() {
       if (started) return
       started = true
+      healthTimer = setInterval(() => {
+        if (state.connection === "connected") void refreshHealth()
+      }, opts.healthPollMs ?? 4000)
+      healthTimer.unref?.()
       conn.start()
       await refresh()
     },
     stop() {
       stopped = true
+      if (healthTimer) clearInterval(healthTimer)
       stopAuthPoll()
       conn.close()
     },

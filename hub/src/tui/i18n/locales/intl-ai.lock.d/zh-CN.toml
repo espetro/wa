@@ -1,5 +1,133 @@
 version = 1
 
+[entries."accounts.agent"]
+value = "代理，可以读取和起草"
+source_hash = "b4c82726bd6c267581bb64c96cba200760694665"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.current"]
+value = "当前"
+source_hash = "405ab5d2b930fe3725b3cb1ace051f9fd3d6d7af"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.fromConfig"]
+value = "hub 没有提供账号列表；这是配置文件里的内容"
+source_hash = "8e437f013af82f4d1b846080794bac7398921151"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.human"]
+value = "真人，可以发送"
+source_hash = "0c75f4a41c00b89262282e1eeb063235c9f05e6d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.noToken"]
+value = "没有令牌"
+source_hash = "a38dd7c75585e5b0ab635d29e50bab96d5dc53a0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.none"]
+value = "没有账号"
+source_hash = "7bfa11e970da98bcfe4321ea3cf4abbb456a4d30"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.linked"]
+value = "已关联"
+source_hash = "ff539c96a2ed9f72a47a5e1c7d59e143ba1fba94"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:48:39Z"
+
+[entries."accounts.state.loggedOut"]
+value = "未关联"
+source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.pairing"]
+value = "配对中"
+source_hash = "782e4a39d0f250ff75a6769933e48bd8d3761bc0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unknown"]
+value = "未知"
+source_hash = "50d8b4a941c26b89482c94ab324b5a274f9ced66"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.unpaired"]
+value = "未配对"
+source_hash = "0ad9f6af9dd17bb656177e4b1f2436b865374cff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.state.warmingUp"]
+value = "预热中"
+source_hash = "2ea151c9e543538ab3997127745012134706b8da"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switchHint"]
+value = "enter 切换 · esc 关闭"
+source_hash = "d5773d30450f43ecdcccc6965eaa63c610d39945"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.switched"]
+value = "默认账号现在是 {account}"
+source_hash = "5b0d7dd279b2dbb5e0911c40684b03ba5d0e04cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."accounts.token"]
+value = "令牌"
+source_hash = "ee977806d7286510da8b9a7492ba58e2484c0ecc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
+[entries."action.accounts"]
+value = "账号以及你正在使用的账号"
+source_hash = "0eee8642af8c34c9aa49f29e1d585a0998100fbc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
 [entries."action.archive_chat"]
 value = "存档"
 source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
@@ -103,6 +231,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.health"]
+value = "客户端健康状态与诊断"
+source_hash = "0c167ac8c2df51c3de190af430aad7d4e9ea2c66"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."action.leave_insert"]
 value = "返回消息列表"
@@ -336,6 +472,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."dialog.accountsTitle"]
+value = "账号"
+source_hash = "10db2797df2c0ce92cbbae414e8a6b8a2352e0ee"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-18T21:10:27Z"
+
 [entries."dialog.authBigger"]
 value = "请放大终端以显示二维码"
 source_hash = "e7c30c0f0e8d44d049b887a375e79c57a3f822f2"
@@ -440,6 +584,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."dialog.healthTitle"]
+value = "WhatsApp 健康状态"
+source_hash = "4bf6f68b6201032f9627b474da7dade49f11a2a9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
 [entries."dialog.helpTitle"]
 value = "wa 按键"
 source_hash = "7fe819414b2db46942daffeee721918940607792"
@@ -504,6 +656,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."footer.health"]
+value = "r 刷新 · esc 关闭"
+source_hash = "5903a63b09d6283e3c71bd427448e21ac5120ef5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
 [entries."footer.helpClose"]
 value = "↑↓ 滚动 · esc 关闭"
 source_hash = "a56b751231438058a5d0027be7c582da8fdd6916"
@@ -527,6 +687,278 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."health.hint.connecting"]
+value = "正在连接 WhatsApp。若超过一分钟,请检查网络和日志。"
+source_hash = "e8291ceb4e1eb36e8f90d7dcb1c72da1aa5df7bd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.disconnected"]
+value = "未连接 WhatsApp,且此辅助进程无法说明原因。请检查网络和辅助进程日志。"
+source_hash = "0c3315755269171316502c7cfb24247e145f14c1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.error"]
+value = "永久性故障:不会自动重试。修复原因后请重启辅助进程;详见日志。"
+source_hash = "7e3a34ca448bd299e0d4517670ad4ce23574f8ed"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorBanned"]
+value = "WhatsApp 已暂时封禁此账号。请停止发送并等待封禁到期。"
+source_hash = "d57898961812bd9a71facdc600854a03ab342adf"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorOutdated"]
+value = "WhatsApp 拒绝了此客户端版本。请更新 whatsapp-tui 并重新构建辅助进程。"
+source_hash = "f3e83862fbc89b28a5d2a8f76d754bc2ac8654dc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.errorReplaced"]
+value = "另一个客户端接管了此会话。请关闭使用同一会话的其他客户端,然后重启辅助进程。"
+source_hash = "7b8861e4982593c557d59ec8cd54b751ff24ebce"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.loggedOut"]
+value = "没有已关联的 WhatsApp 会话。按 L 关联此设备并扫描二维码。"
+source_hash = "d2c19fb0e1785c3647e7a04347da395d646ac35b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.ready"]
+value = "已连接且空闲。无需操作。"
+source_hash = "d91b35580ac738184d9bddfe6843d66c5bc805f1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.readyOld"]
+value = "已连接。此辅助进程较旧,不报告同步或错误详情。"
+source_hash = "5cdf80b3612142cc7d3b2eac5ca8ffb10a7e58a8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.readyShaky"]
+value = "已连接,但 keepalive 心跳失败:连接可能很快断开。请检查网络。"
+source_hash = "79105a7bb74b3a1eac86865f9cb434992db1e190"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.reconnecting"]
+value = "连接已断开,正在按退避策略重试。恢复前发送会失败。若持续如此,请检查网络和日志。"
+source_hash = "ef988465dc320a4e0a3f5e82b8c3e7b6f5684c3c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.sidecarDown"]
+value = "hub 无法连接 WhatsApp 辅助进程。请启动 whatsapp-tui,或运行 wa doctor。"
+source_hash = "febf3d3cef53236d0a047f7551952719c33a7185"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.hint.syncing"]
+value = "已连接,正在追赶同步。完成前聊天和历史记录可能不完整。"
+source_hash = "f2ab3521c759ef8b792dd40e8c5b9882165e71ee"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.account"]
+value = "账号:{account}"
+source_hash = "fbbd3d314e78fec83f8acbb15c35dc5060b08dd6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.connectedNo"]
+value = "已连接:否"
+source_hash = "c6c0b9362dc23a56173dcd978c378e341786f062"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.connectedYes"]
+value = "已连接:是"
+source_hash = "8138b8b3f796651f94bb6d605c50c0cc85fe755e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.history"]
+value = "历史同步:{percent}%"
+source_hash = "f5d38ce377f4673ae2cbbecd1f3eaf23836deceb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.historyChunks"]
+value = "{count, plural, other {已收到 # 个历史数据块}}"
+source_hash = "27bb6b045815855f839534adfd866d5e3e162beb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:09:36Z"
+
+[entries."health.line.historyUnknown"]
+value = "历史同步:进度未知"
+source_hash = "823cba3d160200411eedc3c35d3caf25ef57001f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.hubLog"]
+value = "hub 日志:{path}"
+source_hash = "506cfe2dab8a37d410f0bc7abe258b110bb052cb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.hubSocket"]
+value = "hub 套接字:{path}"
+source_hash = "a6ea157ecf3daebe1b446eb451ff0e44712817f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.keepalive"]
+value = "{count, plural, other {# 次 keepalive 心跳失败}}"
+source_hash = "bd019c5fb53e055d349c934b9e3e618116fa72f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:09:36Z"
+
+[entries."health.line.lastConnected"]
+value = "上次连接:{when}"
+source_hash = "de864a2840baeba0049bef7f869c6eb14439d9bc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.lastDisconnect"]
+value = "上次断开:{when}"
+source_hash = "63dd9f349081dbc9847883c81416029e61603d10"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.lastError"]
+value = "最近错误({when}):"
+source_hash = "b149b97a7e62f754cb4c14c60d7be339e197e77c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.linkedNo"]
+value = "已关联会话:否"
+source_hash = "27425d8ab602ae3fe13dd0c7803b380c1708e3d0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.linkedYes"]
+value = "已关联会话:是"
+source_hash = "dd342c80303e4da160b0025966f1c5e80bc6eab8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.offlinePending"]
+value = "{count, plural, other {# 个离线事件待处理}}"
+source_hash = "b0461d44d89d593c5552b7d76fcefd45c423237c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:09:36Z"
+
+[entries."health.line.oldSidecar"]
+value = "此辅助进程早于结构化健康状态:只知道是否已连接。"
+source_hash = "9e5c94243978643c4c8d3e6340d7e7785c9a5552"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.reconnect"]
+value = "重连尝试第 {attempt} 次"
+source_hash = "90c6dabf68eed8c40b5082a8326eba814340d25d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.reconnectNext"]
+value = "重连尝试第 {attempt} 次,{seconds} 秒后再试"
+source_hash = "a11cfd4f2a766221aa0ea39a8d3474206e871ccb"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.sidecarSocket"]
+value = "辅助进程套接字:{path}"
+source_hash = "5c69537b2af93e0007326c95422c8ce834e13619"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.line.since"]
+value = "处于此状态自 {when}"
+source_hash = "482bf9c83da0a61d1bf8a7c92db4ff7a2584e1d4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."health.unknown"]
+value = "此 hub 不报告客户端健康状态。请更新 hub(wa 守护进程)以获取详情。"
+source_hash = "577e0b58d04a77abf3d308be9005e3ca31287a5f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."help.emoji"]
 value = "在输入框中输入 :sm（至少 2 个字母）打开表情选择器；↑↓ 选择，enter 插入。"
@@ -631,6 +1063,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.health"]
+value = "健康"
+source_hash = "834b34f16f451e00f268dd5c8c81d16e3c020275"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."hint.help"]
 value = "帮助"
@@ -975,6 +1415,94 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.wa.connecting"]
+value = "正在连接 WhatsApp…"
+source_hash = "f6a3046160207aeb92d43b41a7a63aa66a15d4b4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.disconnected"]
+value = "已断开"
+source_hash = "e6cb995cfe0fe3233478f83be4bb662b2d0f2afe"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.error"]
+value = "错误"
+source_hash = "11f9578d05e6f7bb58a3cdd00107e9f4e3882671"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.loggedOut"]
+value = "未关联"
+source_hash = "d793a433a8f4557d39400bf3f59f4e298b99c1ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.ready"]
+value = "就绪"
+source_hash = "75c0533730caf1f78561c0883fb87bc8d98ef04b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.readyShaky"]
+value = "就绪(连接不稳定)"
+source_hash = "3edcbeaa0c4fa6be14b951794c27774662d16227"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.reconnecting"]
+value = "正在重新连接…"
+source_hash = "6b1600447eb8f356235c28f31f7d6a32af4cd839"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.reconnectingAttempt"]
+value = "正在重连…(第 {attempt} 次)"
+source_hash = "83a015506a7d96e930de9e06d98982fd3314331e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.sidecarDown"]
+value = "WhatsApp 辅助进程已停止"
+source_hash = "3a33533137e67b93f3a97fe6af5b469fd324062b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.syncing"]
+value = "同步中"
+source_hash = "72df87062fe67d19fa805bcc5aa5fd2ea66ad36e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
+
+[entries."status.wa.syncingPercent"]
+value = "同步中 {percent}%"
+source_hash = "8a216ad343693e0c484a1f59357c5db452de9a38"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-15T13:08:41Z"
 
 [entries."transcript.empty"]
 value = "没有消息"

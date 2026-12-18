@@ -2,7 +2,10 @@ name: ci
 
 on:
   push:
-    branches: [main, "agent/release-single-binary"]
+    # The sidecar socket recovery branch runs the gate in CI as well: the
+    # release artifact is the compiled binary, so the checks have to run on
+    # the branch that carries the fix.
+    branches: [main, "agent/release-single-binary", "agent/sidecar-socket-recovery"]
   pull_request:
 
 permissions:

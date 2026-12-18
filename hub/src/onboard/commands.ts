@@ -4,6 +4,8 @@
 import { runPair, sidecarSyncProbe, type PairEvent, type PairMode } from "./pair.ts"
 import { doctorExitCode, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
 import { stateDir as defaultStateDir } from "../cli/paths.ts"
+import { probe } from "../cli/daemon.ts"
+import { repairSidecar } from "../cli/sidecar.ts"
 import { jsonMode } from "../cli/output.ts"
 import { qrPlainLines, qrTerminalLines } from "../cli/qr.ts"
 
@@ -15,6 +17,7 @@ export interface CommandFlags {
   phone?: string
   force?: boolean
   bundle?: string
+  repair?: boolean
 }
 
 const PHONE_RE = /^\+[1-9]\d{6,14}$/
@@ -76,6 +79,14 @@ export async function pairCommand(flags: CommandFlags): Promise<number> {
   })
   if (res.ok) {
     process.stderr.write(`wa pair: ${res.message}${res.backupPath ? ` (session backup: ${res.backupPath})` : ""}\n`)
+    // The owner has to know what to do next, and the product has to be in a
+    // state where `wa doctor` passes. Say exactly which command that is.
+    const hubUp = await probe()
+    process.stderr.write(
+      hubUp
+        ? "wa pair: next: run `wa tui` (the hub is already running; `wa doctor` checks the stack)\n"
+        : "wa pair: next: run `wa daemon start`, then `wa tui` (`wa doctor` checks the stack)\n",
+    )
     return 0
   }
   process.stderr.write(`wa pair: ${res.message}\n`)
@@ -91,6 +102,15 @@ function renderChecks(checks: DoctorCheck[]): void {
 }
 
 export async function doctorCommand(flags: CommandFlags): Promise<number> {
+  if (flags.repair) {
+    // The repair is the same one the doctor points at: it brings a broken
+    // sidecar back without touching the WhatsApp identity.
+    const repair = await repairSidecar()
+    process.stderr.write(
+      repair.ok ? `wa doctor: ${repair.message}\n` : `wa doctor: repair failed: ${repair.message}\n`,
+    )
+    if (!repair.ok) return 1
+  }
   const report = await runDoctor({ profile: flags.profile })
   if (flags.bundle) {
     const dir = writeBundle(flags.bundle, report, report.facts.state_dir)

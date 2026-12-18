@@ -31,7 +31,9 @@
     "toggle_archived": "aktive / archivierte Chats",
     "toggle_help": "Hilfe",
     "top": "Anfang",
-    "up": "nach oben"
+    "up": "nach oben",
+    "health": "Client-Zustand und Diagnose",
+    "accounts": "die Konten und die, als der du handelst"
   },
   "composer": {
     "compose": "schreiben",
@@ -60,7 +62,9 @@
     "discardQuestion": "Entwurf von {agent} verwerfen?",
     "discardTitle": "Entwurf verwerfen",
     "helpTitle": "wa-Tasten",
-    "nothingToDiscard": "Nichts zu verwerfen"
+    "nothingToDiscard": "Nichts zu verwerfen",
+    "healthTitle": "WhatsApp-Zustand",
+    "accountsTitle": "Konten"
   },
   "footer": {
     "auth": "r qr · c Code · o abmelden · esc schließen",
@@ -71,7 +75,8 @@
     "filter": "tippen zum Filtern · enter wählen · esc leeren",
     "helpClose": "↑↓ scrollen · esc schließen",
     "newline": "shift+enter Zeilenumbruch",
-    "send": "enter senden"
+    "send": "enter senden",
+    "health": "r aktualisieren · esc schließen"
   },
   "help": {
     "emoji": "Im Eingabefeld :sm (ab 2 Buchstaben) tippen, um die Emoji-Auswahl zu öffnen; ↑↓ wählt, enter fügt ein.",
@@ -95,7 +100,8 @@
     "pane": "Bereich",
     "quit": "beenden",
     "read": "gelesen",
-    "unread": "ungelesen"
+    "unread": "ungelesen",
+    "health": "Zustand"
   },
   "list": {
     "empty": "keine Chats",
@@ -139,7 +145,20 @@
     "offline": "offline",
     "profileHuman": "Mensch",
     "profileReadOnly": "schreibgeschützt",
-    "reconnecting": "verbinde erneut…"
+    "reconnecting": "verbinde erneut…",
+    "wa": {
+      "connecting": "verbinde mit WhatsApp…",
+      "disconnected": "getrennt",
+      "error": "Fehler",
+      "loggedOut": "nicht verknüpft",
+      "ready": "bereit",
+      "readyShaky": "bereit (Verbindung instabil)",
+      "reconnecting": "verbinde erneut…",
+      "reconnectingAttempt": "verbinde neu… (Versuch {attempt})",
+      "sidecarDown": "WhatsApp-Sidecar down",
+      "syncing": "synchronisiert",
+      "syncingPercent": "synchronisiert {percent}%"
+    }
   },
   "transcript": {
     "empty": "keine Nachrichten",
@@ -149,5 +168,64 @@
     "today": "Heute",
     "yesterday": "Gestern",
     "you": "du"
+  },
+  "health": {
+    "hint": {
+      "connecting": "Verbindung zu WhatsApp wird aufgebaut. Dauert es über eine Minute, prüfe Netzwerk und Logs.",
+      "disconnected": "Nicht mit WhatsApp verbunden, und dieser Sidecar kann den Grund nicht nennen. Prüfe Netzwerk und Sidecar-Log.",
+      "error": "Dauerhafter Fehler: Es wird nicht von selbst neu versucht. Starte den Sidecar nach der Behebung neu; siehe Logs.",
+      "errorBanned": "WhatsApp hat dieses Konto vorübergehend gesperrt. Höre mit dem Senden auf und warte, bis die Sperre abläuft.",
+      "errorOutdated": "WhatsApp hat diese Client-Version abgelehnt. Aktualisiere whatsapp-tui und baue den Sidecar neu.",
+      "errorReplaced": "Ein anderer Client hat diese Sitzung übernommen. Schließe den anderen Client mit derselben Sitzung und starte dann den Sidecar neu.",
+      "loggedOut": "Keine verknüpfte WhatsApp-Sitzung. Drücke L, um dieses Gerät zu verknüpfen, und scanne den QR-Code.",
+      "ready": "Verbunden und im Leerlauf. Nichts zu tun.",
+      "readyOld": "Verbunden. Dieser Sidecar ist älter und meldet weder Sync- noch Fehlerdetails.",
+      "readyShaky": "Verbunden, aber die Keepalive-Pings schlagen fehl: Die Verbindung könnte bald abbrechen. Prüfe das Netzwerk.",
+      "reconnecting": "Die Verbindung ist abgebrochen und wird mit Backoff erneut versucht. Senden schlägt fehl, bis sie zurück ist. Bleibt es dabei, prüfe Netzwerk und Logs.",
+      "sidecarDown": "Der Hub erreicht den WhatsApp-Sidecar nicht. Starte whatsapp-tui oder führe wa doctor aus.",
+      "syncing": "Verbunden und holt auf. Chats und Verlauf können unvollständig sein, bis es fertig ist."
+    },
+    "line": {
+      "account": "Konto: {account}",
+      "connectedNo": "verbunden: nein",
+      "connectedYes": "verbunden: ja",
+      "history": "Verlaufssynchronisierung: {percent}%",
+      "historyChunks": "{count, plural, one {# Verlaufsblock empfangen} other {# Verlaufsblöcke empfangen}}",
+      "historyUnknown": "Verlaufssynchronisierung: Fortschritt unbekannt",
+      "hubLog": "Hub-Log: {path}",
+      "hubSocket": "Hub-Socket: {path}",
+      "keepalive": "{count, plural, one {# Keepalive-Ping fehlgeschlagen} other {# Keepalive-Pings fehlgeschlagen}}",
+      "lastConnected": "zuletzt verbunden: {when}",
+      "lastDisconnect": "zuletzt getrennt: {when}",
+      "lastError": "letzter Fehler ({when}):",
+      "linkedNo": "verknüpfte Sitzung: nein",
+      "linkedYes": "verknüpfte Sitzung: ja",
+      "offlinePending": "{count, plural, one {# Offline-Ereignis ausstehend} other {# Offline-Ereignisse ausstehend}}",
+      "oldSidecar": "Dieser Sidecar kennt keinen strukturierten Zustand: Nur verbunden oder nicht ist bekannt.",
+      "reconnect": "Wiederverbindungsversuch {attempt}",
+      "reconnectNext": "Wiederverbindungsversuch {attempt}, nächster in {seconds} s",
+      "sidecarSocket": "Sidecar-Socket: {path}",
+      "since": "in diesem Zustand seit {when}"
+    },
+    "unknown": "Dieser Hub meldet keinen Client-Zustand. Aktualisiere den Hub (wa-Daemon) für Details."
+  },
+  "accounts": {
+    "agent": "Agent, darf lesen und entwerfen",
+    "current": "aktuell",
+    "fromConfig": "der Hub lieferte die Profilliste nicht; das ist, was die Konfigurationsdatei enthält",
+    "human": "menschlich, darf senden",
+    "noToken": "kein Token",
+    "none": "keine Konten",
+    "state": {
+      "loggedOut": "nicht verknüpft",
+      "pairing": "koppelt",
+      "unknown": "unbekannt",
+      "unpaired": "nicht gekoppelt",
+      "warmingUp": "wird warm",
+      "linked": "verknüpft"
+    },
+    "switchHint": "enter wechseln · esc schließen",
+    "switched": "das Standardkonto ist jetzt {account}",
+    "token": "Token"
   }
 }

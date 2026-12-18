@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { WaSidecar } from "../../src/adapters/wa-sidecar.ts"
 import type { NetEvent } from "../../src/ports.ts"
+import { netHealthFor, sidecarWire } from "../health-fixtures.ts"
 import { FakeSidecar } from "./fake-sidecar.ts"
 
 // All fixtures are fake names and bodies; nothing here touches the real daemon.
@@ -382,5 +383,28 @@ test(
     await adapter.close()
     const r = await it.next()
     assert.equal(r.done, true)
+  }),
+)
+
+test(
+  "health parses the sidecar's structured health",
+  withCtx(async ({ fake, adapter }) => {
+    fake.on("health", () => sidecarWire(netHealthFor("syncing")))
+    const h = await adapter.health()
+    assert.equal(h.state, "syncing")
+    assert.equal(h.source, "sidecar")
+    assert.equal(h.sync.historyProgress, 40)
+  }),
+)
+
+test(
+  "health falls back to status against a sidecar without it",
+  withCtx(async ({ fake, adapter }) => {
+    fake.on("health", () => new Error('unknown method "health" (see docs/API.md)'))
+    fake.on("status", () => ({ connected: true, send_allowed: false }))
+    const h = await adapter.health()
+    assert.equal(h.state, "ready")
+    assert.equal(h.source, "status-fallback")
+    assert.deepEqual(h.warnings, ["sidecar_lacks_health"])
   }),
 )

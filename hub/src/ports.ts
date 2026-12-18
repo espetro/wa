@@ -1,5 +1,7 @@
 // Ports the hub depends on. Adapters implement them; the hub never imports an adapter directly.
 
+import type { NetHealth } from "./health.ts"
+
 export interface ChatSummary {
   chat: string // jid
   name: string
@@ -43,12 +45,16 @@ export interface NetworkStatus {
   capabilities: NetworkCapabilities
   /** True when WhatsApp logged this device out; wa never re-pairs on its own. */
   loggedOut?: boolean
+  /** True when the session store holds a linked device. */
+  paired?: boolean
 }
 
 /** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */
 export interface NetworkPort {
   readonly id: string // "wa"
   status(): Promise<NetworkStatus>
+  /** Structured client health. Optional: adapters without it fall back to `status`. */
+  health?(): Promise<NetHealth>
   chats(opts?: { limit?: number }): Promise<ChatSummary[]>
   messages(chat: string, opts?: { limit?: number; before?: string /* unix seconds as a string; the adapter drops non-numeric values */ }): Promise<NetMessage[]>
   search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>

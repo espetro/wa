@@ -2,6 +2,7 @@
 // All network access goes through an injected NetworkPort factory; all state
 // (tokens, audit, alias secret) lives under stateDir.
 
+import { healthFromStatus, healthSidecarDown, healthToWire, hubHealth, type Diagnostics, type NetHealth } from "../health.ts"
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs"
 import { randomBytes } from "node:crypto"
 import { join } from "node:path"
@@ -23,7 +24,14 @@ import {
   type NetEvent,
   type NetMessage,
   type NetworkPort,
+  type NetworkStatus,
 } from "../ports.ts"
+import {
+  LOGGED_OUT_MESSAGE,
+  SIDECAR_NOT_PAIRED_REASON,
+  SIDECAR_UNREACHABLE_REASON,
+  SIDECAR_UP_REASON,
+} from "../status.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus } from "../onboard/warmup.ts"
@@ -85,6 +93,8 @@ export interface DaemonOptions {
   aliasSecret?: string
   reconnectMs?: number
   directoryTtlMs?: number
+  /** Paths shown by `health` so a failure can be debugged. */
+  diagnostics?: Diagnostics
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -115,6 +125,8 @@ export class Daemon {
   private profileCache = new Map<string, Profile>()
   private alias!: (v: string) => string
   private net: NetworkPort | null = null
+  private lastNetError = ""
+  private downSince: number | undefined
   private connected = false
   private closed = false
   private subscribers = new Set<ClientCtx>()
@@ -213,12 +225,15 @@ export class Daemon {
         const port = await this.opts.network()
         this.net = port
         this.connected = true
+        this.downSince = undefined
         await this.pump(port)
-      } catch {
+      } catch (e) {
         // factory failed or pump threw; fall through to retry
+        this.lastNetError = e instanceof Error ? e.message : String(e)
       }
       this.connected = false
       this.net = null
+      this.downSince ??= this.clock.now()
       if (this.closed) return
       await sleep(retry)
     }
@@ -513,6 +528,8 @@ export class Daemon {
     switch (method) {
       case "status":
         return this.mStatus(ctx)
+      case "health":
+        return this.mHealth(ctx)
       case "chats":
         return this.mChats(ctx, params)
       case "read":
@@ -544,20 +561,119 @@ export class Daemon {
     }
   }
 
+  /** Backward compatible: `{connected, send_allowed, profile}` plus the additive `state`. Full detail is `health`. */
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
-      return { connected: false, send_allowed: false, profile: profile.name, logged_out: false }
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: SIDECAR_UNREACHABLE_REASON,
+        state: "sidecar_down",
+      }
     }
-    const st = await this.netCall(() => this.requireNet().status())
-    return {
+    let st: NetworkStatus
+    try {
+      st = await this.requireNet().status()
+    } catch (e) {
+      // The sidecar did not answer. That is a different problem from "the
+      // sidecar answered and WhatsApp is not connected", and the caller has
+      // to be able to tell them apart.
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: e instanceof Error ? e.message : String(e),
+        state: "sidecar_down",
+      }
+    }
+    const loggedOut = st.loggedOut === true
+    // Paired is unknown when the sidecar does not report it (an older
+    // sidecar), false when it says the store holds no linked device.
+    const paired = st.paired
+    // The coarse health state, when the adapter can give one. A sidecar
+    // without `health` keeps the connected/disconnected pair.
+    let state: string = st.connected ? "ready" : "disconnected"
+    try {
+      state = (await this.netHealth()).state
+    } catch {
+      // keep the coarse state
+    }
+    const out: Record<string, unknown> = {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
       // WhatsApp can log the device out on its own. The CLI, the MCP server
       // and the doctor need to say so: wa never re-pairs on its own.
-      logged_out: st.loggedOut === true,
+      logged_out: loggedOut,
+      // The sidecar state: connected, up (but not linked) or unreachable.
+      sidecar: st.connected ? "connected" : "up",
+      reason: st.connected
+        ? ""
+        : loggedOut
+          ? LOGGED_OUT_MESSAGE
+          : paired === false
+            ? SIDECAR_NOT_PAIRED_REASON
+            : SIDECAR_UP_REASON,
+      state,
     }
+    if (paired !== undefined) out.paired = paired
+    return out
+  }
+
+  private async netHealth(): Promise<NetHealth> {
+    const now = this.clock.now()
+    const net = this.net
+    if (!net) return healthSidecarDown(this.lastNetError || "not connected to the sidecar", now, this.downSince)
+    try {
+      const health = net.health ? await net.health() : healthFromStatus((await net.status()).connected, now)
+      // The device state the sidecar knows: WhatsApp can log this device out
+      // on its own, and wa never re-pairs on its own. The health state has to
+      // say so, or a surface would report a transient glitch.
+      try {
+        const st = await net.status()
+        if (st.loggedOut === true) {
+          health.state = "logged_out"
+          health.loggedIn = false
+          health.connected = false
+          health.lastError = { message: LOGGED_OUT_MESSAGE, code: "logged_out", at: now, permanent: true }
+          if (!health.warnings.includes("logged_out")) health.warnings.push("logged_out")
+        }
+      } catch {
+        // the status call failed: keep the health facts as they are
+      }
+      return health
+    } catch (e) {
+      return healthSidecarDown(e instanceof Error ? e.message : String(e), now, this.downSince)
+    }
+  }
+
+  /** Structured client health: logged in, connected, syncing, or what is wrong. Read-only, any profile. */
+  private async mHealth(ctx: ClientCtx): Promise<unknown> {
+    const profile = ctx.profile as Profile
+    const net = await this.netHealth()
+    let sendAllowed = false
+    if (this.net && ctx.isHuman && net.state !== "logged_out") {
+      try {
+        sendAllowed = (await this.net.status()).capabilities.send
+      } catch {
+        // unreachable: not allowed
+      }
+    }
+    return healthToWire(
+      hubHealth(net, {
+        sendAllowed,
+        profile: profile.name,
+        diagnostics: this.opts.diagnostics ?? { stateDir: this.stateDir },
+        // the linked account identifies the owner; agents only learn that one exists
+        redactAccount: !ctx.isHuman,
+      }),
+    )
   }
 
   private async mChats(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
