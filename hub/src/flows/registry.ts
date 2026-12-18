@@ -1422,13 +1422,13 @@ const runtimeFlows: FlowDefinition[] = [
     entity: "account",
     title: "Stop the sidecar",
     summary:
-      "The sidecar belongs to the hub that started it, so wa sidecar stop does not kill it: it says the sidecar is managed by the hub and asks the user to stop the daemon instead. The sidecar stops when its hub stops.",
+      "The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our socket. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.",
     status: "partial",
     reason: "stability",
     initial: "running",
     states: [
       { id: "running", description: "The sidecar socket answers." },
-      { id: "refused", description: "The stop was refused because the hub owns the sidecar." },
+      { id: "refused", description: "The stop was refused because the sidecar belongs to another installation." },
       { id: "stopped", description: "The sidecar is gone." },
     ],
     actions: [
@@ -1436,16 +1436,16 @@ const runtimeFlows: FlowDefinition[] = [
       { id: "hub-stop", description: "The hub daemon is stopped." },
     ],
     transitions: [
-      { from: "running", action: "stop", to: "refused" },
+      { from: "running", action: "stop", to: "stopped" },
+      { from: "running", action: "stop", to: "refused", guard: "sidecar-not-ours" },
       { from: "running", action: "hub-stop", to: "stopped" },
     ],
     implementedBy: [
-      { module: "hub/src/cli/sidecar.ts", exports: ["stopSidecar"], note: "Refuses to kill a sidecar it does not own." },
+      { module: "hub/src/cli/sidecar.ts", exports: ["stopSidecar"], note: "Stops the sidecar in the pid file, and only that one." },
       { module: "hub/src/sidecar/supervisor.ts", exports: ["spawnSidecar"], note: "The handle the hub uses to stop the sidecar it started." },
     ],
     gaps: [
-      "There is no way to stop the sidecar on its own: wa sidecar stop only reports that the hub owns it.",
-      "A sidecar started by wa sidecar start outlives the command and can only be stopped by finding its pid.",
+      "A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our socket, otherwise wa reports it and leaves the process alone.",
     ],
   },
   {

@@ -1413,7 +1413,7 @@ Implemented by:
 
 ### `runtime.sidecar-stop` Stop the sidecar
 
-The sidecar belongs to the hub that started it, so wa sidecar stop does not kill it: it says the sidecar is managed by the hub and asks the user to stop the daemon instead. The sidecar stops when its hub stops.
+The user runs wa sidecar stop and wa stops the sidecar it owns: the process in the pid file, and only when that process is a wa sidecar on our socket. A sidecar that belongs to another installation is reported and left alone, because wa never signals a process it did not start.
 
 - Status: **partial**
 - Reason: `stability`
@@ -1424,7 +1424,7 @@ States and actions:
 | State | What it means |
 |---|---|
 | `running` | The sidecar socket answers. |
-| `refused` | The stop was refused because the hub owns the sidecar. |
+| `refused` | The stop was refused because the sidecar belongs to another installation. |
 | `stopped` | The sidecar is gone. |
 
 | Action | What it means |
@@ -1434,18 +1434,18 @@ States and actions:
 
 | From | Action | To | Guard |
 |---|---|---|---|
-| `running` | `stop` | `refused` |  |
+| `running` | `stop` | `stopped` |  |
+| `running` | `stop` | `refused` | `sidecar-not-ours` |
 | `running` | `hub-stop` | `stopped` |  |
 
 Implemented by:
 
-- `hub/src/cli/sidecar.ts` (`stopSidecar`): Refuses to kill a sidecar it does not own.
+- `hub/src/cli/sidecar.ts` (`stopSidecar`): Stops the sidecar in the pid file, and only that one.
 - `hub/src/sidecar/supervisor.ts` (`spawnSidecar`): The handle the hub uses to stop the sidecar it started.
 
 What is missing:
 
-- There is no way to stop the sidecar on its own: wa sidecar stop only reports that the hub owns it.
-- A sidecar started by wa sidecar start outlives the command and can only be stopped by finding its pid.
+- A sidecar wa did not start cannot be stopped by the command: the pid file has to name it and it has to serve our socket, otherwise wa reports it and leaves the process alone.
 
 ### `runtime.sidecar-status` Ask the sidecar how it is doing
 
