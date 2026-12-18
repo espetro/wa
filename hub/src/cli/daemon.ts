@@ -240,11 +240,22 @@ export async function runDaemon(args: string[]): Promise<number> {
     case "run": {
       const { main } = await import("../daemon/main.ts")
       const { WaSidecar } = await import("../adapters/wa-sidecar.ts")
-      const { ensureSidecar } = await import("./sidecar.ts")
+      const { ensureSidecar, sidecarHolder } = await import("./sidecar.ts")
       const sidecar = await ensureSidecar()
       const daemon = await main({
         socketPath: socketPath(),
-        network: async () => new WaSidecar({ path: sidecarSocketPath() }),
+        network: async () =>
+          new WaSidecar({
+            path: sidecarSocketPath(),
+            // When the sidecar is gone, start one again. A sidecar that is
+            // alive but unreachable (its socket file was unlinked) keeps the
+            // session database: it restores its own socket, so wa waits for
+            // it instead of starting a second one.
+            onUnreachable: async () => {
+              if (sidecarHolder()) return
+              await ensureSidecar()
+            },
+          }),
       })
       process.stdout.write(`wa hub listening on ${daemon.socketPath}\n`)
       const shutdown = () => {

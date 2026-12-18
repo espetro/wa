@@ -9,10 +9,12 @@ import { renameSync } from "node:fs"
 import { join } from "node:path"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import { sidecarBinaryPath } from "../sidecar/supervisor.ts"
+import { waVersion } from "../version.ts"
 import {
   backupSessionDb,
   defaultIdentity,
   loadOnboard,
+  onboardPath,
   recordOnboard,
   sessionExists,
   sessionDbPath,
@@ -173,6 +175,11 @@ export interface PairRunOptions {
   now?: () => number
   version?: string
   sessionDb?: string // override for sessionExists/backup; default sessionDbPath()
+  /**
+   * Verifies that the session store holds a linked device. The pair process
+   * exiting with 0 is not proof: the link is the artifact that matters.
+   */
+  linkCheck?: LinkChecker | null
 }
 
 export interface PairRunResult {
@@ -180,6 +187,41 @@ export interface PairRunResult {
   message: string
   loggedOut?: boolean
   backupPath?: string | null
+}
+
+/** The result of a link check. */
+export interface LinkCheckResult {
+  linked: boolean
+  detail: string
+}
+
+/** Checks the session store for a linked device. */
+export type LinkChecker = () => Promise<LinkCheckResult>
+
+/**
+ * Ask the sidecar binary whether the session store holds a linked device.
+ *
+ * The sidecar reads the same store the pair process wrote, so this is the
+ * artifact check: it does not trust the exit code of the pair process.
+ */
+export function sidecarLinkCheck(binary: string, sessionDb: string): LinkChecker {
+  return () =>
+    new Promise<LinkCheckResult>((resolve) => {
+      const child = spawn(binary, ["linked", "--session-db", sessionDb], {
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+      let out = ""
+      child.stdout?.on("data", (d: Buffer | string) => {
+        out += d.toString()
+      })
+      child.stderr?.on("data", (d: Buffer | string) => {
+        out += d.toString()
+      })
+      child.on("error", (e) => resolve({ linked: false, detail: e.message }))
+      child.on("close", (code) => {
+        resolve({ linked: code === 0, detail: out.trim() })
+      })
+    })
 }
 
 async function pairBinary(env: Record<string, string | undefined>): Promise<string> {
@@ -246,10 +288,12 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   const onboarded = loadOnboard(stateDir) !== null
 
   if ((hasSession || onboarded) && !opts.force) {
-    const what = hasSession ? "a wa session.db already exists" : "this install is already onboarded"
+    const what = hasSession
+      ? `a wa session.db already exists at ${sessionDb}`
+      : `this install is already onboarded (${onboardPath(stateDir)})`
     return {
       ok: false,
-      message: `${what}; refusing to re-pair (use --force to pair again). If the account was logged out, run wa doctor first.`,
+      message: `run \`wa doctor\` first: it says whether the device is still linked. ${what}; wa is refusing to re-pair on its own (use --force to pair again).`,
     }
   }
 
@@ -306,9 +350,27 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
 
   emit({ stage: "connect" })
   const identity = defaultIdentity()
-  const version = opts.version ?? process.env.WA_VERSION ?? "dev"
+  const version = opts.version ?? waVersion()
   recordOnboard(stateDir, identity, version, opts.now ? new Date(opts.now()) : new Date())
   const backupPath = backupSessionDb(stateDir, sessionDb)
+
+  // The exit code of the pair process is not the link: check the artifact.
+  // A fake spawner in a test models the whole flow, so it needs no check.
+  const linkCheck =
+    opts.linkCheck !== undefined
+      ? opts.linkCheck
+      : opts.spawn
+        ? null
+        : sidecarLinkCheck(binary, sessionDb)
+  if (linkCheck) {
+    const res = await linkCheck()
+    if (!res.linked) {
+      return {
+        ok: false,
+        message: `pairing finished but the session store holds no linked device (${res.detail || "the sidecar reports no device"}); run \`wa doctor\` to see what the sidecar says`,
+      }
+    }
+  }
 
   if (opts.probe) {
     await pollHistory(opts.probe, emit, opts.probeTimeoutMs ?? 60_000)

@@ -23,7 +23,11 @@ TARGET=""
 STATIC=0
 GOOS="$(go env GOHOSTOS)"
 GOARCH="$(go env GOHOSTARCH)"
-VERSION="${WA_VERSION:-0.1.0-dev}"
+# The version is baked into both artifacts: the Go sidecar through -ldflags and
+# the TypeScript hub through scriptc's --define, so a shipped binary reports
+# its own version instead of "dev".
+DEFAULT_VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || true)"
+VERSION="${WA_VERSION:-${DEFAULT_VERSION:-0.1.0-dev}}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -65,7 +69,7 @@ node "$ROOT/scripts/embed-sidecar.mjs" "$SIDECAR_BIN" "$ROOT/hub/src/sidecar/pay
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> compiling wa with scriptc $SCRIPTC_VERSION (target: ${TARGET:-host})"
-ARGS=(build hub/src/cli/main.ts -o "$OUT" --no-keep-llvm)
+ARGS=(build hub/src/cli/main.ts -o "$OUT" --no-keep-llvm "--define=process.env.WA_VERSION=\"$VERSION\"")
 if [ "$STATIC" = "1" ]; then ARGS+=(--static); fi
 if [ -n "$TARGET" ]; then
   SCRIPTC_TARGET="$TARGET" "$SCRIPTC" "${ARGS[@]}"

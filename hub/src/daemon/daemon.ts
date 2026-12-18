@@ -23,7 +23,14 @@ import {
   type NetEvent,
   type NetMessage,
   type NetworkPort,
+  type NetworkStatus,
 } from "../ports.ts"
+import {
+  LOGGED_OUT_MESSAGE,
+  SIDECAR_NOT_PAIRED_REASON,
+  SIDECAR_UNREACHABLE_REASON,
+  SIDECAR_UP_REASON,
+} from "../status.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus } from "../onboard/warmup.ts"
@@ -547,17 +554,54 @@ export class Daemon {
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
-      return { connected: false, send_allowed: false, profile: profile.name, logged_out: false }
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: SIDECAR_UNREACHABLE_REASON,
+      }
     }
-    const st = await this.netCall(() => this.requireNet().status())
-    return {
+    let st: NetworkStatus
+    try {
+      st = await this.requireNet().status()
+    } catch (e) {
+      // The sidecar did not answer. That is a different problem from "the
+      // sidecar answered and WhatsApp is not connected", and the caller has
+      // to be able to tell them apart.
+      return {
+        connected: false,
+        send_allowed: false,
+        profile: profile.name,
+        logged_out: false,
+        sidecar: "unreachable",
+        reason: e instanceof Error ? e.message : String(e),
+      }
+    }
+    const loggedOut = st.loggedOut === true
+    // Paired is unknown when the sidecar does not report it (an older
+    // sidecar), false when it says the store holds no linked device.
+    const paired = st.paired
+    const out: Record<string, unknown> = {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
       // WhatsApp can log the device out on its own. The CLI, the MCP server
       // and the doctor need to say so: wa never re-pairs on its own.
-      logged_out: st.loggedOut === true,
+      logged_out: loggedOut,
+      // The sidecar state: connected, up (but not linked) or unreachable.
+      sidecar: st.connected ? "connected" : "up",
+      reason: st.connected
+        ? ""
+        : loggedOut
+          ? LOGGED_OUT_MESSAGE
+          : paired === false
+            ? SIDECAR_NOT_PAIRED_REASON
+            : SIDECAR_UP_REASON,
     }
+    if (paired !== undefined) out.paired = paired
+    return out
   }
 
   private async mChats(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {

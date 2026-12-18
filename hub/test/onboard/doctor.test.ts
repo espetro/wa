@@ -149,7 +149,10 @@ test("runDoctor device check: fail when logged out, warn when never paired, pass
     })
     let byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("device")?.status, "fail")
-    assert.equal(byName.get("device")?.detail, "WhatsApp logged this device out. wa never re-pairs on its own: unlink the device on your phone, then run `wa pair` again.")
+    assert.equal(
+      byName.get("device")?.detail,
+      "WhatsApp logged this device out; wa never re-pairs on its own. Next: unlink the device on your phone, then run `wa pair` again",
+    )
     assert.equal(report.facts.logged_out, true)
 
     // Case 2: never paired (no onboard.json)
@@ -164,7 +167,7 @@ test("runDoctor device check: fail when logged out, warn when never paired, pass
     })
     byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("device")?.status, "warn")
-    assert.equal(byName.get("device")?.detail, "not paired yet; run wa pair")
+    assert.equal(byName.get("device")?.detail, "not paired yet. Next: wa pair")
     assert.equal(report.facts.logged_out, false)
 
     // Case 3: linked and not logged out
@@ -183,6 +186,114 @@ test("runDoctor device check: fail when logged out, warn when never paired, pass
     assert.equal(byName.get("device")?.status, "pass")
     assert.equal(byName.get("device")?.detail, "linked and not logged out")
     assert.equal(report.facts.logged_out, false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runDoctor tells the three sidecar failures apart and names the repair", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const socket = join(dir, "sidecar.sock")
+
+    // The sidecar does not answer and the socket file is gone.
+    let report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarSocket: socket,
+      hubProbe: async () => ({ connected: false, send_allowed: false }),
+      sidecarProbe: async () => {
+        throw new Error("connect ENOENT")
+      },
+      sidecarHolderProbe: () => ({ pid: 4242, command: "wa-sidecar serve --socket " + socket }),
+    })
+    let byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("sidecar")?.status, "warn")
+    assert.equal(report.facts.sidecar_state, "unreachable")
+    assert.equal(report.facts.sidecar_pid, 4242)
+    assert.match(byName.get("sidecar")?.detail ?? "", /socket file missing/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /4242/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa sidecar restart$/)
+
+    // The sidecar answers but no device is linked: the repair is a pairing.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarSocket: socket,
+      hubProbe: async () => ({ connected: false, send_allowed: false }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("sidecar")?.status, "warn")
+    assert.match(byName.get("sidecar")?.detail ?? "", /no device is linked/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa pair$/)
+
+    // The sidecar answers but WhatsApp is not connected.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarSocket: socket,
+      hubProbe: async () => ({ connected: false, send_allowed: false }),
+      sidecarProbe: async () => ({ connected: false, paired: true }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("sidecar")?.status, "warn")
+    assert.equal(report.facts.sidecar_state, "up")
+    assert.match(byName.get("sidecar")?.detail ?? "", /sidecar is fine, the phone link is not/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa sidecar restart$/)
+
+    // Everything is fine.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarSocket: socket,
+      hubProbe: async () => ({ connected: true, send_allowed: true }),
+      sidecarProbe: async () => ({ connected: true, paired: true }),
+    })
+    byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("sidecar")?.status, "pass")
+    assert.equal(report.facts.sidecar_state, "connected")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("every warn and fail of the doctor ends with the command that fixes it", async () => {
+  const dir = tmp()
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o755 })
+    writeFileSync(join(dir, "human.token"), "tok\n", { mode: 0o644 })
+    writeFileSync(join(dir, "session.db"), "fake", { mode: 0o644 })
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb: join(dir, "session.db"),
+      auditPath: join(dir, "audit.jsonl"),
+      sidecarSocket: join(dir, "gone.sock"),
+      hubProbe: async () => {
+        throw new Error("down")
+      },
+      sidecarProbe: async () => {
+        throw new Error("down")
+      },
+    })
+    for (const check of report.checks) {
+      if (check.status === "pass") continue
+      assert.match(
+        check.detail,
+        /Next: [a-z`]/,
+        `check ${check.name} does not name the next command: ${check.detail}`,
+      )
+    }
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+    // The doctor says where the device keys really live.
+    assert.match(byName.get("state_dir")?.detail ?? "", /session\.db/)
+    assert.equal(byName.get("session_db")?.status, "warn")
+    assert.match(byName.get("session_db")?.detail ?? "", /mode 644/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

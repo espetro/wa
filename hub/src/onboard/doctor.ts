@@ -1,18 +1,30 @@
 // `wa doctor`: pass/warn/fail health checks plus a PII-scrubbed diagnostics
 // bundle (--bundle). Checks never read message bodies; the bundle contains
 // hashed ids only (see scrub.ts).
+//
+// Every WARN and FAIL line ends with the exact command that repairs it. A
+// diagnostic that only says "something is wrong" costs the owner a round
+// trip; the doctor has to name the problem and the way out.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { WaSidecar, socketPath as sidecarSocketPath } from "../adapters/wa-sidecar.ts"
 import { HubClient, isHubError } from "../cli/hubclient.ts"
 import { DEFAULT_PROFILE, socketPath, stateDir as defaultStateDir } from "../cli/paths.ts"
+import { sidecarHolder, type SidecarHolder } from "../cli/sidecar.ts"
 import { loadOnboard, onboardPath, sessionDbPath } from "./onboard.ts"
-import { LOGGED_OUT_MESSAGE } from "../status.ts"
 import { scrubJsonl, scrubString, scrubValue } from "./scrub.ts"
 import { warmupStatus, type WarmupStatus } from "./warmup.ts"
+import { waVersion } from "../version.ts"
 
 export type CheckStatus = "pass" | "warn" | "fail"
+
+/** The commands the doctor points at. */
+export const NEXT_DAEMON_START = "wa daemon start"
+export const NEXT_SIDECAR_RESTART = "wa sidecar restart"
+export const NEXT_PAIR = "wa pair"
+export const NEXT_PAIR_FORCE = "wa pair --force"
+export const NEXT_DOCTOR = "wa doctor"
 
 export interface DoctorCheck {
   name: string
@@ -33,13 +45,24 @@ export interface DoctorFacts {
   send_allowed: boolean
   /** True when WhatsApp logged this device out. */
   logged_out: boolean
+  /** The sidecar state: connected, up (but not linked), unreachable or unknown. */
+  sidecar_state: "connected" | "up" | "unreachable" | "unknown"
+  /** True when the sidecar socket file exists on disk. */
+  sidecar_socket_exists: boolean
+  /** Where the session database really lives. */
+  session_db: string
+  /** The directory that holds the session database. */
+  session_db_dir: string
+  /** The pid of a live sidecar that holds the socket, when there is one. */
+  sidecar_pid: number | null
   hub_error?: string
+  sidecar_error?: string
 }
 
 export interface DoctorReport {
   generatedAt: string
   version: string
-  checks: DoctorCheck[];
+  checks: DoctorCheck[]
   facts: DoctorFacts
   warmup: WarmupStatus
 }
@@ -56,7 +79,9 @@ export interface DoctorOptions {
   now?: () => number
   /** Injectable probes; tests substitute fakes. */
   hubProbe?: (socket: string, token: string | null) => Promise<Record<string, unknown>>
-  sidecarProbe?: (socket: string) => Promise<{ connected: boolean }>
+  sidecarProbe?: (socket: string) => Promise<{ connected: boolean; paired?: boolean }>
+  /** Injectable holder lookup; tests substitute fakes. */
+  sidecarHolderProbe?: (socket: string) => SidecarHolder | null
 }
 
 /** What the doctor knows about the linked device. */
@@ -78,13 +103,21 @@ export interface DeviceState {
  */
 export function deviceCheck(state: DeviceState): DoctorCheck {
   if (state.loggedOut) {
-    return { name: "device", status: "fail", detail: LOGGED_OUT_MESSAGE }
+    return {
+      name: "device",
+      status: "fail",
+      detail: `WhatsApp logged this device out; wa never re-pairs on its own. Next: unlink the device on your phone, then run \`wa pair\` again`,
+    }
   }
   if (!state.paired) {
-    return { name: "device", status: "warn", detail: "not paired yet; run wa pair" }
+    return { name: "device", status: "warn", detail: `not paired yet. Next: ${NEXT_PAIR}` }
   }
   if (!state.hubReachable) {
-    return { name: "device", status: "warn", detail: "device state unknown; the hub is unreachable" }
+    return {
+      name: "device",
+      status: "warn",
+      detail: `device state unknown; the hub is unreachable. Next: ${NEXT_DAEMON_START}`,
+    }
   }
   return { name: "device", status: "pass", detail: "linked and not logged out" }
 }
@@ -107,11 +140,12 @@ function defaultHubProbe(socket: string, token: string | null): Promise<Record<s
   })
 }
 
-function defaultSidecarProbe(socket: string): Promise<{ connected: boolean }> {
-  const sc = new WaSidecar({ path: socket, timeoutMs: 2_000 })
+function defaultSidecarProbe(socket: string): Promise<{ connected: boolean; paired?: boolean }> {
+  // No retries: the doctor has to report the state now, not after a wait.
+  const sc = new WaSidecar({ path: socket, timeoutMs: 2_000, retryAttempts: 0 })
   return sc
     .status()
-    .then((s) => ({ connected: s.connected }))
+    .then((s) => ({ connected: s.connected, paired: s.paired }))
     .finally(() => sc.close())
 }
 
@@ -125,6 +159,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const hubSocket = opts.hubSocket ?? socketPath()
   const sidecarSocket = opts.sidecarSocket ?? sidecarSocketDefault()
   const sessionDb = opts.sessionDb ?? sessionDbPath()
+  const sessionDbDir = dirname(sessionDb)
   const auditPath = opts.auditPath ?? join(stateDir, "audit.jsonl")
   const now = opts.now ?? (() => Date.now())
   const tokenFile = join(stateDir, `${profile}.token`)
@@ -134,23 +169,42 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const checks: DoctorCheck[] = []
   const push = (name: string, status: CheckStatus, detail: string) => checks.push({ name, status, detail })
 
-  // state dir
+  // state dir: tokens, audit log and onboarding. The device keys live in the
+  // session database, which has its own directory and its own check.
   const dirMode = modeOf(stateDir)
   if (dirMode === null) {
-    push("state_dir", "warn", `${stateDir} does not exist yet`)
+    push("state_dir", "warn", `${stateDir} does not exist yet. Next: ${NEXT_DAEMON_START}`)
   } else if ((dirMode & 0o077) !== 0) {
-    push("state_dir", "fail", `${stateDir} mode ${dirMode.toString(8)}; expected 0700`)
+    push(
+      "state_dir",
+      "fail",
+      `${stateDir} mode ${dirMode.toString(8)}; expected 0700 (tokens and audit log live here; the device keys live in ${sessionDb}). Next: chmod 700 ${stateDir}`,
+    )
   } else {
-    push("state_dir", "pass", `${stateDir} mode ${dirMode.toString(8)}`)
+    push(
+      "state_dir",
+      "pass",
+      `${stateDir} mode ${dirMode.toString(8)} (tokens, audit log and onboarding; the device keys live in ${sessionDb})`,
+    )
   }
 
   // token file perms
   const tokMode = modeOf(tokenFile)
   const tokExists = existsSync(tokenFile)
   if (!tokExists) {
-    push("token_file", envToken ? "pass" : "warn", envToken ? `${tokenFile} absent; WA_TOKEN set` : `${tokenFile} absent; no WA_TOKEN`)
+    push(
+      "token_file",
+      envToken ? "pass" : "warn",
+      envToken
+        ? `${tokenFile} absent; WA_TOKEN set`
+        : `${tokenFile} absent; no WA_TOKEN. Next: ${NEXT_DAEMON_START}`,
+    )
   } else if (tokMode !== 0o600) {
-    push("token_file", "fail", `${tokenFile} mode ${(tokMode ?? 0).toString(8)}; expected 600`)
+    push(
+      "token_file",
+      "fail",
+      `${tokenFile} mode ${(tokMode ?? 0).toString(8)}; expected 600. Next: chmod 600 ${tokenFile}`,
+    )
   } else {
     push("token_file", "pass", `${tokenFile} mode 600`)
   }
@@ -168,6 +222,11 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     connected: false,
     send_allowed: false,
     logged_out: false,
+    sidecar_state: "unknown",
+    sidecar_socket_exists: existsSync(sidecarSocket),
+    session_db: sessionDb,
+    session_db_dir: sessionDbDir,
+    sidecar_pid: null,
   }
   const hubProbe = opts.hubProbe ?? defaultHubProbe
   try {
@@ -178,28 +237,116 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     facts.logged_out = status.logged_out === true
     push("hub", "pass", `reachable; connected=${facts.connected} send_allowed=${facts.send_allowed}`)
   } catch (e) {
-    facts.hub_error = isHubError(e) ? e.code : e instanceof Error ? e.message : String(e)
-    push("hub", "warn", `unreachable at ${hubSocket} (${facts.hub_error})`)
+    const code = isHubError(e) ? e.code : e instanceof Error ? e.message : String(e)
+    facts.hub_error = code
+    // Without a token the hub is never even contacted: saying "unreachable"
+    // would blame the daemon for a missing token file.
+    if (code === "denied" && !tokExists && !envToken) {
+      push(
+        "hub",
+        "warn",
+        `not probed: no token for profile ${JSON.stringify(profile)} at ${tokenFile}. Next: ${NEXT_DAEMON_START}`,
+      )
+    } else {
+      push(
+        "hub",
+        "warn",
+        `unreachable at ${hubSocket} (${code}); the hub daemon is not answering. Next: ${NEXT_DAEMON_START}`,
+      )
+    }
   }
 
-  // sidecar socket reachable
+  // sidecar: three different failures, three different repairs
   const sidecarProbe = opts.sidecarProbe ?? defaultSidecarProbe
+  const holderProbe = opts.sidecarHolderProbe ?? sidecarHolder
+  const holder = holderProbe(sidecarSocket)
+  facts.sidecar_pid = holder?.pid ?? null
   try {
     const s = await sidecarProbe(sidecarSocket)
-    push("sidecar", "pass", `reachable at ${sidecarSocket}; connected=${s.connected}`)
+    if (s.connected) {
+      facts.sidecar_state = "connected"
+      push("sidecar", "pass", `reachable at ${sidecarSocket}; connected to WhatsApp`)
+    } else if (s.paired === false) {
+      // The sidecar answers and no device is linked: the link is missing, so
+      // the repair is a pairing, not a restart.
+      facts.sidecar_state = "up"
+      push(
+        "sidecar",
+        "warn",
+        `reachable at ${sidecarSocket} but no device is linked; the sidecar is fine, the phone link is missing. Next: ${NEXT_PAIR}`,
+      )
+    } else {
+      facts.sidecar_state = "up"
+      push(
+        "sidecar",
+        "warn",
+        `reachable at ${sidecarSocket} but WhatsApp is not connected; the sidecar is fine, the phone link is not. Next: ${NEXT_SIDECAR_RESTART}`,
+      )
+    }
   } catch (e) {
-    push("sidecar", "warn", `unreachable at ${sidecarSocket} (${e instanceof Error ? e.message : String(e)})`)
+    facts.sidecar_error = e instanceof Error ? e.message : String(e)
+    facts.sidecar_state = "unreachable"
+    if (!facts.sidecar_socket_exists) {
+      const holderNote = holder
+        ? `; the sidecar process ${holder.pid} is alive and still holds it, but the path was unlinked`
+        : ""
+      push(
+        "sidecar",
+        "warn",
+        `socket file missing at ${sidecarSocket}${holderNote} (${facts.sidecar_error}); nothing can reach the sidecar. Next: ${NEXT_SIDECAR_RESTART}`,
+      )
+    } else {
+      push(
+        "sidecar",
+        "warn",
+        `socket file exists at ${sidecarSocket} but nothing answers on it (stale socket): ${facts.sidecar_error}. Next: ${NEXT_SIDECAR_RESTART}`,
+      )
+    }
   }
 
-  // session.db
+  // session.db: the file holds the device keys, and its directory must not be
+  // traversable by anyone else.
   const dbMode = modeOf(sessionDb)
   const dbExists = existsSync(sessionDb)
+  const dbDirMode = modeOf(sessionDbDir)
   const onboarded = loadOnboard(stateDir) !== null
+  const dbWide = dbMode !== null && (dbMode & 0o077) !== 0
+  const dbDirWide = dbDirMode !== null && (dbDirMode & 0o077) !== 0
   if (!dbExists) {
-    push("session_db", onboarded ? "fail" : "warn", onboarded ? `${sessionDb} missing but onboard.json exists` : `${sessionDb} missing; not paired yet`)
+    push(
+      "session_db",
+      onboarded ? "fail" : "warn",
+      onboarded
+        ? `${sessionDb} is missing but onboard.json exists; the device keys are gone. Next: ${NEXT_PAIR_FORCE}`
+        : `${sessionDb} does not exist yet; not paired. Next: ${NEXT_PAIR}`,
+    )
   } else {
-    const open = dbMode !== null && (dbMode & 0o077) !== 0
-    push("session_db", open ? "warn" : "pass", `${sessionDb} present, mode ${(dbMode ?? 0).toString(8)}${open ? " (group/other accessible)" : ""}`)
+    const dirNote = dbDirMode === null ? "dir missing" : `dir ${sessionDbDir} mode ${dbDirMode.toString(8)}`
+    // SQLite writes the same keys into its -wal and -shm siblings, so those
+    // have to be private too.
+    const siblings = [sessionDb + "-wal", sessionDb + "-shm"]
+      .map((p) => {
+        const m = modeOf(p)
+        if (m === null) return null
+        if ((m & 0o077) === 0) return null
+        return `${p} mode ${m.toString(8)}`
+      })
+      .filter((s): s is string => s !== null)
+    const detail =
+      `${sessionDb} present, mode ${(dbMode ?? 0).toString(8)}` +
+      (dbWide ? " (group/other accessible)" : "") +
+      `; ${dirNote}` +
+      (dbDirWide ? " (group/other accessible)" : "") +
+      (siblings.length > 0 ? `; ${siblings.join("; ")}` : "")
+    if (dbWide || dbDirWide || siblings.length > 0) {
+      push(
+        "session_db",
+        "warn",
+        `${detail}. The sidecar tightens these modes when it opens the store. Next: ${NEXT_SIDECAR_RESTART}`,
+      )
+    } else {
+      push("session_db", "pass", detail)
+    }
   }
 
   // onboard identity pinned
@@ -207,7 +354,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   if (ob) {
     push("onboard", "pass", `linkedAt ${ob.linkedAt}; identity pinned (${ob.identity.browser} on ${ob.identity.os})`)
   } else {
-    push("onboard", "warn", "no onboard.json; run wa pair")
+    push("onboard", "warn", `no onboard.json. Next: ${NEXT_PAIR}`)
   }
 
   // device state
@@ -216,19 +363,30 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
 
   // warmup
   const warm = warmupStatus(stateDir, now())
-  push("warmup", warm.sendAllowed ? "pass" : "warn", warm.reason)
+  push(
+    "warmup",
+    warm.sendAllowed ? "pass" : "warn",
+    warm.sendAllowed
+      ? warm.reason
+      : `${warm.reason}; sending stays blocked until the warmup ends. Next: \`wa status\` shows when sending unlocks`,
+  )
 
   // versions
-  const version = opts.version ?? process.env.WA_VERSION ?? "dev"
+  const version = opts.version ?? waVersion()
   push("versions", "pass", `wa=${version} node=${process.version}`)
 
   // audit log size
   const auditMode = modeOf(auditPath)
   if (auditMode === null) {
-    push("audit_log", "warn", `${auditPath} does not exist yet`)
+    push("audit_log", "warn", `${auditPath} does not exist yet. Next: ${NEXT_DAEMON_START}`)
   } else {
     const size = statSync(auditPath).size
-    push("audit_log", size > AUDIT_WARN_BYTES ? "warn" : "pass", `${auditPath} ${size} bytes${size > AUDIT_WARN_BYTES ? " (over 20MB)" : ""}`)
+    push(
+      "audit_log",
+      size > AUDIT_WARN_BYTES ? "warn" : "pass",
+      `${auditPath} ${size} bytes${size > AUDIT_WARN_BYTES ? " (over 20MB)" : ""}` +
+        (size > AUDIT_WARN_BYTES ? `. Next: rotate the log (mv ${auditPath} ${auditPath}.1)` : ""),
+    )
   }
 
   return {

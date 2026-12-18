@@ -64,7 +64,13 @@ test("status: JSON lines when piped, sends auth token", async () => {
     const res = await runCli(["status"], { WA_SOCKET: hub.path, WA_TOKEN: TOKEN })
     assert.equal(res.code, 0)
     const parsed = JSON.parse(res.stdout)
-    assert.deepEqual(parsed, { connected: true, send_allowed: true, profile: "reader", loggedOut: false })
+    assert.deepEqual(parsed, {
+      connected: true,
+      send_allowed: true,
+      profile: "reader",
+      loggedOut: false,
+      sidecar: "connected",
+    })
     assert.equal(hub.requests[0]?.method, "status")
     assert.equal(hub.requests[0]?.auth, TOKEN)
   })
@@ -82,6 +88,7 @@ test("status: JSON includes loggedOut and action when the device was logged out"
       send_allowed: false,
       profile: "default",
       loggedOut: true,
+      sidecar: "up",
       action: "unlink the device on your phone, then run `wa pair` again",
     })
   })

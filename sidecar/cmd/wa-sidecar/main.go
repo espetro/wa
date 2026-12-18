@@ -33,6 +33,8 @@ func main() {
 		os.Exit(serve(os.Args[2:]))
 	case "pair":
 		os.Exit(pair(os.Args[2:]))
+	case "linked":
+		os.Exit(linked(os.Args[2:]))
 	case "version", "--version", "-v":
 		fmt.Println(sidecar.Version)
 		os.Exit(0)
@@ -51,8 +53,32 @@ func usage() {
 
   wa-sidecar serve   [--socket path] [--session-db path] [--allow-send] [--debug]
   wa-sidecar pair    --phone +15550000001 [--session-db path] [--qr]
+  wa-sidecar linked  [--session-db path]
   wa-sidecar version
 `)
+}
+
+// linked reports whether the session store holds a linked device. It never
+// talks to WhatsApp: it only reads the store, so it is safe to run right
+// after a pairing.
+func linked(args []string) int {
+	fs := flag.NewFlagSet("linked", flag.ExitOnError)
+	sessionDB := fs.String("session-db", sidecar.DefaultSessionDB(), "whatsmeow session.db path")
+	_ = fs.Parse(args)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	state, err := sidecar.LinkedState(ctx, *sessionDB)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "wa-sidecar linked: %v\n", err)
+		return 1
+	}
+	if !state.Linked {
+		fmt.Println("not linked")
+		return 1
+	}
+	fmt.Printf("linked %s\n", state.DeviceID)
+	return 0
 }
 
 func serve(args []string) int {

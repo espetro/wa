@@ -19,11 +19,32 @@ export function socketPath(): string {
   return sidecarSocketPath()
 }
 
+/**
+ * The sidecar did not answer: the socket path is gone, or nothing listens on
+ * it. A protocol error is not this: the sidecar answered and said no.
+ */
+export class SidecarUnreachableError extends Error {
+  readonly unreachable = true
+  constructor(message: string) {
+    super(message)
+    this.name = "SidecarUnreachableError"
+  }
+}
+
 export interface WaSidecarOptions {
   path?: string // unix socket path; default socketPath()
   timeoutMs?: number // per-request timeout; default 15000
   reconnectBaseMs?: number // first backoff; default 1000
   reconnectMaxMs?: number // backoff cap; default 30000
+  /** Extra attempts when the socket does not answer; default 2. */
+  retryAttempts?: number
+  /** Delay between those attempts; default 250ms. */
+  retryDelayMs?: number
+  /**
+   * Called when a connection attempt finds no sidecar on the socket. The hub
+   * uses it to start a sidecar again when the one it had is gone.
+   */
+  onUnreachable?: (error: Error) => void | Promise<void>
 }
 
 // Wire shapes (snake_case), all fields optional: the sidecar omits empties.
@@ -105,7 +126,7 @@ class Conn {
       const fail = (error: Error) => {
         this.connecting = null
         sock.destroy()
-        reject(error)
+        reject(new SidecarUnreachableError(error.message))
       }
       sock.once("error", fail)
       sock.once("connect", () => {
@@ -304,6 +325,15 @@ function backoffDelay(baseMs: number, attempt: number): number {
   return Math.round(exp * (0.75 + Math.random() * 0.5))
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** True when the error means "the sidecar did not answer". */
+export function isUnreachable(e: unknown): boolean {
+  return e instanceof SidecarUnreachableError || (e instanceof Error && e.message.startsWith("connect "))
+}
+
 export class WaSidecar implements NetworkPort {
   readonly id = "wa"
 
@@ -311,6 +341,9 @@ export class WaSidecar implements NetworkPort {
   private timeoutMs: number
   private baseMs: number
   private maxMs: number
+  private retryAttempts: number
+  private retryDelayMs: number
+  private onUnreachable: ((error: Error) => void | Promise<void>) | null
   private req: Conn | null = null
   private conns = new Set<Conn>()
   private closed = false
@@ -322,17 +355,51 @@ export class WaSidecar implements NetworkPort {
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.baseMs = opts.reconnectBaseMs ?? 1_000
     this.maxMs = opts.reconnectMaxMs ?? 30_000
+    this.retryAttempts = opts.retryAttempts ?? 2
+    this.retryDelayMs = opts.retryDelayMs ?? 250
+    this.onUnreachable = opts.onUnreachable ?? null
   }
 
-  private request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  /**
+   * One request to the sidecar.
+   *
+   * A socket that does not answer is retried: the sidecar may be restarting,
+   * or its socket file may have been re-created a moment ago. Every attempt
+   * re-dials the path, so the adapter recovers on its own once the sidecar is
+   * back. A protocol error is not retried: the sidecar answered.
+   */
+  private async request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     if (this.closed) {
-      return Promise.reject(new Error("adapter closed"))
+      throw new Error("adapter closed")
     }
-    if (!this.req) {
-      this.req = new Conn(this.path, this.timeoutMs)
-      this.conns.add(this.req)
+    const attempts = this.retryAttempts + 1
+    let last: unknown
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        if (!this.req) {
+          this.req = new Conn(this.path, this.timeoutMs)
+          this.conns.add(this.req)
+        }
+        return await this.req.call(method, params)
+      } catch (e) {
+        last = e
+        if (!isUnreachable(e)) throw e
+        // The connection is gone: drop it so the next attempt re-dials the path.
+        this.dropRequestConn()
+        if (attempt < attempts - 1) {
+          await sleep(this.retryDelayMs * (attempt + 1))
+        }
+      }
     }
-    return this.req.call(method, params)
+    throw last instanceof Error ? last : new Error(String(last))
+  }
+
+  private dropRequestConn(): void {
+    const conn = this.req
+    this.req = null
+    if (!conn) return
+    this.conns.delete(conn)
+    conn.close()
   }
 
   async status(): Promise<NetworkStatus> {
@@ -340,9 +407,10 @@ export class WaSidecar implements NetworkPort {
       connected?: boolean
       send_allowed?: boolean
       logged_out?: boolean
+      paired?: boolean
     }
     const allowed = r.send_allowed === true
-    return {
+    const out: NetworkStatus = {
       connected: r.connected === true,
       capabilities: {
         send: allowed,
@@ -353,6 +421,11 @@ export class WaSidecar implements NetworkPort {
       // re-pairs on its own, so the state has to reach the surfaces.
       loggedOut: r.logged_out === true,
     }
+    // Paired is a different fact from connected: the store holds a linked
+    // device, but the link may be down right now. A sidecar that does not
+    // report it leaves the fact unknown, not false.
+    if (typeof r.paired === "boolean") out.paired = r.paired
+    return out
   }
 
   async chats(opts: { limit?: number } = {}): Promise<ChatSummary[]> {
@@ -454,8 +527,15 @@ export class WaSidecar implements NetworkPort {
           attempt = 0
           q.push({ type: "connection", connected: true })
           await conn.waitClosed
-        } catch {
+        } catch (e) {
           // connect or subscribe failed; fall through to backoff
+          if (isUnreachable(e) && this.onUnreachable) {
+            try {
+              await this.onUnreachable(e instanceof Error ? e : new Error(String(e)))
+            } catch {
+              // the hook is best effort: the loop keeps retrying anyway
+            }
+          }
         } finally {
           conn.close()
           this.conns.delete(conn)

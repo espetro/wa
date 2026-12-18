@@ -43,6 +43,8 @@ export interface NetworkStatus {
   capabilities: NetworkCapabilities
   /** True when WhatsApp logged this device out; wa never re-pairs on its own. */
   loggedOut?: boolean
+  /** True when the session store holds a linked device. */
+  paired?: boolean
 }
 
 /** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */

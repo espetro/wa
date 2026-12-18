@@ -42,6 +42,9 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 | Profiles | `$XDG_CONFIG_HOME/wa/profiles.json`, else `~/.config/wa/profiles.json` |
 | Audit log | `$XDG_STATE_HOME/wa/audit.jsonl`, else `~/.local/state/wa/audit.jsonl` |
 | Extracted sidecar | `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar`, else `~/.local/state/wa/bin/<sha16>/wa-sidecar` |
+| Sidecar pid | `$XDG_STATE_HOME/wa/sidecar.pid`, else `~/.local/state/wa/sidecar.pid` |
+
+The session database holds the device keys. It is created 0600 inside a 0700 directory, and the SQLite siblings (`-wal`, `-shm`) are private too, because the umask is what keeps them private while SQLite creates them.
 
 `WA_SOCKET`, `WA_SIDECAR_SOCKET`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override the defaults. `wa migrate` copies a legacy whatsapp-tui session into wa's directory on request, and refuses to overwrite an existing one without `--force`.
 
@@ -53,6 +56,16 @@ Two rules, both enforced in code:
 2. The hub only stops a sidecar it spawned itself.
 
 `wa sidecar start` will not kill a sidecar it did not start either. This keeps a separately managed sidecar usable and stops two `wa` processes from fighting over one socket.
+
+The sidecar that wa spawns is recorded in `sidecar.pid` in the state directory. The pid alone is not proof: `wa sidecar stop` and `wa sidecar restart` check that the process is a `wa-sidecar serve` on our socket before they signal it. A pid that was recycled, or a sidecar of another installation, is reported with the command to stop it by hand and is never signalled.
+
+## The socket can vanish
+
+The socket lives in the per-user temporary directory, and the operating system purges that directory from time to time. The purge unlinks the socket file while the sidecar keeps running: both processes look healthy and every connect fails with `ENOENT`.
+
+The sidecar owns its socket path. It checks the path every second and re-creates it when the file is gone, and it does not unlink the path of the listener that replaced it. The hub re-dials the path on every request that finds nothing listening, so it recovers by itself once the socket is back.
+
+`wa status` and the MCP `wa_status` tool report the sidecar as `connected`, `up` (the sidecar answers but WhatsApp is not linked) or `unreachable` (nothing answers), with the reason and the command that repairs it. `wa doctor` does the same per check, and every WARN and FAIL line ends with the command that fixes it. See `docs/SOCKET-PATH.md` for why the socket still lives in the temporary directory and what a move would take.
 
 ## Agent permissions
 

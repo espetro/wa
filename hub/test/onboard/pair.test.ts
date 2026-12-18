@@ -320,3 +320,57 @@ test("runPair binary missing surfaces a clean failure", async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("runPair verifies the link through the sidecar, not through the exit code", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake-session-bytes")
+    const { spawn } = fakeSpawn({ out: ["success"] })
+
+    // The pair process exited with 0 but the store holds no device.
+    let res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      force: true,
+      linkCheck: async () => ({ linked: false, detail: "not linked" }),
+    })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /no linked device/)
+    assert.match(res.message, /wa doctor/)
+
+    // The store holds a device: the pair really linked.
+    res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      force: true,
+      linkCheck: async () => ({ linked: true, detail: "linked 1555@s.whatsapp.net" }),
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.message, "paired")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair refusal names the session path and points at wa doctor", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({ stateDir: dir, sessionDb, spawn })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /wa doctor/)
+    assert.ok(res.message.includes(sessionDb), `the refusal must name ${sessionDb}`)
+    assert.match(res.message, /--force/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
