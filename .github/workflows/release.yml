@@ -421,11 +421,12 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           # The script stores every tarball with a single `wa` at mode 0755
-          # and stages exactly the ten published assets in release/. The
+          # and stages exactly the seven published assets in release/. The
           # staged binaries come out of download-artifact without an
           # executable bit, and mise extracts the stored mode as it is, so
           # the mode has to be set before tarring. The raw binaries stay in
-          # dist/ and are never attached.
+          # dist/ and are never attached. The installers live in the repo
+          # and are not published assets, so they are not staged either.
           scripts/package-release-assets.sh dist release "$VERSION"
 
       - name: Assert the published asset set
@@ -478,8 +479,10 @@ jobs:
             exit 1
           fi
           # Validate the bytes we attach, and prove they are the reviewed ones.
-          sh -n release/install.sh
-          shellcheck release/install.sh
+          # The installer is not a published asset: it lives in the repo, so
+          # it is validated from the repo root against the staged archives.
+          sh -n install.sh
+          shellcheck install.sh
           python3 -m http.server 18765 --bind 127.0.0.1 --directory release >/tmp/wa-http.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -500,7 +503,7 @@ jobs:
             exit 1
           fi
           work="$(mktemp -d)"
-          if ! PATH="/usr/bin:/bin" sh release/install.sh \
+          if ! PATH="/usr/bin:/bin" sh install.sh \
             --version "$VERSION" \
             --base-url "http://127.0.0.1:18765" \
             --download-only \
@@ -541,7 +544,7 @@ jobs:
             exit 1
           fi
           echo "::notice::downloaded and verified $name"
-          if PATH="/usr/bin:/bin" sh release/install.sh \
+          if PATH="/usr/bin:/bin" sh install.sh \
             --version "$VERSION" \
             --base-url "http://127.0.0.1:18765" \
             --libc bogus \
