@@ -2,7 +2,7 @@
 
 All notable changes to `wa` are recorded here.
 
-## Unreleased
+## 0.2.0 (2026-12-19)
 
 The release that brings Windows along, moves the transport to one shape everywhere, and gives the interface and the agents the parts they were missing.
 
