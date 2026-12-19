@@ -1,7 +1,7 @@
 // Dev tool: preview the real wa TUI in a browser, against SYNTHETIC fixture data only.
 //
-//   node scripts/tui-web.ts [--port 5273] [--cols 120] [--rows 36] [--lang es] [--health ready|cycle|<state>]
-//   env: WA_PREVIEW_PORT, WA_PREVIEW_COLS, WA_PREVIEW_ROWS, WA_LANG, WA_PREVIEW_HEALTH
+//   node scripts/tui-web.ts [--port 5273] [--cols 120] [--rows 36] [--lang es] [--health ready|cycle|<state>] [--now <ms>] [--fixture default|hostile|empty]
+//   env: WA_PREVIEW_PORT, WA_PREVIEW_COLS, WA_PREVIEW_ROWS, WA_LANG, WA_PREVIEW_HEALTH, WA_PREVIEW_NOW, WA_PREVIEW_FIXTURE
 //   GET /health?state=<state> switches the fake client health live (see docs/PREVIEW.md)
 //
 // The TUI runs inside createTestApp (as test/tui/tui.test.ts does) against the tests' fake hub on a
@@ -17,7 +17,13 @@ import { createTestApp } from "tui"
 import { createTui } from "../src/tui/main.ts"
 import { HEALTH_STATES, type HealthState } from "../src/health.ts"
 import { TUI_TOKEN, startFakeHubExt } from "../test/tui/fake-hub-ext.ts"
-import { fixtureOptions } from "../test/tui/fixture.ts"
+import { emptyFixtureOptions, fixtureOptions, hostileFixtureOptions } from "../test/tui/fixture.ts"
+
+const FIXTURES: Record<string, (nowMs?: number) => ReturnType<typeof fixtureOptions>> = {
+  default: fixtureOptions,
+  hostile: hostileFixtureOptions,
+  empty: emptyFixtureOptions,
+}
 
 // Structural guard: nothing live can be reached through the environment, even if it is set.
 for (const key of Object.keys(process.env)) {
@@ -40,6 +46,18 @@ let COLS = int(arg("cols") ?? process.env["WA_PREVIEW_COLS"], 120, 20, 400)
 let ROWS = int(arg("rows") ?? process.env["WA_PREVIEW_ROWS"], 36, 4, 200)
 const LANG = arg("lang")
 const HEALTH_ARG = arg("health") ?? process.env["WA_PREVIEW_HEALTH"] ?? "ready"
+const NOW_ARG = arg("now") ?? process.env["WA_PREVIEW_NOW"]
+const FIXTURE_NOW = NOW_ARG !== undefined ? Number(NOW_ARG) : undefined
+if (FIXTURE_NOW !== undefined && !Number.isFinite(FIXTURE_NOW)) {
+  process.stderr.write(`unknown --now ${NOW_ARG}\n`)
+  process.exit(2)
+}
+const FIXTURE_NAME = arg("fixture") ?? process.env["WA_PREVIEW_FIXTURE"] ?? "default"
+const fixtureFor = FIXTURES[FIXTURE_NAME]
+if (!fixtureFor) {
+  process.stderr.write(`unknown --fixture ${FIXTURE_NAME}; use ${Object.keys(FIXTURES).join(", ")}\n`)
+  process.exit(2)
+}
 const isState = (v: string | null | undefined): v is HealthState => HEALTH_STATES.includes(v as HealthState)
 if (HEALTH_ARG !== "cycle" && !isState(HEALTH_ARG)) {
   process.stderr.write(`unknown --health ${HEALTH_ARG}; use cycle or one of ${HEALTH_STATES.join(", ")}\n`)
@@ -50,7 +68,7 @@ if (HEALTH_ARG !== "cycle" && !isState(HEALTH_ARG)) {
 const CELL = "\uE000"
 const CELL_END = "\uE002"
 
-const hub = await startFakeHubExt({ ...fixtureOptions(), health: isState(HEALTH_ARG) ? HEALTH_ARG : "ready" })
+const hub = await startFakeHubExt({ ...fixtureFor(FIXTURE_NOW), health: isState(HEALTH_ARG) ? HEALTH_ARG : "ready" })
 const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN, healthPollMs: 500 })
 const app = createTestApp({
   columns: COLS,
@@ -306,6 +324,8 @@ const server = http.createServer((req, res) => {
           COLS = int(String(msg["cols"]), COLS, 20, 400)
           ROWS = int(String(msg["rows"]), ROWS, 4, 200)
           app.resize(COLS, ROWS)
+        } else if (url.pathname === "/drop") {
+          hub.dropConnections()
         }
       } catch (e) {
         process.stderr.write("input error: " + String(e) + "\n")
