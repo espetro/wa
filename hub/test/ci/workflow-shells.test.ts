@@ -131,3 +131,28 @@ ${body}`,
   assert.equal(result.code, 1, result.out)
   assert.match(result.out, /does not run the body of/)
 })
+
+test("a proof that runs the release body and checks nothing fails the gate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-shell-gate-"))
+  writeFileSync(join(dir, "release.yml"), FIXED_WINDOWS)
+  writeFileSync(
+    join(dir, "ci.yml"),
+    `name: ci
+on:
+  push:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Compute the release version, as the release job runs it
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          Write-Host $version
+`,
+  )
+
+  const result = runGate([dir])
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /and nothing else/)
+})

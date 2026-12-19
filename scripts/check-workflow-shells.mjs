@@ -258,10 +258,15 @@ if (releaseFile && ciFile) {
           `so it proves nothing about the runner the release uses.`,
       )
     }
-    if (release && proof.step.run !== release.step.run) {
+    if (release && !proof.step.run.includes(release.step.run)) {
       problems.push(
         `${ciFile}:${proof.step.line}: the step "${PROOF_VERSION_STEP}" does not run the body of "${RELEASE_VERSION_STEP}". ` +
-          `The release body is what the tag runs, so the two have to be the same text.`,
+          `The release body is what the tag runs, so the proof has to contain it.`,
+      )
+    } else if (release && proof.step.run.length <= release.step.run.length) {
+      problems.push(
+        `${ciFile}:${proof.step.line}: the step "${PROOF_VERSION_STEP}" runs the body of "${RELEASE_VERSION_STEP}" and nothing else. ` +
+          `It has to check what the body wrote, or it proves nothing.`,
       )
     }
   }

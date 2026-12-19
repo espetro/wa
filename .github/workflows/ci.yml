@@ -696,14 +696,18 @@ jobs:
       # from a step that runs under PowerShell, because that is the runner's
       # default shell here. This job runs that exact body on this runner, so
       # the shape is proved before a tag exists instead of after one. The
-      # workflow shell gate holds the two bodies together: they have to be
-      # the same text, or the gate fails.
+      # workflow shell gate holds the two bodies together: the proof has to
+      # contain the release body, or the gate fails.
       - name: Compute the release version, as the release job runs it
         shell: pwsh
         env:
-          GITHUB_REF_NAME: v9.9.9
           GITHUB_ENV: ${{ runner.temp }}/release-version.env
         run: |
+          # The runner does not let a workflow overwrite GITHUB_REF_NAME, so
+          # the ref name is set here, before the release body reads it. The
+          # check is in this step too: the runner reads the environment file
+          # and deletes it when the step ends.
+          $env:GITHUB_REF_NAME = "v9.9.9"
           $ErrorActionPreference = "Stop"
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           if ([string]::IsNullOrWhiteSpace($version)) {
@@ -712,12 +716,6 @@ jobs:
           [System.IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`nWA_VERSION=$version`n")
           Write-Host "the release version is $version"
 
-      - name: The release version step wrote both variables, without a BOM
-        shell: pwsh
-        env:
-          GITHUB_ENV: ${{ runner.temp }}/release-version.env
-        run: |
-          $ErrorActionPreference = "Stop"
           $bytes = [System.IO.File]::ReadAllBytes($env:GITHUB_ENV)
           if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
             throw "the environment file starts with a BOM, so the version would arrive with a stray character"
