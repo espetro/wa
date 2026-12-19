@@ -16,6 +16,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 .EXAMPLE
 .\install.ps1 -InstallDir C:\Tools\wa
+
+.EXAMPLE
+irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex
 #>
 [CmdletBinding()]
 param(

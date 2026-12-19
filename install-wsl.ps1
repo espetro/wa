@@ -16,6 +16,9 @@ powershell -ExecutionPolicy Bypass -File .\install-wsl.ps1
 
 .EXAMPLE
 .\install-wsl.ps1 -Distro Ubuntu -InstallDir /usr/local/bin
+
+.EXAMPLE
+irm https://raw.githubusercontent.com/espetro/wa/main/install-wsl.ps1 | iex
 #>
 [CmdletBinding()]
 param(

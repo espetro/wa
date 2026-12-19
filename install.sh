@@ -2,7 +2,7 @@
 # Install wa (macOS and Linux) from a GitHub release archive.
 #
 # Usage:
-#   curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
 #   sh install.sh [--version 0.1.0] [--install-dir ~/.local/bin] [--base-url URL]
 #
 # The installer verifies the SHA-256 checksum before installing anything and
