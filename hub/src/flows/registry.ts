@@ -1657,7 +1657,7 @@ const runtimeFlows: FlowDefinition[] = [
       { module: "hub/src/cli/main.ts", exports: ["run"], note: "The wa sidecar restart command." },
     ],
     gaps: [
-      "The sidecar in this repo does not answer the health method yet, so the verification after a restart only knows whether the sidecar is connected, not which state it is in.",
+      "A sidecar binary from before the health method can only be checked for connected or not, and the restart marks that result degraded; the sidecar in this repo answers the health method, so the verification knows which state it is in.",
       "The rollback has something to restore only when a different binary was installed; a restart with the same binary reports the failure and leaves the binary in place.",
     ],
   },

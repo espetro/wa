@@ -39,7 +39,7 @@ Four things carry the flows.
 
 **Message** is one item in a chat. wa models every message as the same thing, a body of text plus a flag for what kind of message it is, so a reader never has to know the difference to read a chat. The kinds differ in how much of them wa carries.
 
-The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Eight of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
+The pattern in that table is worth stating plainly: what the sidecar knows and what the wire carries are not the same thing. Four of the eleven kinds lose information between the sidecar and the hub, because the sidecar holds something the wire does not carry. A poll arrives with its name but not with its options and votes, and a forwarded, an edited and a revoked message arrives without the flag that says so. The other kinds lose something else, and the two are worth keeping apart. Plain text is carried end to end and is not interpreted, so its markdown stays literal characters. An image, a voice note, a document and a sticker arrive as a tag in the text plus a media flag, because wa never fetches the file. A reaction is not a message kind on the wire at all: it arrives as its own event with the emoji, the chat, the message it answers and who sent it. Closing the wire gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
 
 **Daemon** is the wa process that serves the hub. It owns the endpoint the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the endpoint is silent), starting (the process is up, the endpoint is not yet), running (the endpoint answers), running but the sidecar is unreachable (the endpoint answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
 
@@ -1633,7 +1633,7 @@ Implemented by:
 
 What is missing:
 
-- The sidecar in this repo does not answer the health method yet, so the verification after a restart only knows whether the sidecar is connected, not which state it is in.
+- A sidecar binary from before the health method can only be checked for connected or not, and the restart marks that result degraded; the sidecar in this repo answers the health method, so the verification knows which state it is in.
 - The rollback has something to restore only when a different binary was installed; a restart with the same binary reports the failure and leaves the binary in place.
 
 ### `runtime.logged-out-device` Notice that the device was logged out
