@@ -46,6 +46,16 @@ jobs:
             exit 1
           fi
           echo "the tag ${GITHUB_REF_NAME} matches the VERSION file (${declared})"
+      # The release workflow itself has to be runnable: a step that reads
+      # bash under a runner that runs PowerShell dies in the middle of a
+      # release, and the v0.2.0 release died that way. The same gate runs on
+      # every pull request, so this is the second place the shape is proved.
+      - name: Install node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: the workflow shell gate
+        run: node scripts/check-workflow-shells.mjs
 
   # Linux binaries are built and smoke-tested on Ubuntu. The arm64 binary is
   # format-checked only (no arm64 runner here); x64 gnu and musl run the full
@@ -313,11 +323,22 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: sidecar/go.sum
 
+      # This step runs under PowerShell, because that is the runner's default
+      # shell on Windows and a bash body dies on its first line there. The
+      # version file is appended without a BOM: a BOM would ride into the
+      # first line and the version would arrive with a stray character in the
+      # asset name. The pull request workflow runs this exact body on the same
+      # runner, so the shape is proved before a tag exists.
       - name: Compute the release version
+        shell: pwsh
         run: |
-          set -euo pipefail
-          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          echo "WA_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          $ErrorActionPreference = "Stop"
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "GITHUB_REF_NAME is empty, so there is no release version to write"
+          }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`nWA_VERSION=$version`n")
+          Write-Host "the release version is $version"
 
       - name: Install pnpm
         run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
