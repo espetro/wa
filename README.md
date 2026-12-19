@@ -160,7 +160,7 @@ The hub daemon owns the session, permissions, SendGuard, and the only store. The
 
 ## Documentation
 
-- [CHANGELOG.md](CHANGELOG.md): what shipped in v0.1.0 and known limits
+- [CHANGELOG.md](CHANGELOG.md): what shipped and known limits
 - [docs/INSTALL.md](docs/INSTALL.md): installers, manual checksum verification, WSL2, upgrades, and source builds
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): hub, sidecar, and state layout
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): hub protocol

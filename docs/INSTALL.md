@@ -30,7 +30,7 @@ Options:
 | `-v`, `--version <ver>` | `0.2.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
 | `-d`, `--install-dir <dir>` | `~/.local/bin` (or `WA_INSTALL_DIR`) | Where to write the `wa` binary. Must be writable by you; `sudo` is never used. |
 | `--base-url <url>` | `https://github.com/espetro/wa/releases/download/v<ver>` (or `WA_BASE_URL`) | Mirror or local fixture URL. |
-| `--libc gnu\|musl` | Auto-detected (or `WA_LIBC`) | Linux libc selection. `linux-arm64` has no musl build in v0.2.0. |
+| `--libc gnu\|musl` | Auto-detected (or `WA_LIBC`) | Linux libc selection. `linux-arm64` has no musl build. |
 | `--download-only` | off | Download and verify the archive, save it, and exit without installing. |
 
 To install a pinned version non-interactively:
