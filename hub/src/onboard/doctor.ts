@@ -5,6 +5,15 @@
 // Every WARN and FAIL line ends with the exact command that repairs it. A
 // diagnostic that only says "something is wrong" costs the owner a round
 // trip; the doctor has to name the problem and the way out.
+//
+// The device line is decided by the live link state, not by the record of a
+// link that happened once. An onboard.json says that this install was
+// onboarded; it does not say that the device is linked right now, and it
+// stays true after WhatsApp logs the device out. The live facts are the
+// `paired` and `logged_out` the hub reports, and the sidecar's own answer
+// when the hub cannot be reached. Every other line has to agree with them:
+// a doctor that says "linked" on one line and "no device is linked" on the
+// next has not told the owner anything.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { chmodSecure, currentPlatform, isWindows } from "../platform.ts"
@@ -64,6 +73,12 @@ export interface DoctorFacts {
   send_allowed: boolean
   /** True when WhatsApp logged this device out. */
   logged_out: boolean
+  /**
+   * The live link state of the device: true when a device is linked right
+   * now, false when the store holds no linked device, and null when nothing
+   * knows, because the hub and the sidecar did not answer.
+   */
+  paired: boolean | null
   /** The sidecar state: connected, up (but not linked), unreachable or unknown. */
   sidecar_state: "connected" | "up" | "unreachable" | "unknown"
   /** Where the session database really lives. */
@@ -84,6 +99,23 @@ export interface DoctorReport {
   warmup: WarmupStatus
 }
 
+/**
+ * The fields the doctor reads from the hub's status reply.
+ *
+ * The reply carries more than this, the profile and the reason and the
+ * action among them, so the shape keeps an index signature: the doctor
+ * reads four named fields and ignores the rest. Naming them keeps the
+ * reads typed, which is what keeps the compiled binary on the static
+ * tier: a property read off an untyped record is a dynamic read.
+ */
+export interface HubStatusFacts {
+  connected?: boolean
+  send_allowed?: boolean
+  logged_out?: boolean
+  paired?: boolean
+  [key: string]: unknown
+}
+
 export interface DoctorOptions {
   stateDir?: string
   /** The hub's endpoint file. Default: `$WA_HUB_ADDR`, else `<state dir>/hub.addr`. */
@@ -99,8 +131,8 @@ export interface DoctorOptions {
   /** The platform the checks run for; defaults to the host's. */
   platform?: string
   /** Injectable probes; tests substitute fakes. */
-  hubProbe?: (endpoint: string, token: string | null) => Promise<Record<string, unknown>>
-  sidecarProbe?: (endpoint: string) => Promise<{ connected: boolean; paired?: boolean }>
+  hubProbe?: (endpoint: string, token: string | null) => Promise<HubStatusFacts>
+  sidecarProbe?: (endpoint: string) => Promise<{ connected: boolean; paired?: boolean; loggedOut?: boolean }>
   /** The endpoint probe; tests substitute fakes. */
   endpointProbe?: (path: string) => Promise<EndpointState>
   /** The sidecar endpoint probe; tests substitute fakes. */
@@ -109,33 +141,91 @@ export interface DoctorOptions {
   sidecarHolderProbe?: (endpoint: string) => Promise<SidecarHolder | null>
 }
 
-/** What the doctor knows about the linked device. */
+/**
+ * What the doctor knows about the linked device.
+ *
+ * `paired` is the live fact: true when a device is linked right now, false
+ * when the session store holds no linked device, and null when nothing
+ * knows. `hasRecord` is the history: a session.db or an onboard.json is
+ * there, so this install was linked once and `wa pair` refuses to run
+ * without `--force`.
+ */
 export interface DeviceState {
   /** The hub reported a logged-out device. */
   loggedOut: boolean
   /** The hub answered, so the device state is known. */
   hubReachable: boolean
-  /** The device was paired at least once (onboard.json exists). */
-  paired: boolean
+  /** The live link state: true linked, false not linked, null unknown. */
+  paired: boolean | null
+  /** WhatsApp is connected to the sidecar right now; null when nothing knows. */
+  connected: boolean | null
+  /** A session.db or an onboard.json is there: the record of a link that happened once. */
+  hasRecord: boolean
+}
+
+/**
+ * The command that links a device on this machine.
+ *
+ * `wa pair` refuses to re-pair on its own when a session is there, so on an
+ * install that was linked before the command is `wa pair --force`. A doctor
+ * that names the refused command breaks its own rule: the last words of a
+ * WARN or a FAIL are the command that fixes it.
+ */
+export function pairCommand(hasRecord: boolean): string {
+  return hasRecord ? NEXT_PAIR_FORCE : NEXT_PAIR
+}
+
+/**
+ * The repair for a device that is not linked, in the words the doctor ends a
+ * line with. On an install that was linked before, the phone still shows the
+ * old device, so the human unlinks it there before wa links again.
+ */
+export function relinkRepair(hasRecord: boolean): string {
+  const command = pairCommand(hasRecord)
+  return hasRecord
+    ? `unlink the device on your phone, then run \`${command}\` again`
+    : `run \`${command}\``
 }
 
 /**
  * The device check.
  *
  * A logged-out device fails: WhatsApp dropped the link and wa never re-pairs
- * on its own, so only the user can fix it. A device that was never paired
- * warns. Everything else passes.
+ * on its own, so only the user can fix it. A device that is not linked warns,
+ * and the repair is a pairing. Only a live linked device passes. A device
+ * whose state nothing knows warns too, and says which component to look at.
  */
 export function deviceCheck(state: DeviceState): DoctorCheck {
+  const relink = relinkRepair(state.hasRecord)
   if (state.loggedOut) {
     return {
       name: "device",
       status: "fail",
-      detail: `WhatsApp logged this device out; wa never re-pairs on its own. Next: unlink the device on your phone, then run \`wa pair\` again`,
+      detail: `WhatsApp logged this device out; wa never re-pairs on its own. Next: ${relink}`,
     }
   }
-  if (!state.paired) {
-    return { name: "device", status: "warn", detail: `not paired yet. Next: ${NEXT_PAIR}` }
+  if (state.paired === false) {
+    // The link is gone. The record of the install may still be there, so the
+    // repair is a re-link and the command depends on what is on disk.
+    return {
+      name: "device",
+      status: "warn",
+      detail: state.hasRecord
+        ? `no device is linked right now; the link is gone. Next: ${relink}`
+        : `not paired yet. Next: ${relink}`,
+    }
+  }
+  if (state.paired === true && state.connected === false) {
+    // The device was paired, but WhatsApp is not connected through the
+    // sidecar: the store is fine and the link is not.
+    return {
+      name: "device",
+      status: "warn",
+      detail: `the device is paired but WhatsApp is not connected. Next: ${NEXT_SIDECAR_RESTART}`,
+    }
+  }
+  if (state.paired === true) {
+    return { name: "device", status: "pass", detail: "linked and not logged out" }
   }
   if (!state.hubReachable) {
     return {
@@ -144,7 +234,11 @@ export function deviceCheck(state: DeviceState): DoctorCheck {
       detail: `device state unknown; the hub is unreachable. Next: ${NEXT_DAEMON_START}`,
     }
   }
-  return { name: "device", status: "pass", detail: "linked and not logged out" }
+  return {
+    name: "device",
+    status: "warn",
+    detail: `device state unknown; the sidecar did not say whether a device is linked. Next: ${NEXT_SIDECAR_RESTART}`,
+  }
 }
 
 const AUDIT_WARN_BYTES = 20 * 1024 * 1024
@@ -157,20 +251,20 @@ function modeOf(path: string): number | null {
   }
 }
 
-function defaultHubProbe(endpoint: string, token: string | null): Promise<Record<string, unknown>> {
+function defaultHubProbe(endpoint: string, token: string | null): Promise<HubStatusFacts> {
   const client = new HubClient({ socket: endpoint, token: token ?? undefined })
   return client.call("status").then((r) => {
     client.close()
-    return r && typeof r === "object" ? (r as Record<string, unknown>) : {}
+    return r && typeof r === "object" ? (r as HubStatusFacts) : {}
   })
 }
 
-function defaultSidecarProbe(endpoint: string): Promise<{ connected: boolean; paired?: boolean }> {
+function defaultSidecarProbe(endpoint: string): Promise<{ connected: boolean; paired?: boolean; loggedOut?: boolean }> {
   // No retries: the doctor has to report the state now, not after a wait.
   const sc = new WaSidecar({ path: endpoint, timeoutMs: 2_000 })
   return sc
     .status()
-    .then((s) => ({ connected: s.connected, paired: s.paired }))
+    .then((s) => ({ connected: s.connected, paired: s.paired, loggedOut: s.loggedOut === true }))
     .finally(() => sc.close())
 }
 
@@ -279,6 +373,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     connected: false,
     send_allowed: false,
     logged_out: false,
+    paired: null,
     sidecar_state: "unknown",
     session_db: sessionDb,
     session_db_dir: sessionDbDir,
@@ -309,8 +404,10 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
 
   // hub reachable
   const hubProbe = opts.hubProbe ?? defaultHubProbe
+  let hubStatus: HubStatusFacts | null = null
   try {
     const status = await hubProbe(hubEndpoint, token)
+    hubStatus = status
     facts.hub_reachable = true
     facts.connected = status.connected === true
     facts.send_allowed = status.send_allowed === true
@@ -357,24 +454,77 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     )
   }
 
+  // The record of a link that happened once: the session database and the
+  // onboard.json. It is history, not state, and it does not say that a
+  // device is linked right now. It does decide which pairing command works:
+  // `wa pair` refuses to re-pair on its own when a session is there.
+  const dbMode = modeOf(sessionDb)
+  const dbExists = existsSync(sessionDb)
+  const dbDirMode = modeOf(sessionDbDir)
+  const onboarded = loadOnboard(stateDir) !== null
+  const hasRecord = dbExists || onboarded
+
   // sidecar: three different failures, three different repairs
   const sidecarProbe = opts.sidecarProbe ?? defaultSidecarProbe
   const holderProbe = opts.sidecarHolderProbe ?? sidecarHolder
   const holder = await holderProbe(sidecarEndpoint)
   facts.sidecar_pid = holder?.pid ?? null
+  let sidecarConnected: boolean | null = null
+  let sidecarPaired: boolean | null = null
+  let sidecarLoggedOut: boolean | null = null
+  let sidecarError: string | null = null
   try {
     const s = await sidecarProbe(sidecarEndpoint)
-    if (s.connected) {
-      facts.sidecar_state = "connected"
-      push("sidecar", "pass", `reachable at ${sidecarEndpoint}; connected to WhatsApp`)
-    } else if (s.paired === false) {
-      // The sidecar answers and no device is linked: the link is missing, so
-      // the repair is a pairing, not a restart.
+    sidecarConnected = s.connected === true
+    sidecarPaired = typeof s.paired === "boolean" ? s.paired : null
+    sidecarLoggedOut = s.loggedOut === undefined ? null : s.loggedOut
+  } catch (e) {
+    facts.sidecar_error = e instanceof Error ? e.message : String(e)
+    sidecarError = facts.sidecar_error
+  }
+
+  // The hub could not be reached, so the sidecar's own answer is the only
+  // source of the live state. It is the same state the hub would have
+  // reported, so the facts have to be the same too.
+  if (hubStatus === null && sidecarLoggedOut !== null) facts.logged_out = sidecarLoggedOut
+
+  // The live link state. The hub's status reply is the source, because the
+  // hub reads it from the sidecar; the sidecar's own answer is the fallback
+  // for when the hub could not be reached.
+  const hubPaired = typeof hubStatus?.paired === "boolean" ? hubStatus.paired : null
+  const hubConnected = typeof hubStatus?.connected === "boolean" ? hubStatus.connected : null
+  const connected = hubConnected !== null ? hubConnected : sidecarConnected
+  const paired = hubPaired !== null ? hubPaired : sidecarPaired !== null ? sidecarPaired : connected === true ? true : null
+  facts.paired = paired
+  // A device is live when it is paired and WhatsApp is connected through it.
+  const linked = paired === true && connected !== false
+
+  if (sidecarError === null) {
+    const loggedOut = facts.logged_out === true || sidecarLoggedOut === true
+    if (loggedOut) {
+      // The sidecar is fine; WhatsApp dropped the link. Saying "no device
+      // is linked" here would be true but vague, and the device line below
+      // says the sharper thing, so the two would read as two problems.
       facts.sidecar_state = "up"
       push(
         "sidecar",
         "warn",
-        `reachable at ${sidecarEndpoint} but no device is linked; the sidecar is fine, the phone link is missing. Next: ${NEXT_PAIR}`,
+        `reachable at ${sidecarEndpoint} but WhatsApp logged this device out; the sidecar is fine, the link is gone. ` +
+          `Next: ${relinkRepair(hasRecord)}`,
+      )
+    } else if (sidecarConnected === true) {
+      facts.sidecar_state = "connected"
+      push("sidecar", "pass", `reachable at ${sidecarEndpoint}; connected to WhatsApp`)
+    } else if (sidecarPaired === false) {
+      // The sidecar answers and no device is linked: the link is missing, so
+      // the repair is a pairing, not a restart, and the pairing command
+      // depends on what is on disk.
+      facts.sidecar_state = "up"
+      push(
+        "sidecar",
+        "warn",
+        `reachable at ${sidecarEndpoint} but no device is linked; the sidecar is fine, the phone link is missing. ` +
+          `Next: ${relinkRepair(hasRecord)}`,
       )
     } else {
       facts.sidecar_state = "up"
@@ -384,8 +534,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
         `reachable at ${sidecarEndpoint} but WhatsApp is not connected; the sidecar is fine, the phone link is not. Next: ${NEXT_SIDECAR_RESTART}`,
       )
     }
-  } catch (e) {
-    facts.sidecar_error = e instanceof Error ? e.message : String(e)
+  } else {
     facts.sidecar_state = "unreachable"
     const holderNote = holder
       ? `; the sidecar process ${holder.pid} is alive, but its endpoint file is gone`
@@ -393,16 +542,12 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     push(
       "sidecar",
       "warn",
-      `nothing answers at ${sidecarEndpoint}${holderNote} (${facts.sidecar_error}); nothing can reach the sidecar. Next: ${NEXT_SIDECAR_RESTART}`,
+      `nothing answers at ${sidecarEndpoint}${holderNote} (${sidecarError}); nothing can reach the sidecar. Next: ${NEXT_SIDECAR_RESTART}`,
     )
   }
 
   // session.db: the file holds the device keys, and its directory must not be
   // traversable by anyone else.
-  const dbMode = modeOf(sessionDb)
-  const dbExists = existsSync(sessionDb)
-  const dbDirMode = modeOf(sessionDbDir)
-  const onboarded = loadOnboard(stateDir) !== null
   const dbWide = dbMode !== null && (dbMode & 0o077) !== 0
   const dbDirWide = dbDirMode !== null && (dbDirMode & 0o077) !== 0
   if (!dbExists) {
@@ -444,26 +589,47 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
     }
   }
 
-  // onboard identity pinned
+  // The onboard record: when this install was onboarded, and which identity
+  // was pinned. It is a record of a link that happened once, so it never
+  // claims that a device is linked right now.
   const ob = loadOnboard(stateDir)
   if (ob) {
-    push("onboard", "pass", `linkedAt ${ob.linkedAt}; identity pinned (${ob.identity.browser} on ${ob.identity.os})`)
+    const record =
+      `onboarded at ${ob.linkedAt}; identity pinned (${ob.identity.browser} on ${ob.identity.os})`
+    push(
+      "onboard",
+      "pass",
+      linked ? record : `${record}; this is the record of the install, not of a live link`,
+    )
   } else {
-    push("onboard", "warn", `no onboard.json. Next: ${NEXT_PAIR}`)
+    push("onboard", "warn", `no onboard.json. Next: \`${pairCommand(hasRecord)}\``)
   }
 
-  // device state
-  const dc = deviceCheck({ loggedOut: facts.logged_out, hubReachable: facts.hub_reachable, paired: onboarded })
+  // device state: the live link state decides it, not the record above.
+  const dc = deviceCheck({
+    loggedOut: facts.logged_out,
+    hubReachable: facts.hub_reachable,
+    paired,
+    connected,
+    hasRecord,
+  })
   push(dc.name, dc.status, dc.detail)
 
-  // warmup
-  const warm = warmupStatus(stateDir, now())
+  // warmup: the window counts from the link, so it only means something
+  // while a device is linked. A warmup that counts from an onboard.json for a
+  // device that is not linked is the same lie the device line just stopped
+  // telling.
+  const warm = linked
+    ? warmupStatus(stateDir, now())
+    : { linkedAt: null, daysSince: null, sendAllowed: true, reason: "no linked device; the warmup starts with the next link" }
   push(
     "warmup",
-    warm.sendAllowed ? "pass" : "warn",
-    warm.sendAllowed
-      ? warm.reason
-      : `${warm.reason}; sending stays blocked until the warmup ends. ${WARMUP_WHY} Next: \`wa status\` shows when sending unlocks`,
+    linked ? (warm.sendAllowed ? "pass" : "warn") : "pass",
+    linked
+      ? warm.sendAllowed
+        ? warm.reason
+        : `${warm.reason}; sending stays blocked until the warmup ends. ${WARMUP_WHY} Next: \`wa status\` shows when sending unlocks`
+      : warm.reason,
   )
 
   // versions

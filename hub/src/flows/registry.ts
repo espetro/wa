@@ -618,7 +618,7 @@ const onboardingFlows: FlowDefinition[] = [
     entity: "account",
     title: "Unlink the device",
     summary:
-      "Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair again. wa does not touch the session and does not re-pair on its own.",
+      "Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair --force again, because wa refuses to re-pair on its own while a session is there. wa does not touch the session and does not re-pair on its own.",
     status: "partial",
     reason: "stability",
     initial: "linked",
