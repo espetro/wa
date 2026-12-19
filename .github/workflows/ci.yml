@@ -75,7 +75,6 @@ jobs:
           echo "Baked version assertion passed: $version_output"
 
   test:
-  test:
     name: node tests (node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
