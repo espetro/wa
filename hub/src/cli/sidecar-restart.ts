@@ -111,6 +111,8 @@ export interface SidecarEnv {
   stateDir: string
   /** The binary to start when nothing is running and none was given. */
   defaultBinary: () => Promise<string | null>
+  /** The session database the sidecar is started against. Defaults to the real one. */
+  sessionDb?: string
   pollMs: number
 }
 
@@ -391,7 +393,9 @@ function startProcess(env: SidecarEnv, binary: string): { pid: number | null; ch
   mkdirSync(env.stateDir, { recursive: true, mode: 0o700 })
   const out = openSync(logFile(env), "a", 0o600)
   const state = { exited: false }
-  const session = sessionDbPath()
+  // The session database comes from the environment, so a caller that isolates its
+  // HOME never points a spawned sidecar at the owner's live database.
+  const session = env.sessionDb ?? sessionDbPath()
   const args = ["serve", "--session-db", session, "--addr-file", env.endpointFile]
   if (process.env.WA_SIDECAR_ALLOW_SEND === "1") args.push("--allow-send")
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
