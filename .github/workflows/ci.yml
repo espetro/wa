@@ -372,8 +372,23 @@ jobs:
       - name: Install dependencies
         working-directory: hub
         run: pnpm install --frozen-lockfile
+      - name: Set WA_VERSION for CI build
+        run: echo "WA_VERSION=0.0.0-ci" >> "$GITHUB_ENV"
+
       - name: Build the linux-x64 binary
         run: scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
+
+      - name: Assert baked version (CI)
+        run: |
+          set -euo pipefail
+          actual="$("./dist/wa" version)"
+          expected="wa 0.0.0-ci"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::wa version output '$actual' does not match expected '$expected'"
+            exit 1
+          fi
+          echo "Baked version assertion passed: $actual"
+
       - name: Run the verb battery against the binary
         run: bash scripts/native-smoke.sh ./dist/wa
 
