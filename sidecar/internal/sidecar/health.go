@@ -195,31 +195,3 @@ func (s *Server) health() map[string]any {
 		"send_allowed": s.cfg.AllowSend && !loggedOut,
 	}
 }
-
-// healthSetState records that the client entered a new state.
-func (s *Server) healthSetState(state string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.healthStateName == state && !s.healthSince.IsZero() {
-		return
-	}
-	s.healthStateName = state
-	s.healthSince = s.healthNow()
-}
-
-// healthSetError records the last failure.
-//
-// A permanent failure is remembered as such: it is the difference between a
-// link that is retrying and a link that cannot work. It is cleared when the
-// link comes back up, because a link that works is not a failure anymore.
-func (s *Server) healthSetError(code string, message string, permanent bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.healthLastError = &healthError{
-		Message:   message,
-		Code:      code,
-		At:        s.healthNow().Unix(),
-		Permanent: permanent,
-	}
-	s.healthPermanent = permanent
-}

@@ -6,7 +6,7 @@ test("shapeStatus tells the three sidecar states apart", () => {
   const unreachable = shapeStatus({ connected: false, sidecar: "unreachable" })
   assert.equal(unreachable.sidecar, "unreachable")
   assert.equal(unreachable.connected, false)
-  assert.match(String(unreachable.reason), /socket is gone|nothing answers/)
+  assert.match(String(unreachable.reason), /did not answer on its published endpoint/)
   assert.equal(unreachable.action, "run `wa sidecar restart`")
 
   const up = shapeStatus({ connected: false, sidecar: "up" })
