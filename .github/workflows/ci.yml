@@ -582,6 +582,29 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/windows-smoke.sh ./dist/wa.exe
 
+      # docs/WINDOWS-PLAN.md risk 6: the TUI had never run on a Windows
+      # console. This drives the compiled wa.exe inside a ConPTY against the
+      # same fake hub and the same Node oracle the POSIX release trace uses,
+      # at the same 120x30 size, and compares the character grid cell for
+      # cell, including Up and Down moving the message cursor. pywinpty is
+      # pinned; its wheel ships conpty.dll and OpenConsole.exe, so the child
+      # sees the virtual terminal Windows Terminal uses. The grids land in
+      # .release-evidence and are uploaded below.
+      - name: Install pywinpty for the ConPTY driver
+        shell: pwsh
+        timeout-minutes: 5
+        run: python -m pip install pywinpty==3.0.3
+      - name: Compare the compiled TUI grid on Windows
+        shell: pwsh
+        timeout-minutes: 10
+        run: node scripts/release-diagnostics/native-tui-windows.mjs
+      - name: Upload the TUI grid evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-tui-grids
+          path: .release-evidence/
+          if-no-files-found: error
+
       # The installer is proven against a local fixture: the archive is built
       # from the binary that was just built and smoke-tested, served from a
       # local HTTP server, and installed. The installed binary has to run, and
