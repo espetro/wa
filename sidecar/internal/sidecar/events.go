@@ -46,16 +46,7 @@ func (s *Server) handleEvent(raw any) {
 	case *events.Connected:
 		s.mu.Lock()
 		s.reconnecting = false
-		s.healthEverConnected = true
-		s.healthLastConnected = s.healthNow()
-		s.healthReconnectAttempts = 0
-		s.healthReconnectNextAt = time.Time{}
-		s.healthReconnectBackoffMs = 0
-		// A link that came back up is a link that works: the permanent
-		// failure that kept it down is over.
-		s.healthPermanent = false
 		s.mu.Unlock()
-		s.healthSetState(healthReady)
 		s.logger().Sub("App").Infof("connected")
 	case *events.Disconnected:
 		s.mu.Lock()
@@ -63,56 +54,19 @@ func (s *Server) handleEvent(raw any) {
 		if should {
 			s.reconnecting = true
 		}
-		s.healthLastDisconnect = s.healthNow()
 		s.mu.Unlock()
 		if should {
-			s.healthSetState(healthReconnecting)
 			go s.reconnect()
 		}
 	case *events.LoggedOut:
 		s.mu.Lock()
 		s.loggedOut = true
 		s.mu.Unlock()
-		s.healthSetState(healthLoggedOut)
-		s.healthSetError("logged_out", "WhatsApp logged this device out; wa never re-pairs on its own", true)
 		s.logger().Sub("App").Errorf("logged out: %s", v.Reason.String())
 	case *events.HistorySync:
 		if v.Data != nil {
-			s.mu.Lock()
-			s.healthHistoryChunks++
-			s.healthHistoryLastAt = s.healthNow()
-			if v.Data.Progress != nil {
-				s.healthHistoryProgress = int(*v.Data.Progress)
-			}
-			s.mu.Unlock()
 			go s.processHistorySync(v.Data)
 		}
-	case *events.OfflineSyncPreview:
-		s.mu.Lock()
-		s.healthOfflinePending = v.Total
-		s.healthOfflineDone = false
-		s.mu.Unlock()
-	case *events.OfflineSyncCompleted:
-		s.mu.Lock()
-		s.healthOfflinePending = 0
-		s.healthOfflineDone = true
-		s.mu.Unlock()
-	case *events.KeepAliveTimeout:
-		s.mu.Lock()
-		s.healthKeepAliveErrors++
-		s.mu.Unlock()
-	case *events.KeepAliveRestored:
-		s.mu.Lock()
-		s.healthKeepAliveLastOK = s.healthNow()
-		s.mu.Unlock()
-	case *events.StreamReplaced:
-		s.healthSetError("stream_replaced", "another client took over this session", true)
-	case *events.ClientOutdated:
-		s.healthSetError("client_outdated", "WhatsApp rejected this client version", true)
-	case *events.TemporaryBan:
-		s.healthSetError("temporary_ban", "WhatsApp temporarily banned this account", true)
-	case *events.ConnectFailure:
-		s.healthSetError("connect_failure", "the connection to WhatsApp failed: "+v.Reason.String(), false)
 	case *events.Contact, *events.PushName:
 		// Contact names are resolved lazily from client.Store.Contacts.
 	}
@@ -134,17 +88,9 @@ func (s *Server) reconnect() {
 		if err := client.Connect(); err == nil {
 			s.mu.Lock()
 			s.reconnecting = false
-			s.healthReconnectAttempts = 0
-			s.healthReconnectNextAt = time.Time{}
-			s.healthReconnectBackoffMs = 0
 			s.mu.Unlock()
 			return
 		}
-		s.mu.Lock()
-		s.healthReconnectAttempts++
-		s.healthReconnectBackoffMs = backoff.Milliseconds()
-		s.healthReconnectNextAt = s.healthNow().Add(backoff)
-		s.mu.Unlock()
 		time.Sleep(backoff)
 		if backoff < 30*time.Second {
 			backoff *= 2

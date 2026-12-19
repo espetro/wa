@@ -39,6 +39,7 @@ Notes:
 - `send` and `reply` are gated by `WA_SIDECAR_ALLOW_SEND=1` (default off) and a 20/minute rate limit. The adapter maps `send_allowed` to the `send` and `reply` capabilities; `markRead` is always available. The sidecar protocol has no `schedule` method, so no schedule capability is exposed.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
+<<<<<<< HEAD
 - `pair` is a subcommand of the binary (`wa-sidecar pair`), not a protocol method.
 - `linked` is a subcommand of the binary (`wa-sidecar linked --session-db <path>`). It reads the session store and reports whether it holds a linked device. It never talks to WhatsApp, so it is safe to run right after a pairing. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process.
 

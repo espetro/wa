@@ -28,7 +28,7 @@ export type SidecarState = "connected" | "up" | "unreachable" | "unknown"
 
 /** Why the sidecar is not connected, when it is not. */
 export const SIDECAR_UNREACHABLE_REASON =
-  "the sidecar socket is gone or nothing answers on it"
+  "the sidecar did not answer on its published endpoint"
 
 /** Why the sidecar is up but WhatsApp is not. */
 export const SIDECAR_UP_REASON = "the sidecar is up but WhatsApp is not connected"
