@@ -14,7 +14,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`WA_VERSION` is stamped into the embedded Go sidecar at build time. The `wa` CLI itself currently exposes `--help` only, with no `--version` flag.
+`WA_VERSION` is stamped into the embedded Go sidecar at build time, and the `wa` CLI reports it with `wa version`, which prints `wa <version>`. The flag `--version` does not exist; the version is a subcommand.
 
 ## What the workflow does
 
@@ -29,14 +29,14 @@ git push origin v0.1.0
 5. `release`: runs once all build jobs pass:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.
    - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`). The raw binaries stay in `dist/` and are never attached.
-   - Stages exactly ten published assets in `release/`: the five tarballs, the Windows zip, a `SHA256SUMS` manifest that covers exactly those six archives, `install.sh`, `install.ps1`, and `install-wsl.ps1`. The job asserts the staged set is exactly those ten files and verifies `SHA256SUMS` with `sha256sum -c`.
+   - Stages exactly seven published assets in `release/`: the five tarballs, the Windows zip, and a `SHA256SUMS` manifest that covers exactly those six archives. The installers live in the repo and are not published assets, so they are not staged. The job asserts the staged set is exactly those seven files and verifies `SHA256SUMS` with `sha256sum -c`.
    - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
-   - Validates the attached `install.sh` and `install.ps1` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`).
-   - Attaches `SHA256SUMS`, `install.sh`, `install.ps1`, `install-wsl.ps1`, the five `wa-*.tar.gz` tarballs and `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary and no per-asset `.sha256` file is published.
+   - Validates the repo's own `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`). The installer is not attached to the release, so the fixture is what proves the published bytes are the reviewed ones.
+   - Attaches `SHA256SUMS`, the five `wa-*.tar.gz` tarballs and `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary, no per-asset `.sha256` file and no installer is published.
 
 The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises both installers against it: `install.sh` download-only, full install, musl asset selection, and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and `install-wsl.ps1` and the download-and-verify path of the WSL2 one under `pwsh`.
 
-The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts the staged set is exactly the ten published assets with a `SHA256SUMS` manifest over the six archives, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
+The `ci` workflow also runs a `release-packaging` job on every push. It packages a fixture release with `scripts/package-release-assets.sh`, asserts the staged set is exactly the seven published assets with a `SHA256SUMS` manifest over the six archives, asserts every tarball stores an executable `wa`, proves the gate rejects a tarball that stores `wa` with mode `0644`, and checks the mise install path end to end with a real `mise` binary against a served fixture.
 
 The `ci` workflow also runs the native Windows installer against a local fixture on `windows-latest`: it builds the release archive from the binary that just passed the smoke battery, serves it over local HTTP, installs it, runs the installed `wa.exe`, and proves a corrupted archive is refused and not installed.
 

@@ -6,16 +6,16 @@ Each release publishes one native executable per platform with the Go `whatsmeow
 
 | Platform | Asset | Notes |
 |---|---|---|
-| macOS arm64 | `wa-<version>-darwin-arm64` | Apple Silicon. Built and smoke-tested on `macos-15`. |
-| macOS x64 | `wa-<version>-darwin-x64` | Intel Macs. Cross-compiled and format-checked. |
-| Linux x64 | `wa-<version>-linux-x64-gnu` | Needs glibc 2.34 or newer. Smoke-tested on Ubuntu. |
-| Linux x64 | `wa-<version>-linux-x64-musl` | Statically linked. Runs on Alpine and WSL2. Smoke-tested on Ubuntu. |
-| Linux arm64 | `wa-<version>-linux-arm64-gnu` | Needs glibc 2.34 or newer. Cross-compiled and format-checked. |
+| macOS arm64 | `wa-<version>-darwin-arm64.tar.gz` | Apple Silicon. Built and smoke-tested on `macos-15`. |
+| macOS x64 | `wa-<version>-darwin-x64.tar.gz` | Intel Macs. Cross-compiled and format-checked. |
+| Linux x64 | `wa-<version>-linux-x64-gnu.tar.gz` | Needs glibc 2.34 or newer. Smoke-tested on Ubuntu. |
+| Linux x64 | `wa-<version>-linux-x64-musl.tar.gz` | Statically linked. Runs on Alpine and WSL2. Smoke-tested on Ubuntu. |
+| Linux arm64 | `wa-<version>-linux-arm64-gnu.tar.gz` | Needs glibc 2.34 or newer. Cross-compiled and format-checked. |
 | Windows x64 | `wa-<version>-windows-x64.zip` | Native. The zip holds exactly `wa.exe`. Built and smoke-tested on `windows-latest`. |
 
 Windows has a native binary: `wa.exe` is built on `windows-latest` and the archive that ships holds exactly that file. The hub and the Go sidecar speak the same loopback TCP transport on every platform, so there is no Windows-only socket to implement; see [WINDOWS.md](WINDOWS.md). The WSL2 path still works: `install-wsl.ps1` installs the static `linux-x64-musl` build inside a WSL2 distribution.
 
-Every binary is published both as a raw executable (`wa-<version>-<target>`) and as an archive: a `.tar.gz` holding a single `wa` file for macOS and Linux, and a `.zip` holding a single `wa.exe` for Windows. The installers use those archives.
+Every binary is published as an archive only: a `.tar.gz` holding a single `wa` file for macOS and Linux, and a `.zip` holding a single `wa.exe` for Windows. The raw binaries are build artifacts and are never attached to the release; the archive holds the same bytes. The installers use those archives.
 
 ## Install with `install.sh` (macOS and Linux)
 
