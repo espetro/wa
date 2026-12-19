@@ -1,12 +1,13 @@
 import { spawn, execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { AnsiScreen } from "./ansi-screen.mjs"
 import { BINARY, FIXTURES, OUT, ROOT, isolatedEnv, processSnapshot, removeTree, sleep, tempDir, writeJson, writeText } from "./common.mjs"
 import { buildHost } from "./compiler.mjs"
 
 const COLUMNS = 120
 const ROWS = 30
-const ACTIONS = [
+export const ACTIONS = [
   { label: "open", bytes: "\r" },
   { label: "vim-k", bytes: "k" },
   { label: "vim-j", bytes: "j" },
@@ -54,117 +55,6 @@ async function nodeOracle() {
     return { events, transcript, rows }
   } finally {
     await h.close()
-  }
-}
-
-function wide(code) {
-  return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe6f) || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x1f300 && code <= 0x1faff) || (code >= 0x20000 && code <= 0x3fffd)
-}
-
-class AnsiScreen {
-  constructor(onFrame) {
-    this.grid = Array.from({ length: ROWS }, () => Array(COLUMNS).fill(" "))
-    this.x = 0
-    this.y = 0
-    this.buffer = ""
-    this.frames = []
-    this.waiters = []
-    this.onFrame = onFrame
-  }
-
-  lines() {
-    return this.grid.map((row) => row.join("").trimEnd())
-  }
-
-  commit() {
-    const frame = { number: this.frames.length + 1, grid: this.grid.map((row) => row.slice()), lines: this.lines() }
-    this.frames.push(frame)
-    this.onFrame?.(frame)
-    for (const waiter of this.waiters.splice(0)) {
-      clearTimeout(waiter.timer)
-      waiter.resolve(frame)
-    }
-  }
-
-  next(after, predicate = () => true, timeoutMs = 5000) {
-    const existing = this.frames.slice(after).find(predicate)
-    if (existing) return Promise.resolve(existing)
-    return new Promise((resolve, reject) => {
-      const waiter = { resolve, reject, predicate, timer: null }
-      waiter.timer = setTimeout(() => {
-        this.waiters = this.waiters.filter((item) => item !== waiter)
-        reject(new Error(`timed out waiting for ANSI frame after ${after}`))
-      }, timeoutMs)
-      this.waiters.push(waiter)
-    })
-  }
-
-  feed(chunk) {
-    this.buffer += chunk
-    let index = 0
-    while (index < this.buffer.length) {
-      const char = this.buffer[index]
-      if (char === "\x1b") {
-        const next = this.buffer[index + 1]
-        if (next === undefined) break
-        if (next === "]") {
-          let end = this.buffer.indexOf("\x07", index + 2)
-          const st = this.buffer.indexOf("\x1b\\", index + 2)
-          if (st >= 0 && (end < 0 || st < end)) end = st + 1
-          if (end < 0) break
-          index = end + 1
-          continue
-        }
-        if (next === "[") {
-          let end = index + 2
-          while (end < this.buffer.length && !/[@-~]/.test(this.buffer[end])) end++
-          if (end >= this.buffer.length) break
-          const body = this.buffer.slice(index + 2, end)
-          const final = this.buffer[end]
-          this.csi(body, final)
-          index = end + 1
-          continue
-        }
-        index += 2
-        continue
-      }
-      if (char === "\r") { this.x = 0; index++; continue }
-      if (char === "\n") { this.y = Math.min(ROWS - 1, this.y + 1); index++; continue }
-      if (char === "\b") { this.x = Math.max(0, this.x - 1); index++; continue }
-      if (char < " " || char === "\x7f") { index++; continue }
-      const point = char.codePointAt(0)
-      const text = String.fromCodePoint(point)
-      index += text.length
-      if ((point >= 0x300 && point <= 0x36f) || (point >= 0x200b && point <= 0x200f) || point === 0xfe0f) continue
-      const width = wide(point) ? 2 : 1
-      if (this.x < COLUMNS && this.y < ROWS) this.grid[this.y][this.x] = text
-      if (width === 2 && this.x + 1 < COLUMNS) this.grid[this.y][this.x + 1] = ""
-      this.x = Math.min(COLUMNS - 1, this.x + width)
-    }
-    this.buffer = this.buffer.slice(index)
-  }
-
-  csi(body, final) {
-    const clean = body.replace(/^[?>=]/, "")
-    const values = clean.split(";").map((value) => Number.parseInt(value, 10))
-    const n = (index, fallback = 1) => Number.isFinite(values[index]) ? values[index] : fallback
-    if (final === "H" || final === "f") {
-      this.y = Math.max(0, Math.min(ROWS - 1, n(0) - 1))
-      this.x = Math.max(0, Math.min(COLUMNS - 1, n(1) - 1))
-    } else if (final === "A") this.y = Math.max(0, this.y - n(0))
-    else if (final === "B") this.y = Math.min(ROWS - 1, this.y + n(0))
-    else if (final === "C") this.x = Math.min(COLUMNS - 1, this.x + n(0))
-    else if (final === "D") this.x = Math.max(0, this.x - n(0))
-    else if (final === "G" || final === "`") this.x = Math.max(0, Math.min(COLUMNS - 1, n(0) - 1))
-    else if (final === "J" && n(0, 0) === 2) {
-      this.grid = Array.from({ length: ROWS }, () => Array(COLUMNS).fill(" "))
-    } else if (final === "K") {
-      const mode = n(0, 0)
-      const start = mode === 0 ? this.x : 0
-      const end = mode === 1 ? this.x : COLUMNS - 1
-      for (let x = start; x <= end; x++) this.grid[this.y][x] = " "
-    }
-    if (body === "?2026" && final === "l") this.commit()
   }
 }
 
@@ -216,7 +106,7 @@ function commandOf(pid) {
   try { return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return null }
 }
 
-async function terminate(child, expectedPart) {
+export async function terminate(child, expectedPart) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const command = commandOf(child.pid)
   if (!command?.includes(expectedPart)) throw new Error(`refusing to stop unexpected pid ${child.pid}: ${command}`)
@@ -229,8 +119,7 @@ async function terminate(child, expectedPart) {
   }
 }
 
-async function startFakeHub(env) {
-  const fixture = join(FIXTURES, "fake-hub.ts")
+export async function startFakeHub(env, fixture = join(FIXTURES, "fake-hub.ts")) {
   const child = spawn(process.execPath, [fixture], { env, stdio: ["pipe", "pipe", "pipe"] })
   let stdout = ""
   let stderr = ""
@@ -272,7 +161,7 @@ export async function nativeTui() {
     let stderr = ""
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk) => { stderr += chunk; raw += chunk })
-    const screen = new AnsiScreen((frame) => {
+    const screen = new AnsiScreen(COLUMNS, ROWS, (frame) => {
       const summary = inferFrame(frame, model)
       events.push({ type: "frame", ...summary })
     })
