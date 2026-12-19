@@ -2,6 +2,20 @@
 
 All notable changes to `wa` are recorded here.
 
+## Unreleased
+
+A patch release that makes every surface tell the truth about the device.
+
+### Fixed
+
+- The doctor reads the device state from the live hub instead of the record of an earlier link, so a device that WhatsApp logged out is no longer reported as "linked and not logged out" next to "no device is linked". The historical record stays in the onboard line, where it belongs.
+- The link state is decided once, in `hub/src/linkstate.ts`, and shared by the doctor, the health hint `wa status` prints, the `action` field of the status reply and the refusal inside `wa pair`. A device that is linked now, a device that was linked once and lost the link, an install where no device was ever linked and an install that cannot be reached are four states, and the wording follows them.
+- The command every surface names is the command that runs there: `wa pair --force` on an install where a device was linked before, plain `wa pair` on an install where none ever was. `wa status` used to name `wa pair` on a box where `wa pair` is refused.
+- A fresh install pairs with plain `wa pair`. The session store file is not evidence that a device was linked: every sidecar start creates it, so on a new machine the file was there before any device was linked and `wa pair` refused to pair at all. `wa pair` pairs over a store file that holds no device now, backing the old file up and moving it aside the way `--force` does. A device that was linked is still never replaced without `--force`.
+- The status hint no longer claims that WhatsApp logged a device out on an install where no device was ever linked, and it no longer asks for a device to be unlinked on the phone when there is none.
+- The doctor's `logged_out` fact is the same fact as the health state `logged_out` ("no linked session: pair first"), so the two cannot disagree about the same box.
+- The warmup line is only reported when a device is linked; otherwise it says the window starts with the next link.
+
 ## 0.2.0 (2026-12-19)
 
 The release that brings Windows along, moves the transport to one shape everywhere, and gives the interface and the agents the parts they were missing.
