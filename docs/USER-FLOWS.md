@@ -1,3 +1,163 @@
+# User flows
+
+Every user-visible flow of wa, written as a state machine, with an honest account of what the product does with it today.
+
+The machine-readable version of this document is `hub/src/flows/registry.ts`. The flow tables below are generated from it by `hub/scripts/flows-doc.ts`, and `hub/test/flows/doc-sync.test.ts` fails when the two disagree, so this document cannot describe a flow the registry does not have, or hide one the registry has.
+
+## How to read a flow
+
+A flow has four parts.
+
+**States** are the situations a thing can be in. **Actions** are what a user or the product does. **Transitions** are the edges between them, and each edge may carry a **guard**: the condition that has to hold for the edge to be taken. The guards are named, not evaluated, in the registry. The runtime that evaluates them is `hub/src/flows/fsm.ts`, and it is deliberately small: a transition table and a reducer.
+
+**Status** says what wa does with the flow today.
+
+| Status | Meaning |
+|---|---|
+| `implemented` | The whole path works end to end for a user. |
+| `partial` | wa does part of the path. The rest is listed under "What is missing". |
+| `not-implemented` | wa does none of the path. |
+
+**Reason** says why the rest is not built yet, so a gap has an owner rather than being an open question.
+
+| Reason | Meaning |
+|---|---|
+| `shipped` | The flow is implemented. |
+| `stability` | The rest waits until the part that exists is stable enough to build on. |
+| `community-use` | The rest waits until the community asks for it. |
+| `need` | The rest waits until wa itself needs it. |
+
+A flow is `implemented` only when the whole path works. `wa search` exists, so search is implemented; `wa account list` existed while the hub had the method behind it, so listing profiles was `partial` until the command reached it. The registry names the modules that implement each flow, and `hub/test/flows/registry.test.ts` checks every one of those names against the files on disk. A claim that points at nothing that exists fails the test.
+
+## Entities
+
+Four things carry the flows.
+
+**Account** is the identity the user acts as. It has three kinds: the linked device (the session on disk), the capability profile (which chats, which window, which fields, which chats may be drafted in) and the bearer token (the credential that binds a client to a profile). The device side moves through onboarding; the profile and token sides move through account management.
+
+| Kind | Status | How wa handles it |
+|---|---|---|
+| `device` | implemented | The linked device is the session in wa's state directory. wa pairs it, keeps it, and reports when WhatsApp logs it out. |
+| `profile` | implemented | A named set of capabilities, resolved from `$XDG_CONFIG_HOME/wa/profiles.json`. `wa account create`, `update`, `delete`, `list` and `select` are the supported way to write that file, and the file keeps the shape the hub reads. |
+| `token` | implemented | A bearer secret bound to a profile. The human token is created on first start; agent tokens live in `tokens.json` at mode 0600. `wa token create` mints one, `wa token list` shows them and `wa token revoke` takes one away. |
+
+**Chat** is a conversation with one contact or one group. A chat only exists for wa once WhatsApp has delivered it: wa resolves chat references against the chat directory, so there is no way to start a conversation with a number wa has never seen.
+
+| Kind | Status | How wa handles it |
+|---|---|---|
+| `direct` | implemented | A one-to-one chat, addressed by JID. |
+| `group` | implemented | A group chat, addressed by group JID, listed like any other chat. |
+| `new` | not implemented | A conversation wa has never seen. The hub resolves chat references against the chat directory only, and a bare phone number is not a WhatsApp JID, so there is no way to start one. |
+
+**Message** is one item in a chat. wa models every message as the same thing, a body of text plus a flag for what kind of message it is, so a reader never has to know the difference to read a chat. The kinds differ in how much of them wa carries.
+
+| Kind | Status | How wa handles it |
+|---|---|---|
+| `markdown-text` | partial | Plain text is carried end to end. Markdown is not interpreted: `**bold**` stays five characters, and neither the TUI nor the agent projection renders emphasis. |
+| `image` | partial | Arrives as `[IMAGE]` in the text plus a media flag. The picture is not fetched, stored or shown, and wa cannot send one. |
+| `audio` | partial | Arrives as `[VOICE NOTE]` with its length plus a media flag. The audio is not downloaded or played, and wa cannot send one. |
+| `attachment` | partial | Arrives as `[DOCUMENT]` with its file name plus a media flag. The file is not fetched, and wa cannot attach one. |
+| `sticker` | partial | Arrives as `[STICKER]` plus a media flag. The sticker image is not carried. |
+| `poll` | partial | Arrives as `[POLL]` with the poll name. The options and the votes do not reach the hub, and wa cannot create a poll. |
+| `reaction` | partial | Arrives as its own event with the emoji, the chat, the message and the sender. wa shows and streams reactions but cannot send one, and does not keep reactions with the message. |
+| `forward` | partial | The sidecar stores the forwarded flag, but the flag is not part of the wire shape, so the hub and the TUI never see it. |
+| `reply` | implemented | Carries the id of the message it answers. wa can send one and the message it answers arrives with the id attached. |
+| `edit` | partial | The sidecar stores the new text and marks the message edited, but the flag is not on the wire, so the hub shows the new text without saying it was edited. |
+| `revoke` | partial | The sidecar marks the message revoked, but the flag is not on the wire, so the hub keeps showing the message. |
+
+The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Six of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
+
+**Daemon** is the wa process that serves the hub. It owns the endpoint the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the endpoint is silent), starting (the process is up, the endpoint is not yet), running (the endpoint answers), running but the sidecar is unreachable (the endpoint answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
+
+## Why wa has its own state machine
+
+A state machine library is the obvious way to write this, so the three plausible ones were measured rather than argued about. The spike lives in a scratch directory outside this repository, so no manifest here was touched while measuring.
+
+The measurement is `scriptc coverage` from scriptc 0.5.2, the compiler that builds the shipped binary. It reports, per package, whether the code compiles to native code or has to run as a Node island. A Node island is a piece of the program that runs in Node.js at runtime, which means the release needs the libnode pack for its platform, a 97 MB dynamic library shipped next to the binary.
+
+`xstate` 5.33.5:
+
+```
+statements analyzed   11
+  compile statically    11  (100%)
+    in dynamic tier     9
+
+npm package compilation:
+  xstate  static
+
+Node islands
+  gap  xstate@5.33.5
+        raise-9de11213.cjs.js:1092:3: SC1090: computed method names are not supported yet
+        +9 more reasons in 4 modules
+```
+
+`effect` 4.2.1, used with `Schema`:
+
+```
+statements analyzed   8
+  compile statically    8  (100%)
+
+Node islands
+  runtime  effect@4.2.1
+        SchemaGetter.js:1584:21: R1.6 SC2020: 'FormData' is a Node global that native code does not provide
+        +43 more reasons in 22 modules
+```
+
+`effect` 4.2.1 without `Schema`, which is the smallest useful slice:
+
+```
+statements analyzed   6
+  compile statically    6  (100%)
+
+Node islands
+  object-model  effect@4.2.1
+        Context.js:72:3: R2.2 prototype mutation: 'Object.setPrototypeOf()'
+        +29 more reasons in 14 modules
+```
+
+`@rivetkit/effect` 3.1.4, with its dependencies:
+
+```
+Node islands
+  gap      @rivetkit/effect@3.1.4
+        RivetError.js:5:24: SC1090: extending computed expressions are not supported yet
+        +63 more reasons in 6 modules
+  runtime  cbor-x@1.6.9
+        decode.js:578:6: R1.1 code from strings: new Function()
+  runtime  effect@4.2.1
+        SchemaGetter.js:1584:21: R1.6 SC2020: 'FormData' is a Node global that native code does not provide
+  runtime  rivetkit@3.1.4
+        R1.2 SC2013: its createRequire import is used outside a supported call based on the current file
+
+trusts unverified types   1 checked conversion on 1 claim
+  ×1  @rivetkit/effect@3.1.4 declares step() as Effect<string, never, Workflow>
+```
+
+Every one of them reads as "fully static" in the coverage summary, which is the part that misleads. The static count describes the caller's own statements, not the library's. The Node island report underneath is the real answer, and all three libraries need an island.
+
+The consequences were measured too, not estimated:
+
+- Without the libnode pack installed, every one of the three builds fails with `SC8005: this program calls into Node.js (@scriptc/node), but no libnode pack is installed`. The release gate requires the binary to run on its own, so this is the end of the road.
+- With the pack installed, the builds succeed with `note SC8001: package '...' runs in a Node island`, and the binary needs the pack next to it at runtime. Remove it and the binary dies with `scriptc: cannot load Node.js for this program's Node islands: dlopen(...)`.
+- `--node-islands=off` fails the build outright, which is the configuration the release wants.
+- `--native <package>` fails with `SC8003 npm package '...' is marked native but is outside the native subset`.
+- The binaries get heavy: 3.4 MB for xstate, 82 MB for effect, 242 MB for rivetkit, plus a 97 MB `libnode.137.dylib` beside each.
+
+So the decision is: no state machine library. wa carries its own, in `hub/src/flows/fsm.ts`, which is a transition table and a reducer over plain data. It compiles to native code with no island, no pack and no dependency.
+
+What wa gave up by not taking one of the libraries: xstate would have given actor models, hierarchical states and a visual trace; effect would have given typed errors and a large effect system; rivetkit would have given durable workflows with resumable steps. None of those is what this document needs. What this document needs is a list of states, a list of actions and a list of edges that a test can check against the code, and that is a few dozen lines.
+
+## How this document relates to the rest of the model
+
+The registry is deliberately self-contained. It does not import from `hub/src/status.ts`, and it does not model the health states that `hub/src/health.ts` defines, because those are the hub's own words about a sidecar that does not answer the health method yet. Two things overlap and are worth naming:
+
+- `hub/src/status.ts` already knows about a logged-out device, with `LOGGED_OUT_MESSAGE` and `LOGGED_OUT_ACTION`. The flow `runtime.logged-out-device` describes the same product fact from the user's side, and `onboard.device-unlink` describes the recovery.
+- The draft states in `hub/src/drafts.ts` (`pending`, `sent`, `discarded`, `stale`, `expired`) are the message entity's `drafted`, `approved`, `discarded`, `stale` and `expired` states. The registry names the same states and adds the ones a message can be in before anyone writes it.
+
+The health model and the sidecar restart have both landed, so the runtime flows name them: `runtime.sidecar-restart` describes the command as it works today, stop, start, verify, roll back. What is still missing is on the sidecar side. The Go sidecar does not answer the health method, so the hub reads the plain status result instead, and the restart can only tell whether the sidecar is connected, not which state it is in. When the sidecar answers health, the runtime flows will grow a state and the registry will change with it. That is the intended direction: the registry follows the product, it does not lead it.
+
+## The flows
+
 ## Flow index
 
 | Flow | Title | Status | Reason |
