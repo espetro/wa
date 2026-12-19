@@ -18,7 +18,7 @@ git push origin v0.1.0
 
 ## What the workflow does
 
-1. `gate`: checks with `gh api repos/<owner>/<repo>/compare/main...<sha>` that the tag resolves on `main`, and that the tag matches the `VERSION` file at the root of the repository, which declares the version of the tree.
+1. `gate`: checks with `gh api repos/<owner>/<repo>/compare/main...<sha>` that the tag resolves on `main`, that the tag matches the `VERSION` file at the root of the repository, which declares the version of the tree, and that every step of every workflow runs under a shell that can run it (`scripts/check-workflow-shells.mjs`).
 2. `linux-binaries`: builds three Linux binaries on `ubuntu-24.04` with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2, and zig 0.14.1:
    - `linux-x64-gnu`
    - `linux-x64-musl` (static)
