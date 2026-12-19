@@ -124,6 +124,8 @@ The hub has at least three concurrent clients by design: the CLI (`hub/src/cli/m
 
 The path is not used in one place; it is used in about twenty, and they are not symmetric. Grouped by what has to change on Windows.
 
+The tables below are the inventory as it was written. The sidecar half of it is history: the sidecar is not addressed by a socket path any more but by a published endpoint file, `sidecarAddrPath()` (`hub/src/cli/paths.ts:102`), and it is spawned with `--addr-file` (`hub/src/sidecar/supervisor.ts:179-181`).
+
 Hub side, path is a filesystem socket:
 
 | Site | Line | Use |
