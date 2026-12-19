@@ -474,33 +474,34 @@ const onboardingFlows: FlowDefinition[] = [
   {
     id: "onboard.re-pair-refusal",
     entity: "account",
-    title: "Refuse to re-pair over an existing session",
+    title: "Refuse to re-pair over a device that was linked",
     summary:
-      "If a session already exists, wa pair refuses to replace it and says so, because a silent re-pair is how an account gets restricted. The user has to ask for it with --force. wa never re-pairs on its own, not even after a logout.",
+      "If a device was linked on this install, wa pair refuses to replace it and says so, because a silent re-pair is how an account gets restricted. The user has to ask for it with --force. wa never re-pairs on its own, not even after a logout. The evidence is the onboarding record and the live link fact, never the store file: every sidecar start creates that file, so on a fresh install it is there and holds no device.",
     status: "implemented",
     reason: "shipped",
     initial: "unpaired",
     states: [
-      { id: "unpaired", description: "No session on disk." },
-      { id: "refused", description: "A session exists and the user did not pass --force." },
+      { id: "unpaired", description: "No device was ever linked on this install." },
+      { id: "refused", description: "A device was linked once and the user did not pass --force." },
       { id: "forced", description: "The user passed --force, so the wizard may replace the session." },
       { id: "pairing", description: "The wizard is running." },
     ],
     actions: [
       { id: "pair", description: "wa pair runs." },
       { id: "force", description: "The user passed --force." },
-      { id: "session-exists", description: "wa found a session on disk." },
+      { id: "device-linked", description: "wa found that a device was linked once, or that one is linked right now." },
       { id: "start", description: "The wizard starts." },
     ],
     transitions: [
       { from: "unpaired", action: "pair", to: "pairing" },
-      { from: "unpaired", action: "session-exists", to: "refused" },
+      { from: "unpaired", action: "device-linked", to: "refused" },
       { from: "refused", action: "force", to: "forced" },
       { from: "forced", action: "start", to: "pairing" },
     ],
     implementedBy: [
       { module: "hub/src/onboard/pair.ts", exports: ["runPair"], note: "Refuses without --force and names the way out." },
-      { module: "hub/src/onboard/onboard.ts", exports: ["sessionExists"], note: "Finds the session on disk." },
+      { module: "hub/src/onboard/onboard.ts", exports: ["loadOnboard"], note: "Finds the record of a link that happened once." },
+      { module: "hub/src/linkstate.ts", exports: ["linkState", "PAIR_FORCE_COMMAND"], note: "The one decision and the command that repairs it." },
       { module: "hub/src/cli/main.ts", exports: ["run"], note: "The --force flag." },
     ],
     gaps: [],
@@ -618,7 +619,7 @@ const onboardingFlows: FlowDefinition[] = [
     entity: "account",
     title: "Unlink the device",
     summary:
-      "Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair again. wa does not touch the session and does not re-pair on its own.",
+      "Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair --force again, because wa refuses to re-pair on its own when a device was linked on this install. The store file is not the evidence: every sidecar start creates it, so a fresh install has one and no device, and it pairs with plain wa pair. wa does not touch the session and does not re-pair on its own.",
     status: "partial",
     reason: "stability",
     initial: "linked",
@@ -644,6 +645,7 @@ const onboardingFlows: FlowDefinition[] = [
     ],
     implementedBy: [
       { module: "hub/src/status.ts", exports: ["shapeStatus", "LOGGED_OUT_MESSAGE", "LOGGED_OUT_ACTION"], note: "The logout state and what to do about it." },
+      { module: "hub/src/linkstate.ts", exports: ["linkState", "linkHint", "repairSentence"], note: "The one link state every surface shares." },
       { module: "hub/src/onboard/doctor.ts", exports: ["deviceCheck", "runDoctor"], note: "The device check in wa doctor." },
       { module: "hub/src/daemon/daemon.ts", exports: ["Daemon"], note: "Reports logged_out in the status method." },
     ],
@@ -1685,6 +1687,7 @@ const runtimeFlows: FlowDefinition[] = [
     ],
     implementedBy: [
       { module: "hub/src/status.ts", exports: ["LOGGED_OUT_MESSAGE", "LOGGED_OUT_ACTION"], note: "The message and the way out." },
+      { module: "hub/src/linkstate.ts", exports: ["linkState", "linkHint"], note: "The one link state every surface shares." },
       { module: "hub/src/daemon/daemon.ts", exports: ["Daemon"], note: "Reports logged_out in the status method." },
       { module: "hub/src/onboard/doctor.ts", exports: ["deviceCheck"], note: "The device check." },
       { module: "hub/src/cli/mcp.ts", exports: ["TOOLS"], note: "The wa_status tool reports it to an agent." },

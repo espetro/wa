@@ -176,59 +176,241 @@ test("writeBundle scrubs phones, jids, secrets and message text", async () => {
   }
 })
 
-test("runDoctor device check: fail when logged out, warn when never paired, pass when linked and not logged out", async () => {
+// The facts the hub really sends. The `status` reply carries the live link
+// state: `paired` says whether the session store holds a linked device, and
+// `logged_out` says WhatsApp dropped the link. A sidecar that was restarted
+// after the logout never sees the logout again, so `paired: false` is the
+// fact that survives a restart.
+const HUB_STATUS_LOGGED_OUT = {
+  connected: false,
+  send_allowed: false,
+  profile: "human",
+  logged_out: true,
+  sidecar: "up",
+  reason: "WhatsApp logged this device out",
+  action: "run `wa pair`",
+  state: "logged_out",
+  paired: false,
+}
+
+const HUB_STATUS_NOT_LINKED = {
+  connected: false,
+  send_allowed: false,
+  profile: "human",
+  logged_out: false,
+  sidecar: "up",
+  reason: "the sidecar is up but no device is linked yet",
+  action: "run `wa pair`",
+  state: "logged_out",
+  paired: false,
+}
+
+const HUB_STATUS_LINKED = {
+  connected: true,
+  send_allowed: true,
+  profile: "human",
+  logged_out: false,
+  sidecar: "connected",
+  state: "ready",
+  paired: true,
+}
+
+/** Every line that talks about the device, so one line cannot contradict another. */
+function deviceLines(report: { checks: { name: string; status: string; detail: string }[] }): string[] {
+  return report.checks
+    .filter((c) => c.name === "device" || c.name === "sidecar" || c.name === "onboard" || c.name === "warmup")
+    .map((c) => `${c.name}: ${c.detail}`)
+}
+
+test("runDoctor device check: a logged-out device fails and names the command that works", async () => {
   const dir = tmp()
   try {
-    // Case 1: logged out
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    recordOnboard(dir, defaultIdentity(), "test")
-    writeFileSync(join(dir, "session.db"), "fake", { mode: 0o600 })
-    let report = await runDoctor({
+    // The state of the owner's machine: the install was linked once, so a
+    // session.db and an onboard.json are there and `wa pair` refuses.
+    const { sessionDb, audit } = seedState(dir)
+    const report = await runDoctor({
       stateDir: dir,
-      sessionDb: join(dir, "session.db"),
-      auditPath: join(dir, "audit.jsonl"),
-      hubProbe: async () => ({ connected: false, send_allowed: false, logged_out: true }),
-      sidecarProbe: async () => ({ connected: false }),
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => ({ ...HUB_STATUS_LOGGED_OUT }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
     })
-    let byName = new Map(report.checks.map((c) => [c.name, c]))
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("device")?.status, "fail")
-    assert.equal(
-      byName.get("device")?.detail,
-      "WhatsApp logged this device out; wa never re-pairs on its own. Next: unlink the device on your phone, then run `wa pair` again",
-    )
+    assert.match(byName.get("device")?.detail ?? "", /WhatsApp logged this device out/)
+    // The last words are the command that fixes it, and `wa pair` is refused
+    // on an install that was linked before.
+    assert.match(byName.get("device")?.detail ?? "", /Next: .*wa pair --force.*$/)
     assert.equal(report.facts.logged_out, true)
-
-    // Case 2: never paired (no onboard.json)
+    assert.equal(report.facts.paired, false)
+    // No other line claims a live link.
+    for (const line of deviceLines(report)) {
+      assert.ok(!line.includes("linked and not logged out"), `a line claims the device is linked: ${line}`)
+      assert.ok(!line.includes("warmup day"), `a line counts a warmup for a link that is gone: ${line}`)
+    }
+  } finally {
     rmSync(dir, { recursive: true, force: true })
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    report = await runDoctor({
-      stateDir: dir,
-      sessionDb: join(dir, "session.db"),
-      auditPath: join(dir, "audit.jsonl"),
-      hubProbe: async () => ({ connected: true, send_allowed: true, logged_out: false }),
-      sidecarProbe: async () => ({ connected: true }),
-    })
-    byName = new Map(report.checks.map((c) => [c.name, c]))
-    assert.equal(byName.get("device")?.status, "warn")
-    assert.equal(byName.get("device")?.detail, "not paired yet. Next: wa pair")
-    assert.equal(report.facts.logged_out, false)
+  }
+})
 
-    // Case 3: linked and not logged out
-    rmSync(dir, { recursive: true, force: true })
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    recordOnboard(dir, defaultIdentity(), "test")
-    writeFileSync(join(dir, "session.db"), "fake", { mode: 0o600 })
-    report = await runDoctor({
+test("runDoctor device check: a device that was linked once and lost its link fails and names the command that works", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const report = await runDoctor({
       stateDir: dir,
-      sessionDb: join(dir, "session.db"),
-      auditPath: join(dir, "audit.jsonl"),
-      hubProbe: async () => ({ connected: true, send_allowed: true, logged_out: false }),
-      sidecarProbe: async () => ({ connected: true }),
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => ({ ...HUB_STATUS_NOT_LINKED }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
     })
-    byName = new Map(report.checks.map((c) => [c.name, c]))
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+    // The record says a device was linked once and the live fact says none
+    // is linked now: the link is gone, and only the user can fix it.
+    assert.equal(byName.get("device")?.status, "fail")
+    assert.match(byName.get("device")?.detail ?? "", /the link is gone/)
+    assert.match(byName.get("device")?.detail ?? "", /Next: .*wa pair --force.*$/)
+    assert.equal(report.facts.link_state, "was_linked")
+    // The doctor's logged_out is the same fact as the health state's
+    // logged_out: there is no linked session.
+    assert.equal(report.facts.logged_out, true)
+    assert.equal(report.facts.paired, false)
+
+    // The sidecar line agrees with the device line, and the warmup line does
+    // not count a window for a link that does not exist.
+    assert.match(byName.get("sidecar")?.detail ?? "", /no device is linked/)
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: /)
+    assert.match(byName.get("warmup")?.detail ?? "", /warmup starts with the next link/)
+    assert.ok(!(byName.get("warmup")?.detail ?? "").includes("warmup day"))
+    // The onboard line is a record, not a state.
+    assert.match(byName.get("onboard")?.detail ?? "", /record of the install/)
+    for (const line of deviceLines(report)) {
+      assert.ok(!line.includes("linked and not logged out"), `a line claims the device is linked: ${line}`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runDoctor device check: a linked device passes and the warmup counts from the link", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => ({ ...HUB_STATUS_LINKED }),
+      sidecarProbe: async () => ({ connected: true, paired: true }),
+      now: () => Date.parse("2026-01-02T00:00:00Z"),
+    })
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("device")?.status, "pass")
     assert.equal(byName.get("device")?.detail, "linked and not logged out")
     assert.equal(report.facts.logged_out, false)
+    assert.equal(report.facts.paired, true)
+    // The warmup counts from the link, and the onboard line is not apologetic
+    // about a link that is live.
+    assert.match(byName.get("warmup")?.detail ?? "", /warmup day \d of 2/)
+    assert.ok(!(byName.get("onboard")?.detail ?? "").includes("not of a live link"))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the doctor's facts carry the live link state", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    // Linked: the fact is true.
+    let report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => ({ ...HUB_STATUS_LINKED }),
+      sidecarProbe: async () => ({ connected: true, paired: true }),
+    })
+    assert.equal(report.facts.paired, true)
+    assert.ok("paired" in report.facts, "the facts do not carry the live link state")
+
+    // Not linked: the fact is false, not missing.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => ({ ...HUB_STATUS_NOT_LINKED }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
+    })
+    assert.equal(report.facts.paired, false)
+
+    // Nothing knows: the fact is null, not a guess.
+    report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => {
+        throw new Error("down")
+      },
+      sidecarProbe: async () => {
+        throw new Error("down")
+      },
+    })
+    assert.equal(report.facts.paired, null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runDoctor device check: a fresh install that was never paired warns and names `wa pair`", async () => {
+  const dir = tmp()
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb: join(dir, "session.db"),
+      auditPath: join(dir, "audit.jsonl"),
+      hubProbe: async () => ({ connected: false, send_allowed: false, logged_out: false, paired: false }),
+      sidecarProbe: async () => ({ connected: false, paired: false }),
+    })
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+    assert.equal(byName.get("device")?.status, "warn")
+    // Nothing is on disk, so plain `wa pair` works and `--force` is noise.
+    assert.match(byName.get("device")?.detail ?? "", /not paired yet/)
+    assert.match(byName.get("device")?.detail ?? "", /Next: run `wa pair`$/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runDoctor device check: when nothing answers the state is unknown and the record is named as the fallback", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => {
+        throw new Error("down")
+      },
+      sidecarProbe: async () => {
+        throw new Error("down")
+      },
+    })
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+    // Nothing knows whether a device is linked right now, so the state is
+    // unknown: nothing claims a device was logged out.
+    assert.equal(report.facts.link_state, "unknown")
+    assert.equal(report.facts.logged_out, false)
+    const detail = byName.get("device")?.detail ?? ""
+    assert.equal(byName.get("device")?.status, "warn")
+    assert.match(detail, /device state unknown/)
+    // The fallback is named, with where it is: the record says a device was
+    // linked once, so the repair is the forced pair.
+    assert.match(detail, /onboarding record \(.*onboard\.json\)/)
+    assert.match(detail, /wa pair --force/)
+    // The last words are still the command that fixes the state.
+    assert.match(detail, /Next: .*$/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -272,7 +454,9 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
     byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("sidecar")?.status, "warn")
     assert.match(byName.get("sidecar")?.detail ?? "", /no device is linked/)
-    assert.match(byName.get("sidecar")?.detail ?? "", /Next: wa pair$/)
+    // The pairing command has to be one that runs: this install was linked
+    // once, so `wa pair` refuses and `--force` is the command.
+    assert.match(byName.get("sidecar")?.detail ?? "", /Next: .*wa pair --force.*$/)
 
     // The sidecar answers but WhatsApp is not connected.
     report = await runDoctor({
@@ -301,6 +485,40 @@ test("runDoctor tells the three sidecar failures apart and names the repair", as
     byName = new Map(report.checks.map((c) => [c.name, c]))
     assert.equal(byName.get("sidecar")?.status, "pass")
     assert.equal(report.facts.sidecar_state, "connected")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a logged-out device is named as logged out on every line that talks about the link", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const endpoint = join(dir, "sidecar.addr")
+
+    // The hub and the sidecar both say the device was logged out.
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      sidecarEndpoint: endpoint,
+      hubProbe: async () => ({ connected: false, send_allowed: false, logged_out: true, paired: false }),
+      sidecarProbe: async () => ({ connected: false, paired: false, loggedOut: true }),
+    })
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+
+    // The sidecar line says the sharper thing, so the two lines do not read
+    // as two different problems.
+    assert.match(byName.get("sidecar")?.detail ?? "", /WhatsApp logged this device out/)
+    assert.doesNotMatch(byName.get("sidecar")?.detail ?? "", /no device is linked/)
+
+    // The device line fails, and names the command that works.
+    assert.equal(byName.get("device")?.status, "fail")
+    assert.match(byName.get("device")?.detail ?? "", /Next: .*wa pair --force.*$/)
+
+    // The facts carry the live state.
+    assert.equal(report.facts.logged_out, true)
+    assert.equal(report.facts.paired, false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

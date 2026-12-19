@@ -19,9 +19,18 @@ Every connection sends `auth` on its first request (a token). Tokens map to a pr
 
 Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 
-- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, reason, state}` (`state` is additive: the health state, see `health`)
+- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, link_state, reason, state, action}` (`state` is additive: the health state, see `health`)
 
 `sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the published endpoint). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
+
+`link_state` is the link state of the device, decided once by the hub and shared by every surface (the doctor, the health hint, this reply and the refusal inside `wa pair`):
+
+- `linked`: a device is linked right now.
+- `was_linked`: a device was linked once and is not linked now; the link is gone.
+- `never_linked`: no device was ever linked on this install.
+- `unknown`: nothing could be reached, so nothing is known.
+
+`logged_out` is the same fact as the health state `logged_out`: true when there is no linked session (`was_linked` or `never_linked`). `action` names the command that repairs it: `wa pair --force` when a device was linked once (the onboarding record is there, or the live fact says a device is linked), plain `wa pair` otherwise. The store file is not evidence of anything: every sidecar start creates it, so on a fresh install it is there and holds no device.
 - `health` -> structured client health (below). Read-only, every profile.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
 - `read {chat, limit?, before?}` -> messages
@@ -54,6 +63,7 @@ Every request writes one AuditEntry (no bodies, no raw jids) to `$XDG_STATE_HOME
 -> {"id":1,"method":"health","auth":"<token>"}
 <- {"id":1,"result":{"v":1,"state":"reconnecting","source":"sidecar","connected":false,"logged_in":true,
     "since":1800000000,"now":1800000180,"send_allowed":true,"profile":"human",
+    "link_state":"linked",
     "account":{"jid":"...","push_name":"..."},
     "last_connected":1799996400,"last_disconnect":1799999958,
     "last_error":{"message":"...","code":"connect_failed","at":1799999990,"permanent":false},
@@ -66,7 +76,7 @@ Every request writes one AuditEntry (no bodies, no raw jids) to `$XDG_STATE_HOME
 
 States (one primary state; the orthogonal facts stay in the detail fields):
 
-- `logged_out`: no linked session. Pair (`wa onboard`, or `L` in the TUI).
+- `logged_out`: no linked session: pair first (`wa pair`, or `L` in the TUI). The `hint` says which one: `wa pair --force` when a device was linked on this install before, plain `wa pair` when no device was ever linked. The link state is in `link_state`.
 - `connecting`: first connect of this sidecar run.
 - `reconnecting`: dropped, retrying with exponential backoff (2s up to 30s, never gives up on its own).
 - `syncing`: connected, offline sync pending or history sync below 100% and recent.

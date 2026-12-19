@@ -59,21 +59,45 @@ test("parsePairLine maps wapair-style output to stages", () => {
   assert.deepEqual(j, [{ stage: "history", chats: 7, messages: 70 }])
 })
 
-test("runPair refuses to re-pair when session.db exists", async () => {
+test("runPair pairs over a store file that holds no device", async () => {
   const dir = tmp()
   const srcDir = tmp()
   try {
     const sessionDb = join(srcDir, "session.db")
     writeFileSync(sessionDb, "fake")
     const { spawn, calls } = fakeSpawn({ out: ["success"] })
+    // A store file is not evidence of a device: every sidecar start creates
+    // one. The pairing proceeds, and the old file is backed up and moved
+    // aside, the way --force does it.
     const res = await runPair({ stateDir: dir, sessionDb, spawn, phone: "+15550000001" })
-    assert.equal(res.ok, false)
-    assert.match(res.message, /refusing to re-pair/)
-    assert.match(res.message, /--force/)
-    assert.equal(calls.length, 0)
+    assert.equal(res.ok, true, res.message)
+    assert.equal(calls.length, 1)
+    assert.ok(res.replacedPath, "the old store has to be moved aside")
+    assert.ok(res.replacedBackupPath, "the old store has to be backed up")
+    assert.ok(!existsSync(sessionDb) || readFileSync(sessionDb, "utf8") !== "fake")
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
+test("runPair refuses when the live fact says a device is linked", async () => {
+  const dir = tmp()
+  try {
+    const { spawn, calls } = fakeSpawn({ out: ["success"] })
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb: join(dir, "missing.db"),
+      spawn,
+      mode: "qr",
+      linkProbe: async () => ({ paired: true, source: "hub" }),
+    })
+    assert.equal(res.ok, false)
+    assert.match(res.message, /a device is linked right now/)
+    assert.match(res.message, /wa pair --force/)
+    assert.equal(calls.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -84,7 +108,9 @@ test("runPair refuses when onboard.json exists even without session.db", async (
     const { spawn, calls } = fakeSpawn({ out: ["success"] })
     const res = await runPair({ stateDir: dir, sessionDb: join(dir, "missing.db"), spawn, mode: "qr" })
     assert.equal(res.ok, false)
-    assert.match(res.message, /already onboarded/)
+    assert.match(res.message, /was linked once/)
+    // The refusal names the command that works.
+    assert.match(res.message, /wa pair --force/)
     assert.equal(calls.length, 0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -357,18 +383,21 @@ test("runPair verifies the link through the sidecar, not through the exit code",
   }
 })
 
-test("runPair refusal names the session path and points at wa doctor", async () => {
+test("runPair refusal points at wa doctor and at the command that works", async () => {
   const dir = tmp()
   const srcDir = tmp()
   try {
     const sessionDb = join(srcDir, "session.db")
     writeFileSync(sessionDb, "fake")
+    recordOnboard(dir, defaultIdentity(), "dev")
     const { spawn } = fakeSpawn({ out: ["success"] })
     const res = await runPair({ stateDir: dir, sessionDb, spawn })
     assert.equal(res.ok, false)
     assert.match(res.message, /wa doctor/)
-    assert.ok(res.message.includes(sessionDb), `the refusal must name ${sessionDb}`)
-    assert.match(res.message, /--force/)
+    // The store file is not evidence, so the refusal names the record that
+    // is, and the command that works.
+    assert.match(res.message, /onboard\.json/)
+    assert.match(res.message, /wa pair --force/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(srcDir, { recursive: true, force: true })

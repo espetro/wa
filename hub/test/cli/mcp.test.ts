@@ -120,7 +120,7 @@ test("MCP wa_status exposes loggedOut and action when the device was logged out"
         profile: "default",
         loggedOut: true,
         sidecar: "up",
-        action: "unlink the device on your phone, then run `wa pair` again",
+        action: "unlink the device on your phone, then run `wa pair --force` again",
       })
     } finally {
       client.close()

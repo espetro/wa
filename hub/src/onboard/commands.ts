@@ -2,7 +2,7 @@
 // exit codes. Keeps main.ts a thin dispatcher.
 
 import { runPair, sidecarSyncProbe, type PairEvent, type PairMode } from "./pair.ts"
-import { doctorExitCode, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
+import { doctorExitCode, probeLinkFact, runDoctor, writeBundle, type DoctorCheck } from "./doctor.ts"
 import { stateDir as defaultStateDir } from "../cli/paths.ts"
 import { probe } from "../cli/daemon.ts"
 import { repairSidecar } from "../cli/sidecar.ts"
@@ -76,9 +76,21 @@ export async function pairCommand(flags: CommandFlags): Promise<number> {
     probe: sidecarSyncProbe(),
     probeTimeoutMs: 30_000,
     emit: renderPairEvent,
+    // The live link fact, from the same place the doctor reads it: the hub's
+    // status reply, with the sidecar's own answer as the fallback. The
+    // refusal needs it, so a device that is linked right now is never
+    // replaced without `--force`.
+    linkProbe: () => probeLinkFact({}),
   })
   if (res.ok) {
     process.stderr.write(`wa pair: ${res.message}${res.backupPath ? ` (session backup: ${res.backupPath})` : ""}\n`)
+    if (res.replacedPath) {
+      // The store file that was there before is safe: it was backed up and
+      // moved aside. Say so, so the owner knows nothing was thrown away.
+      process.stderr.write(
+        `wa pair: the previous session store was backed up${res.replacedBackupPath ? ` to ${res.replacedBackupPath}` : ""} and moved aside to ${res.replacedPath}\n`,
+      )
+    }
     // The owner has to know what to do next, and the product has to be in a
     // state where `wa doctor` passes. Say exactly which command that is.
     const hubUp = await probe()

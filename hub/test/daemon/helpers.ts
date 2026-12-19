@@ -30,6 +30,8 @@ export class FakeNet implements NetworkPort {
   id = "wa"
   connected = true
   loggedOut = false
+  /** The live link fact: the store holds a linked device. Undefined is unknown. */
+  paired: boolean | undefined = undefined
   capabilities: NetworkCapabilities = { send: true, reply: true, markRead: true }
   chatsList: ChatSummary[] = []
   messagesList: NetMessage[] = []
@@ -44,7 +46,12 @@ export class FakeNet implements NetworkPort {
   private genDone = false
 
   status() {
-    return Promise.resolve({ connected: this.connected, capabilities: this.capabilities, loggedOut: this.loggedOut })
+    return Promise.resolve({
+      connected: this.connected,
+      capabilities: this.capabilities,
+      loggedOut: this.loggedOut,
+      paired: this.paired,
+    })
   }
   get health() {
     const state = this.healthState

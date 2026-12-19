@@ -5,7 +5,13 @@
 // (source "status-fallback"). The hub adds the states only it can know (sidecar
 // unreachable) and a hint per state.
 
-import { LOGGED_OUT_MESSAGE } from "./status.ts"
+import {
+  GENERIC_LOGGED_OUT_HINT,
+  isLinkStateKind,
+  linkHint,
+  type LinkState,
+  type LinkStateKind,
+} from "./linkstate.ts"
 
 export type HealthState =
   | "logged_out" // no linked session: pair first
@@ -75,6 +81,12 @@ export interface HubHealth extends NetHealth {
   v: 1
   sendAllowed: boolean
   profile: string
+  /**
+   * The link state of the device: linked, was_linked, never_linked or
+   * unknown. It is the one decision every surface shares, so the doctor, the
+   * status and the pair flow cannot disagree about it.
+   */
+  linkState: LinkStateKind
   /** One short actionable sentence (English; the TUI localizes by state). */
   hint: string
   /** One line: state, since, error. */
@@ -186,15 +198,31 @@ export function healthSidecarDown(message: string, now: number, since?: number):
   return h
 }
 
-/** The actionable hint for a health snapshot. */
-export function hintFor(h: NetHealth, d: Diagnostics = {}): string {
+/**
+ * The hint for a health snapshot that has no linked session, when the link
+ * state is not known.
+ *
+ * It is the wording of the state that was linked once: `wa pair --force` is
+ * the command that works on an install that has a device, and on an install
+ * that has none it pairs a device like any other.
+ */
+const GENERIC_LOGGED_OUT_HINT_FALLBACK = GENERIC_LOGGED_OUT_HINT
+
+/**
+ * The actionable hint for a health snapshot.
+ *
+ * The link state decides the wording of the `logged_out` hint: a device that
+ * was never linked is not a device that WhatsApp logged out, and there is
+ * nothing to unlink on the phone.
+ */
+export function hintFor(h: NetHealth, d: Diagnostics = {}, link?: LinkState): string {
   const logs = [d.hubLog, d.sidecarLog ?? "the sidecar server.log (in its cache dir)"].filter(Boolean).join(" and ")
   switch (h.state) {
     case "logged_out":
       // The same contract the CLI, the MCP server and the doctor use: wa
-      // never re-pairs on its own, so the user has to unlink the device and
-      // pair it again. `wa pair` is the command; there is no `wa onboard`.
-      return `No linked WhatsApp session. ${LOGGED_OUT_MESSAGE}`
+      // never re-pairs on its own, so the user has to link a device again.
+      // `wa pair` is the command; there is no `wa onboard`.
+      return link ? linkHint(link) : GENERIC_LOGGED_OUT_HINT_FALLBACK
     case "connecting":
       return "Connecting to WhatsApp. If this lasts more than a minute, check the network and " + logs + "."
     case "reconnecting": {
@@ -296,12 +324,20 @@ function netFields(net: NetHealth): NetHealth {
 /** Build the hub-level health from the sidecar's. */
 export function hubHealth(
   net: NetHealth,
-  extra: { sendAllowed: boolean; profile: string; diagnostics: Diagnostics; redactAccount: boolean },
+  extra: {
+    sendAllowed: boolean
+    profile: string
+    diagnostics: Diagnostics
+    redactAccount: boolean
+    /** The link state, decided once and shared with every surface. */
+    link?: LinkState
+  },
 ): HubHealth {
   const n = netFields(net)
   // Undefined, not deleted: the key stays in place, so the key order of the
   // object does not depend on the path the program took.
   if (extra.redactAccount) n.account = undefined
+  const link = extra.link
   return {
     state: n.state,
     connected: n.connected,
@@ -320,7 +356,8 @@ export function hubHealth(
     v: 1,
     sendAllowed: extra.sendAllowed,
     profile: extra.profile,
-    hint: hintFor(n, extra.diagnostics),
+    linkState: link ? link.kind : "unknown",
+    hint: hintFor(n, extra.diagnostics, link),
     summary: summaryFor(n),
     diagnostics: extra.diagnostics,
   }
@@ -338,6 +375,7 @@ export function healthToWire(h: HubHealth): Record<string, unknown> {
     now: h.now,
     send_allowed: h.sendAllowed,
     profile: h.profile,
+    link_state: h.linkState,
     reconnect: {
       active: h.reconnect.active,
       attempt: h.reconnect.attempt,
@@ -390,6 +428,7 @@ export function healthFromWire(raw: unknown): HubHealth | null {
   }
   const source = str(r.source)
   net.source = source === "status-fallback" || source === "hub" ? source : "sidecar"
+  const linkState = str(r.link_state)
   return {
     state: net.state,
     connected: net.connected,
@@ -408,6 +447,7 @@ export function healthFromWire(raw: unknown): HubHealth | null {
     v: 1,
     sendAllowed: r.send_allowed === true,
     profile: str(r.profile) ?? "",
+    linkState: isLinkStateKind(linkState) ? linkState : "unknown",
     hint: str(r.hint) ?? hintFor(net, d),
     summary: str(r.summary) ?? summaryFor(net),
     diagnostics: d,
@@ -418,6 +458,7 @@ export function healthFromWire(raw: unknown): HubHealth | null {
 export function renderHealthLines(h: HubHealth): string[] {
   const lines: string[] = []
   lines.push(`state: ${h.state}`)
+  lines.push(`link_state: ${h.linkState}`)
   lines.push(`summary: ${h.summary}`)
   lines.push(`hint: ${h.hint}`)
   lines.push(`connected: ${h.connected ? "yes" : "no"}`)
