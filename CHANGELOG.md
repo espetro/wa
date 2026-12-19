@@ -19,13 +19,14 @@ The release that brings Windows along, moves the transport to one shape everywhe
 - `docs/USER-FLOWS.md`: every user flow as a graph of actions and states, with what is implemented and what is not. The document is generated from the registry, and a test keeps the two in agreement.
 - `wa version` prints the version baked into the binary, and the doctor reports it too.
 - `wa-sidecar linked --session-db <path>` reports whether the session store holds a linked device. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process, and `wa pair` now names the session path and points at `wa doctor` when it refuses to re-pair.
-- The new dialogs are translated like the rest of the chrome: the health dialog and the accounts dialog, and the sidecar and endpoint states they show, are in all seven locales.
+- The seven locales cover the new dialogs and the new states: the health dialog, the accounts dialog, the sidecar states and the endpoint states are translated like the rest of the chrome.
 
 ### Changed
 
 - The unix socket is gone and the endpoint file replaces it. A client now tells the endpoint states apart: `missing` (no endpoint published), `unreadable` (the file is there but cannot be used), `published` (the endpoint is named and nothing answers on it), `refused` (something answers and does not accept the transport token) and `alive` (the endpoint answers and accepts the token). Each one has the command that repairs it. Every client error names the path it looked at, because a bare "connection refused" is not an answer a user can act on.
 - `wa doctor` names the sidecar failures apart: `connected`, `up` (the sidecar answers but WhatsApp is not linked) and `unreachable` (nothing answers on the published endpoint), each with the reason and the command that repairs it. Every WARN and FAIL line ends with the exact command that fixes it.
 - The hub asks the sidecar to stop over its own transport instead of signalling it, because a signal is not deliverable on every platform. The signal is the fallback, and only after the identity check passed. `wa daemon stop` works on Windows for the same reason.
+- The hub owns the sidecar's lifetime: it starts one when there is none and replaces one that is gone. So `wa sidecar stop` stops the sidecar wa started, but the stop lasts while the hub is stopped. And `wa sidecar restart` under the transport stops and replaces a sidecar of ours that does not answer, instead of waiting for it, because there is no socket left to restore.
 - A pid is only ours when its command line says so: the binary has to be `wa-sidecar`, the command has to be `serve`, and the endpoint file in the command line has to be ours. A recycled pid, a sidecar of another installation and a process of another tool all fail that check, and nothing is signalled. When the endpoint answers but the process on it is not ours, `wa sidecar stop` says so and leaves it alone.
 - `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths. The name is left over from the unix socket days; the value names an endpoint file, not a socket. The explicit names (`WA_HUB_ADDR`, `WA_SIDECAR_ADDR`) win.
 
@@ -36,6 +37,7 @@ The release that brings Windows along, moves the transport to one shape everywhe
 - The shipped binary reported `dev` as its version, because the version was read from the environment at runtime and never baked in. It is baked in now, and `wa version` prints it.
 - A client that acts as an account resolves that account the way every other path resolves it: the flag, then `WA_PROFILE`, then the selected account, then the human one. `wa mcp` connected as the human whatever the environment said, so an agent's MCP session held the human's powers over the accounts. The account and token tools are now refused by the account the session acts as, not only by the credential it holds.
 - The hub starts the sidecar again when the one it had is gone, and every client reads the endpoint file again on every connect, so the daemon follows the sidecar to its new port.
+- The old listener no longer unlinks the socket file of the listener that replaced it.
 
 ### Known limitations
 
