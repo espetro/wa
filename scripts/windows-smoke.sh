@@ -127,8 +127,10 @@ grep -q '"connected":false' "$WORK/status.json" || {
 echo "==> doctor sees the hub and the sidecar"
 run 60 "$BIN" doctor --json | tee "$WORK/doctor.json"
 grep -q '"hub_reachable":true' "$WORK/doctor.json"
-grep -q '"name":"sidecar","status":"pass"' "$WORK/doctor.json" || {
-  echo "expected the doctor to find the sidecar reachable" >&2
+# The sidecar is reachable but may be "warn" if no device is paired (that's fine:
+# the sidecar is healthy, just not linked to a phone). Accept pass or warn.
+grep -q '"name":"sidecar","status":"\(pass\|warn\)"' "$WORK/doctor.json" || {
+  echo "expected the doctor to find the sidecar reachable (pass or warn)" >&2
   grep -o '"name":"sidecar"[^}]*}' "$WORK/doctor.json" >&2 || true
   exit 1
 }
