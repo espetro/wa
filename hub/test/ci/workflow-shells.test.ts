@@ -6,10 +6,13 @@
 // where nothing had looked at the shape.
 //
 // This test runs scripts/check-workflow-shells.mjs against the workflows in
-// this repository, which have to pass, and against two broken fixtures, which
-// have to fail: a Windows step running bash without saying so, and a pull
+// this repository, which have to pass, and against broken fixtures, which
+// have to fail: a Windows step running bash without saying so, a pull
 // request workflow whose copy of the release version step has drifted away
-// from the release one.
+// from the release one, a runner named in a list, a matrix that runs
+// windows, and a runner the gate cannot read at all. The last one has to
+// fail out loud: a gate that skips a job it cannot read is the failure
+// mode the gate exists to remove.
 
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -155,4 +158,109 @@ jobs:
   const result = runGate([dir])
   assert.equal(result.code, 1, result.out)
   assert.match(result.out, /and nothing else/)
+})
+
+/** A workflow whose runner is named in a list, the self-hosted form. */
+const LIST_WINDOWS = `name: list
+on:
+  push:
+jobs:
+  windows:
+    runs-on: [self-hosted, windows]
+    steps:
+      - name: build
+        run: |
+          set -euo pipefail
+          echo "hello"
+`
+
+/** A workflow whose runner comes from a matrix that runs windows. */
+const MATRIX_WINDOWS = `name: matrix
+on:
+  push:
+jobs:
+  build:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: build
+        run: |
+          set -euo pipefail
+          echo "hello"
+`
+
+/** The same workflow, with a matrix that runs unix runners only. */
+const MATRIX_UNIX = `name: matrix
+on:
+  push:
+jobs:
+  build:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-15
+    steps:
+      - name: build
+        run: |
+          set -euo pipefail
+          echo "hello"
+`
+
+/** A workflow whose runner the gate cannot read. */
+const UNKNOWN_RUNNER = `name: unknown
+on:
+  push:
+jobs:
+  build:
+    runs-on: \${{ matrix.runner }}
+    steps:
+      - name: build
+        run: |
+          echo "hello"
+`
+
+test("a windows runner named in a list fails the gate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-shell-gate-"))
+  const file = join(dir, "list.yml")
+  writeFileSync(file, LIST_WINDOWS)
+
+  const result = runGate([file])
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /list\.yml/)
+  assert.match(result.out, /pwsh/)
+})
+
+test("a matrix that runs windows fails the gate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-shell-gate-"))
+  const file = join(dir, "matrix.yml")
+  writeFileSync(file, MATRIX_WINDOWS)
+
+  const result = runGate([file])
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /matrix\.yml/)
+  assert.match(result.out, /pwsh/)
+})
+
+test("a matrix that runs unix runners only passes the gate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-shell-gate-"))
+  const file = join(dir, "matrix.yml")
+  writeFileSync(file, MATRIX_UNIX)
+
+  const result = runGate([file])
+  assert.equal(result.code, 0, result.out)
+})
+
+test("a runner the gate cannot resolve fails the gate, out loud", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-shell-gate-"))
+  const file = join(dir, "unknown.yml")
+  writeFileSync(file, UNKNOWN_RUNNER)
+
+  const result = runGate([file])
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /cannot resolve to a runner/)
+  assert.match(result.out, /unknown\.yml/)
 })

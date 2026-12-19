@@ -19,6 +19,16 @@
 // version step, so the shape the release used was never exercised before a
 // tag existed.
 //
+// The runner decides the shell, so the gate has to read the runner. A
+// "runs-on" that is a list, "runs-on: [self-hosted, windows]", names the
+// runner as well as a plain string does. A "runs-on" that is an expression,
+// "runs-on: ${{ matrix.os }}", is read through the job's matrix: if any
+// value of the matrix's "os" entry mentions windows, the job runs on
+// Windows at least once, and a step whose body is bash dies there. A job
+// whose runner cannot be read is a failure, not a skip: a gate that stays
+// quiet about a runner it cannot resolve is the failure mode this gate
+// exists to remove.
+//
 // Usage:
 //   node scripts/check-workflow-shells.mjs             check .github/workflows
 //   node scripts/check-workflow-shells.mjs <path>...   check the given files or directories
@@ -68,6 +78,38 @@ function isBlockScalar(value) {
   return /^[|>][+-]?\d*$/.test(value.trim())
 }
 
+/** True for a value that is a GitHub expression, "runs-on: ${{ matrix.os }}". */
+function isExpression(value) {
+  return /\$\{\{.*\}\}/.test(value)
+}
+
+/**
+ * Reads an inline list, "runs-on: [self-hosted, windows]".
+ * Returns null when the value is not a list.
+ */
+function parseInlineList(value) {
+  const trimmed = value.trim()
+  if (!trimmed.startsWith("[")) return null
+  const end = trimmed.lastIndexOf("]")
+  if (end < 0) return null
+  const inner = trimmed.slice(1, end)
+  const items = inner
+    .split(",")
+    .map((part) => stripQuotes(part.trim()))
+    .filter((part) => part.length > 0)
+  return items.length > 0 ? items : null
+}
+
+/** Reads a block list, the "- item" lines under a key. */
+function parseBlockList(lines) {
+  const items = []
+  for (const line of lines) {
+    const match = /^\s*-\s*(.*)$/.exec(line)
+    if (match) items.push(stripQuotes(match[1]))
+  }
+  return items
+}
+
 /**
  * Reads the jobs and the steps out of a workflow.
  *
@@ -81,6 +123,8 @@ function parseWorkflow(text) {
   const lines = text.split(/\r?\n/)
   const jobs = []
   let inJobs = false
+  let inStrategy = false
+  let inMatrix = false
   let job = null
   let step = null
   let block = null
@@ -88,6 +132,7 @@ function parseWorkflow(text) {
   const finishBlock = () => {
     if (!block) return
     if (block.owner === "step" && step) step[block.key] = block.lines.join("\n")
+    else if (block.owner === "job" && job) job[block.key] = parseBlockList(block.lines)
     block = null
   }
 
@@ -112,16 +157,53 @@ function parseWorkflow(text) {
     if (!inJobs) continue
 
     if (indent === 2 && /^[\w.-]+:\s*$/.test(text)) {
-      job = { id: text.replace(/:\s*$/, ""), runsOn: null, steps: [] }
+      job = {
+        id: text.replace(/:\s*$/, ""),
+        runsOn: null,
+        runsOnItems: null,
+        matrixOs: null,
+        steps: [],
+      }
       jobs.push(job)
       step = null
+      inStrategy = false
+      inMatrix = false
       continue
     }
     if (!job) continue
 
     if (indent === 4) {
+      inStrategy = false
+      inMatrix = false
       const match = /^runs-on:\s*(.*)$/.exec(text)
-      if (match) job.runsOn = stripQuotes(match[1])
+      if (match) {
+        const value = match[1].trim()
+        job.runsOn = value
+        const list = parseInlineList(value)
+        if (list) job.runsOnItems = list
+        else if (value === "") block = { owner: "job", key: "runsOnItems", indent: indent + 1, lines: [] }
+      } else if (/^strategy:\s*$/.test(text)) {
+        inStrategy = true
+      }
+      continue
+    }
+
+    if (inStrategy) {
+      if (indent === 6 && /^matrix:\s*$/.test(text)) {
+        inMatrix = true
+        continue
+      }
+      if (inMatrix && indent === 8) {
+        const match = /^os:\s*(.*)$/.exec(text)
+        if (match) {
+          const value = match[1].trim()
+          const list = parseInlineList(value)
+          if (list) job.matrixOs = list
+          else if (value === "") block = { owner: "job", key: "matrixOs", indent: indent + 1, lines: [] }
+          else job.matrixOs = [stripQuotes(value)]
+        }
+        continue
+      }
       continue
     }
 
@@ -158,14 +240,48 @@ function parseWorkflow(text) {
 }
 
 /**
+ * The runner a job runs on: "windows", "unix", or "unknown".
+ *
+ * A list, "runs-on: [self-hosted, windows]", names the runner as well as a
+ * plain string does. An expression, "runs-on: ${{ matrix.os }}", is read
+ * through the job's matrix: the job runs on Windows as soon as any value of
+ * the matrix's "os" entry mentions windows, because a step whose body is
+ * bash dies on the Windows leg of that matrix.
+ *
+ * "unknown" is a real answer, not a silent skip. The caller fails on it.
+ */
+function runnerKind(job) {
+  const runsOn = (job.runsOn ?? "").trim()
+  if (runsOn === "") return "unknown"
+
+  if (job.runsOnItems && job.runsOnItems.length > 0) {
+    const items = job.runsOnItems
+    if (items.some((item) => item.toLowerCase().includes("windows"))) return "windows"
+    if (items.some((item) => isExpression(item))) return "unknown"
+    return "unix"
+  }
+
+  if (isExpression(runsOn)) {
+    const os = job.matrixOs ?? []
+    if (os.length === 0) return "unknown"
+    if (os.some((item) => item.toLowerCase().includes("windows"))) return "windows"
+    if (os.some((item) => isExpression(item))) return "unknown"
+    return "unix"
+  }
+
+  if (runsOn.toLowerCase().includes("windows")) return "windows"
+  return "unix"
+}
+
+/**
  * The shell a step runs under. The runner decides it when the step does not
  * say: bash on Linux and macOS, PowerShell on Windows.
  */
-function effectiveShell(step, job) {
+function effectiveShell(step, kind) {
   if (step.shell) return step.shell
-  const runner = (job.runsOn ?? "").toLowerCase()
-  if (runner.includes("windows")) return "pwsh"
-  return "bash"
+  if (kind === "windows") return "pwsh"
+  if (kind === "unix") return "bash"
+  return "unknown"
 }
 
 function bashOnlyIn(body) {
@@ -202,8 +318,7 @@ function findStep(jobs, name) {
   for (const job of jobs) {
     for (const step of job.steps) {
       if (step.name !== name) continue
-      const onWindows = (job.runsOn ?? "").toLowerCase().includes("windows")
-      if (onWindows) return { job, step }
+      if (runnerKind(job) === "windows") return { job, step }
       if (!first) first = { job, step }
     }
   }
@@ -222,11 +337,21 @@ for (const file of files) {
   const jobs = parseWorkflow(readFileSync(file, "utf8"))
   parsed.set(file, jobs)
   for (const job of jobs) {
+    const kind = runnerKind(job)
+    if (kind === "unknown") {
+      // The gate looked at this job and could not tell what shell it runs
+      // under. That is a failure, not a skip: a job the gate cannot read is
+      // exactly where the release could break again.
+      problems.push(
+        `${file}: the job "${job.id}" runs on "${job.runsOn ?? ""}", which the gate cannot resolve to a runner, ` +
+          `so it cannot tell what shell the steps run under. Name the runner, or name an "os" entry in the job's matrix.`,
+      )
+    }
     for (const step of job.steps) {
       if (!step.run) continue
       const syntax = bashOnlyIn(step.run)
       if (syntax.length === 0) continue
-      const shell = effectiveShell(step, job)
+      const shell = effectiveShell(step, kind)
       if (shell === "bash") continue
       problems.push(
         `${file}:${step.line}: the step ${step.name ? `"${step.name}"` : "without a name"} runs ${syntax.join(", ")} ` +
@@ -252,7 +377,7 @@ if (releaseFile && ciFile) {
         `to the windows job, with the same body as "${RELEASE_VERSION_STEP}".`,
     )
   } else {
-    if (!proof.job.runsOn || !proof.job.runsOn.toLowerCase().includes("windows")) {
+    if (runnerKind(proof.job) !== "windows") {
       problems.push(
         `${ciFile}:${proof.step.line}: the step "${PROOF_VERSION_STEP}" runs on "${proof.job.runsOn}", not on Windows, ` +
           `so it proves nothing about the runner the release uses.`,
