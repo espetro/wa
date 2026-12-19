@@ -25,6 +25,7 @@ param(
   [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.1.0" }),
   [string]$InstallDir = $(if ($env:WA_INSTALL_DIR) { $env:WA_INSTALL_DIR } else { "" }),
   [string]$BaseUrl = $(if ($env:WA_BASE_URL) { $env:WA_BASE_URL } else { "" }),
+  [string]$LatestApiUrl = $(if ($env:WA_LATEST_API_URL) { $env:WA_LATEST_API_URL } else { "" }),
   [string]$Asset = "",
   [string]$OutDir = "",
   [switch]$DownloadOnly,
@@ -47,14 +48,30 @@ function Save-File([string]$Url, [string]$Dest) {
   Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing
 }
 
-if (-not $BaseUrl) {
-  if ($Version -eq "latest") {
-    # The asset name holds the version, so "latest" has to be resolved to a
-    # concrete version before the archive can be named.
-    $api = "https://api.github.com/repos/$Repo/releases/latest"
+if ($Version -eq "latest") {
+  # The asset name holds the version, so "latest" has to be resolved to a
+  # concrete version before the archive can be named. This happens before
+  # the base URL is decided, so a mirror serves the version the API named.
+  $api = if ($LatestApiUrl) { $LatestApiUrl } else { "https://api.github.com/repos/$Repo/releases/latest" }
+  try {
     $release = Invoke-RestMethod -Uri $api -Headers @{ "User-Agent" = "wa-installer" }
-    $Version = ([string]$release.tag_name).TrimStart("v")
+  } catch {
+    throw "Could not resolve the latest release from $api; pin a version with -Version <version>."
   }
+  $tag = ""
+  if ($release -and ($release.PSObject.Properties.Name -contains "tag_name")) {
+    $tag = [string]$release.tag_name
+  }
+  if (-not $tag) {
+    throw "The latest release at $api has no tag_name; pin a version with -Version <version>."
+  }
+  $Version = $tag.TrimStart("v")
+  if (-not $Version) {
+    throw "The latest release at $api has an unusable tag: $tag; pin a version with -Version <version>."
+  }
+  Write-Step "Resolved latest to $Version"
+}
+if (-not $BaseUrl) {
   $BaseUrl = "https://github.com/$Repo/releases/download/v$Version"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")

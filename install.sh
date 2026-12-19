@@ -15,6 +15,7 @@ REPO="espetro/wa"
 VERSION="${WA_VERSION:-0.1.0}"
 INSTALL_DIR="${WA_INSTALL_DIR:-}"
 BASE_URL="${WA_BASE_URL:-}"
+LATEST_API_URL="${WA_LATEST_API_URL:-https://api.github.com/repos/$REPO/releases/latest}"
 LIBC="${WA_LIBC:-}"
 DOWNLOAD_ONLY=0
 
@@ -23,17 +24,21 @@ usage() {
 Usage: install.sh [options]
 
 Options:
-  -v, --version VERSION     Release version without the leading v (default: 0.1.0)
+  -v, --version VERSION     Release version without the leading v, or latest
+                             (default: 0.1.0)
   -d, --install-dir DIR     Directory for the wa binary (default: ~/.local/bin,
                             or WA_INSTALL_DIR)
       --base-url URL        Release download base URL
                             (default: https://github.com/espetro/wa/releases/download/vVERSION)
+      --latest-api-url URL  Where the latest release is looked up when the
+                             version is "latest"
+                             (default: https://api.github.com/repos/espetro/wa/releases/latest)
       --libc gnu|musl       Override Linux libc detection (or WA_LIBC)
       --download-only       Download and verify the archive, then print its path
   -h, --help                Show this help
 
 Environment:
-  WA_VERSION, WA_INSTALL_DIR, WA_BASE_URL, WA_LIBC
+  WA_VERSION, WA_INSTALL_DIR, WA_BASE_URL, WA_LATEST_API_URL, WA_LIBC
 EOF
 }
 
@@ -44,6 +49,55 @@ say() {
 fail() {
   printf 'install.sh: %s\n' "$*" >&2
   exit 1
+}
+
+# Downloads a URL to a file. The GitHub API wants a User-Agent, so one can
+# be passed in.
+download() {
+  url="$1"
+  dest="$2"
+  user_agent="${3:-}"
+  if command -v curl >/dev/null 2>&1; then
+    if [ -n "$user_agent" ]; then
+      curl -fsSL --retry 2 -H "User-Agent: $user_agent" -o "$dest" "$url"
+    else
+      curl -fsSL --retry 2 -o "$dest" "$url"
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    if [ -n "$user_agent" ]; then
+      wget -q --header="User-Agent: $user_agent" -O "$dest" "$url"
+    else
+      wget -q -O "$dest" "$url"
+    fi
+  else
+    fail "neither curl nor wget is installed"
+  fi
+}
+
+# The asset name holds the version, so "latest" has to be resolved to a
+# concrete version before the archive can be named. The answer lands in
+# RESOLVED_VERSION; the installer fails when the version cannot be told.
+RESOLVED_VERSION=""
+resolve_latest_version() {
+  api="$1"
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/wa-latest.XXXXXX")" || fail "could not create a temporary directory"
+  body="$dir/release.json"
+  if ! download "$api" "$body" "wa-installer"; then
+    rm -rf "$dir"
+    fail "could not reach the latest release at $api; pin a version with --version <version>"
+  fi
+  tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$body" | head -n 1)"
+  rm -rf "$dir"
+  if [ -z "$tag" ]; then
+    fail "the latest release at $api has no tag_name; pin a version with --version <version>"
+  fi
+  tag="${tag#v}"
+  case "$tag" in
+    ''|*[!0-9A-Za-z._-]*)
+      fail "the latest release at $api has an unusable tag: $tag; pin a version with --version <version>"
+      ;;
+  esac
+  RESOLVED_VERSION="$tag"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -61,6 +115,11 @@ while [ "$#" -gt 0 ]; do
     --base-url)
       [ "$#" -ge 2 ] || fail "--base-url needs a value"
       BASE_URL="$2"
+      shift 2
+      ;;
+    --latest-api-url)
+      [ "$#" -ge 2 ] || fail "--latest-api-url needs a value"
+      LATEST_API_URL="$2"
       shift 2
       ;;
     --libc)
@@ -89,12 +148,16 @@ fi
 case "$VERSION" in
   v*) VERSION="${VERSION#v}" ;;
 esac
+if [ "$VERSION" = "latest" ]; then
+  # The asset name holds the version, so "latest" has to become a concrete
+  # version before the archive can be named. This happens before the base
+  # URL is decided, so a mirror serves the same version as the API says.
+  resolve_latest_version "$LATEST_API_URL"
+  VERSION="$RESOLVED_VERSION"
+  say "Resolved latest to $VERSION"
+fi
 if [ -z "$BASE_URL" ]; then
-  if [ "$VERSION" = "latest" ]; then
-    BASE_URL="https://github.com/$REPO/releases/latest/download"
-  else
-    BASE_URL="https://github.com/$REPO/releases/download/v$VERSION"
-  fi
+  BASE_URL="https://github.com/$REPO/releases/download/v$VERSION"
 fi
 BASE_URL="${BASE_URL%/}"
 
@@ -139,18 +202,6 @@ cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT INT TERM HUP
-
-download() {
-  url="$1"
-  dest="$2"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 2 -o "$dest" "$url"
-  elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$dest" "$url"
-  else
-    fail "neither curl nor wget is installed"
-  fi
-}
 
 sha256_of() {
   file="$1"
