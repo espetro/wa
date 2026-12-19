@@ -84,9 +84,19 @@ If the daemon does not answer, it is killed only after the operating system has 
 
 `install-wsl.ps1` is the old WSL2 installer, kept for setups that cannot run the native binary. It is the only script that uses `wslpath` or `wsl.exe`.
 
+## The TUI grid check
+
+`node scripts/release-diagnostics/native-tui-windows.mjs` proves the compiled TUI renders the same character grid on Windows as the Node oracle does. It runs on `windows-latest` in CI on every push, against `dist/wa.exe`, the same fake hub (`scripts/release-diagnostics/fake-hub.ts`) and the same oracle (`nodeOracle()` in `native-tui.mjs`) the POSIX release trace uses: fixture `fixtureOptions(1800000000000)`, 120x30, `en`.
+
+The mechanism is `scripts/release-diagnostics/conpty-driver.py`, the Windows counterpart of `pty-driver.py`: it relays the driver's stdin and stdout through a ConPTY created by pywinpty 3.0.3, which is the virtual terminal Windows Terminal itself uses. The script compares two things per action and fails loudly on either: the inferred trace the release gate checks (cursorMessageId and viewportOffset, including Up and Down moving the message cursor and not only scrolling the viewport) and the full screen lines against the oracle's `screen()`, cell for cell, including the initial frame before any key. The observed and oracle grids are written to `.release-evidence/tui-windows-grids.txt` and uploaded as the `windows-tui-grids` CI artifact.
+
+What the run proves: `wa.exe tui` starts on a Windows console, draws the fixture grid correctly, and answers the same keys with the same grid the Node build produces. What it does not prove: the legacy console host (conhost without ConPTY), the Windows Terminal tab itself, real hardware or real GPUs, mouse or bracketed-paste edge cases, and phone pairing, which still needs a human with a phone. A green job says the ConPTY path is correct, nothing more.
+
+The same command runs on POSIX for local verification: it picks `pty-driver.py` and `dist/wa-observability` there, and `WA_TUI_BINARY`, `WA_TUI_DRIVER` and `WA_TUI_PYTHON` override any of it.
+
 ## What is not proven yet
 
-- The TUI has not been run on a Windows console. The smoke test drives the CLI, not the interactive interface.
+- The TUI has only been run inside ConPTY on `windows-latest`. The legacy console host and Windows Terminal itself are untested.
 - The doctor names the per-user directory ACL as the access control for the state directory and the token file, but it does not read the ACL. On Windows that check is a claim, not a measurement.
 - The native binary is built and smoke-tested on `windows-latest` only. It has not been run on a real desktop.
 - Pairing a phone and talking to WhatsApp on Windows is not covered by any test: the smoke never touches a live session.
@@ -94,4 +104,4 @@ If the daemon does not answer, it is killed only after the operating system has 
 
 ## The gate
 
-`.github/workflows/ci.yml` builds `wa.exe` on `windows-latest`, runs the Go sidecar's tests as Windows binaries, and drives the built binary through `scripts/windows-smoke.sh`. The smoke runs against an isolated profile (`HOME`, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA` and `TEMP` point into a temporary directory) and says out loud what it cannot prove.
+`.github/workflows/ci.yml` builds `wa.exe` on `windows-latest`, runs the Go sidecar's tests as Windows binaries, drives the built binary through `scripts/windows-smoke.sh`, and then runs the ConPTY TUI grid check above. The smoke runs against an isolated profile (`HOME`, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA` and `TEMP` point into a temporary directory) and says out loud what it cannot prove.
