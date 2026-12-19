@@ -14,9 +14,9 @@ import { looksLikeWaSidecar, readSidecarPid, sidecarHolder } from "../../src/cli
 
 const ENDPOINT = "/state/wa/sidecar.addr"
 
-test("the sidecar identity is the endpoint file and the serve command", () => {
+test("the sidecar identity is the endpoint file and the serve command", async () => {
   assert.equal(
-    looksLikeWaSidecar(
+    await looksLikeWaSidecar(
       123,
       ENDPOINT,
       `/state/bin/wa-sidecar serve --session-db /state/session.db --addr-file ${ENDPOINT}`,
@@ -25,18 +25,18 @@ test("the sidecar identity is the endpoint file and the serve command", () => {
   )
   // A sidecar of another installation: another endpoint file.
   assert.equal(
-    looksLikeWaSidecar(123, ENDPOINT, "/state/bin/wa-sidecar serve --addr-file /other/sidecar.addr"),
+    await looksLikeWaSidecar(123, ENDPOINT, "/state/bin/wa-sidecar serve --addr-file /other/sidecar.addr"),
     false,
   )
   // Another program entirely.
-  assert.equal(looksLikeWaSidecar(123, ENDPOINT, "/usr/local/bin/node /srv/app.js"), false)
+  assert.equal(await looksLikeWaSidecar(123, ENDPOINT, "/usr/local/bin/node /srv/app.js"), false)
   // The pair command is not a sidecar that serves the endpoint.
   assert.equal(
-    looksLikeWaSidecar(123, ENDPOINT, "/state/bin/wa-sidecar pair --phone +15550000001"),
+    await looksLikeWaSidecar(123, ENDPOINT, "/state/bin/wa-sidecar pair --phone +15550000001"),
     false,
   )
   // A pid that cannot be read.
-  assert.equal(looksLikeWaSidecar(0, ENDPOINT, null), false)
+  assert.equal(await looksLikeWaSidecar(0, ENDPOINT, null), false)
 })
 
 test("the pid file names the sidecar wa spawned", () => {
@@ -61,7 +61,7 @@ test("a live process that is not a wa sidecar is never a holder", async () => {
   try {
     mkdirSync(join(dir, "wa"), { recursive: true })
     writeFileSync(join(dir, "wa", "sidecar.pid"), `${process.pid}\n`, { mode: 0o600 })
-    assert.equal(sidecarHolder(), null)
+    assert.equal(await sidecarHolder(), null)
   } finally {
     if (prev === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = prev
@@ -83,7 +83,7 @@ test("a wa sidecar on our endpoint is a holder", async () => {
   )
   try {
     writeFileSync(join(dir, "wa", "sidecar.pid"), `${child.pid}\n`, { mode: 0o600 })
-    const holder = sidecarHolder(endpoint)
+    const holder = await sidecarHolder(endpoint)
     assert.ok(holder, "the sidecar wa spawned is not recognised as a holder")
     assert.equal(holder.pid, child.pid)
   } finally {

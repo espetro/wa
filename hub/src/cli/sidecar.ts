@@ -71,11 +71,12 @@ export function readSidecarPid(): number | null {
  * pid that was recycled by the operating system, or a process of another
  * tool, never matches.
  */
-export function looksLikeWaSidecar(
+export async function looksLikeWaSidecar(
   pid: number,
   endpointFile: string,
-  cmd: string | null = processCommand(pid),
-): boolean {
+  cmd: string | null = null,
+): Promise<boolean> {
+  if (cmd === null) cmd = await processCommand(pid)
   if (!Number.isInteger(pid) || pid <= 0 || cmd === null) return false
   const trimmed = cmd.trim()
   if (!trimmed.includes(endpointFile)) return false
@@ -89,12 +90,12 @@ export function looksLikeWaSidecar(
  * Returns null when no sidecar of ours is alive, when the pid file is stale,
  * or when the process on it is not a wa sidecar on this endpoint.
  */
-export function sidecarHolder(endpointFile: string = sidecarAddrPath()): SidecarHolder | null {
+export async function sidecarHolder(endpointFile: string = sidecarAddrPath()): Promise<SidecarHolder | null> {
   const pid = readSidecarPid()
   if (pid === null) return null
   if (!alive(pid)) return null
-  const cmd = processCommand(pid)
-  if (!looksLikeWaSidecar(pid, endpointFile, cmd)) return null
+  const cmd = await processCommand(pid)
+  if (!(await looksLikeWaSidecar(pid, endpointFile, cmd))) return null
   return { pid, command: cmd ?? "" }
 }
 
@@ -174,7 +175,7 @@ async function startSidecarInternal(): Promise<number | null> {
  * that wa did not start is left alone.
  */
 async function stopOurSidecar(endpointFile: string): Promise<number> {
-  const holder = sidecarHolder(endpointFile)
+  const holder = await sidecarHolder(endpointFile)
   if (holder === null) {
     if (await probeSidecar()) {
       process.stdout.write(
@@ -314,7 +315,7 @@ export async function repairSidecar(
   opts: { endpointFile?: string; waitMs?: number } = {},
 ): Promise<SidecarRepair> {
   const epFile = opts.endpointFile ?? sidecarAddrPath()
-  const holder = sidecarHolder(epFile)
+  const holder = await sidecarHolder(epFile)
   if (holder) {
     try {
       process.kill(holder.pid, "SIGTERM")
@@ -391,7 +392,7 @@ export async function stopSidecar(): Promise<{ code: number; message: string }> 
     return { code: 0, message: "sidecar stopped\n" }
   }
   if (code === 1) {
-    const holder = sidecarHolder(endpointFile)
+    const holder = await sidecarHolder(endpointFile)
     if (holder === null && (await probeSidecar())) {
       return {
         code: 0,

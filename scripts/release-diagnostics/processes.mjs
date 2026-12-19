@@ -74,8 +74,8 @@ async function observeSimple(label, command, args, looksLikeWaDaemon, processCom
   child.stdout.on("data", (chunk) => { stdout += chunk })
   child.stderr.on("data", (chunk) => { stderr += chunk })
   await sleep(100)
-  const observedCommand = processCommand(child.pid)
-  const accepted = looksLikeWaDaemon(child.pid, observedCommand)
+  const observedCommand = await processCommand(child.pid)
+  const accepted = await looksLikeWaDaemon(child.pid, observedCommand)
   try { await stopChild(child, observedCommand) } finally { await done }
   return { label, spawned: [command, ...args], pid: child.pid, observedCommand, accepted, stdout, stderr }
 }
@@ -91,12 +91,12 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
   child.stderr.setEncoding("utf8")
   child.stdout.on("data", (chunk) => { stdout += chunk })
   child.stderr.on("data", (chunk) => { stderr += chunk })
-  const observedCommand = processCommand(child.pid)
+  const observedCommand = await processCommand(child.pid)
   let ownedRows = [{ pid: child.pid, ppid: null, command: observedCommand }]
   let remainingAfterStop = []
   try {
     const socketReady = await waitForSocket(env.WA_SOCKET, child)
-    const accepted = looksLikeWaDaemon(child.pid, observedCommand)
+    const accepted = await looksLikeWaDaemon(child.pid, observedCommand)
     const children = processSnapshot(child.pid)
     ownedRows = [...ownedRows, ...children]
     await stopChild(child, observedCommand)

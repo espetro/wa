@@ -106,7 +106,7 @@ export interface DoctorOptions {
   /** The sidecar endpoint probe; tests substitute fakes. */
   sidecarEndpointProbe?: (path: string) => Promise<EndpointState>
   /** Injectable holder lookup; tests substitute fakes. */
-  sidecarHolderProbe?: (endpoint: string) => SidecarHolder | null
+  sidecarHolderProbe?: (endpoint: string) => Promise<SidecarHolder | null>
 }
 
 /** What the doctor knows about the linked device. */
@@ -360,7 +360,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   // sidecar: three different failures, three different repairs
   const sidecarProbe = opts.sidecarProbe ?? defaultSidecarProbe
   const holderProbe = opts.sidecarHolderProbe ?? sidecarHolder
-  const holder = holderProbe(sidecarEndpoint)
+  const holder = await holderProbe(sidecarEndpoint)
   facts.sidecar_pid = holder?.pid ?? null
   try {
     const s = await sidecarProbe(sidecarEndpoint)

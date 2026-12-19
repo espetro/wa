@@ -43,26 +43,26 @@ test("isWaDaemonArgv accepts only this compiled binary or the allowed Node dev e
   assert.equal(isWaDaemonArgv([], compiled), false)
 })
 
-test("looksLikeWaDaemon rejects non-wa commands, null data, and mismatched paths", () => {
+test("looksLikeWaDaemon rejects non-wa commands, null data, and mismatched paths", async () => {
   const identity = { execPath: process.execPath, nodePath: process.execPath, mainPath: MAIN }
-  assert.equal(looksLikeWaDaemon(DEAD_PID, `${process.execPath} daemon run`, identity), true)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, `${process.execPath} ${MAIN} daemon run`, identity), true)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, `${process.execPath} daemon run`, identity), true)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, `${process.execPath} ${MAIN} daemon run`, identity), true)
 
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "sleep 30", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "/bin/sleep daemon run", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, `${process.execPath} ${NON_WA_FIXTURE} daemon run`, identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, `${process.execPath} daemon status`, identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, `node ${MAIN} daemon run`, identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "relative/wa daemon run", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "/nonexistent/wa daemon run", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, "   ", identity), false)
-  assert.equal(looksLikeWaDaemon(DEAD_PID, null, identity), false)
-  assert.equal(looksLikeWaDaemon(0, `${process.execPath} daemon run`, identity), false)
-  assert.equal(looksLikeWaDaemon(-1, `${process.execPath} daemon run`, identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "sleep 30", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "/bin/sleep daemon run", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, `${process.execPath} ${NON_WA_FIXTURE} daemon run`, identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, `${process.execPath} daemon status`, identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, `node ${MAIN} daemon run`, identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "relative/wa daemon run", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "/nonexistent/wa daemon run", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, "   ", identity), false)
+  assert.equal(await looksLikeWaDaemon(DEAD_PID, null, identity), false)
+  assert.equal(await looksLikeWaDaemon(0, `${process.execPath} daemon run`, identity), false)
+  assert.equal(await looksLikeWaDaemon(-1, `${process.execPath} daemon run`, identity), false)
 })
 
-test("looksLikeWaDaemon accepts canonical paths containing spaces and rejects extra tokens", () => {
+test("looksLikeWaDaemon accepts canonical paths containing spaces and rejects extra tokens", async () => {
   const dir = mkdtempSync(join(tmpdir(), "wa space dir-"))
   try {
     const nodeLink = join(dir, "my node")
@@ -71,9 +71,9 @@ test("looksLikeWaDaemon accepts canonical paths containing spaces and rejects ex
     writeFileSync(spacedMain, "")
     const canonicalMain = realpathSync(spacedMain)
     const identity = { nodePath: nodeLink, mainPath: canonicalMain }
-    assert.equal(looksLikeWaDaemon(DEAD_PID, `${nodeLink} ${canonicalMain} daemon run`, identity), true)
-    assert.equal(looksLikeWaDaemon(DEAD_PID, `${nodeLink} ${canonicalMain} daemon run extra`, identity), false)
-    assert.equal(looksLikeWaDaemon(DEAD_PID, `${nodeLink} other.ts daemon run`, identity), false)
+    assert.equal(await looksLikeWaDaemon(DEAD_PID, `${nodeLink} ${canonicalMain} daemon run`, identity), true)
+    assert.equal(await looksLikeWaDaemon(DEAD_PID, `${nodeLink} ${canonicalMain} daemon run extra`, identity), false)
+    assert.equal(await looksLikeWaDaemon(DEAD_PID, `${nodeLink} other.ts daemon run`, identity), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -88,12 +88,12 @@ test("looksLikeWaDaemon checks the live OS executable, not just the claimed comm
     const nodePid = fakeNode.pid!
     assert.equal(processExecutable(sleepPid), realpathSync("/bin/sleep"))
     assert.equal(processExecutable(nodePid), realpathSync(process.execPath))
-    assert.equal(looksLikeWaDaemon(sleepPid), false)
+    assert.equal(await looksLikeWaDaemon(sleepPid), false)
     // Even if a recycled pid's argv claims to be wa, the kernel's executable disagrees.
-    assert.equal(looksLikeWaDaemon(sleepPid, `${process.execPath} daemon run`, { execPath: process.execPath }), false)
+    assert.equal(await looksLikeWaDaemon(sleepPid, `${process.execPath} daemon run`, { execPath: process.execPath }), false)
     // Node's own binary matches, but the entrypoint is not hub/src/cli/main.ts.
-    assert.match(processCommand(nodePid) ?? "", /daemon run$/)
-    assert.equal(looksLikeWaDaemon(nodePid), false)
+    assert.match((await processCommand(nodePid)) ?? "", /daemon run$/)
+    assert.equal(await looksLikeWaDaemon(nodePid), false)
   } finally {
     sleeper.kill("SIGKILL")
     fakeNode.kill("SIGKILL")

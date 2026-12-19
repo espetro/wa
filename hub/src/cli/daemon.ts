@@ -12,6 +12,7 @@ import {
   readWindowsProcess,
   taskkill,
   windowsProcessAlive,
+  windowsProcessCommand,
   type DaemonIdentity,
 } from "./winproc.ts"
 
@@ -109,9 +110,10 @@ async function processAlive(pid: number): Promise<boolean> {
 
 /**
  * The command line of a process, or null when it cannot be read.
- * Linux: /proc/<pid>/cmdline. Elsewhere (macOS): `ps -o command=`.
+ * Linux: /proc/<pid>/cmdline. Windows: PowerShell query. Elsewhere (macOS): `ps -o command=`.
  */
-export function processCommand(pid: number): string | null {
+export async function processCommand(pid: number): Promise<string | null> {
+  if (isWindows()) return windowsProcessCommand(pid)
   try {
     const raw = readFileSync(`/proc/${pid}/cmdline`, "utf8")
     if (raw.length > 0) return raw.split("\0").filter(Boolean).join(" ")
@@ -235,11 +237,12 @@ export function isWaDaemonArgv(argv: readonly string[], identity: DaemonIdentity
  * When either cannot be read or verified, we refuse to signal and treat the
  * pid file as stale.
  */
-export function looksLikeWaDaemon(
+export async function looksLikeWaDaemon(
   pid: number,
-  cmd: string | null = processCommand(pid),
+  cmd: string | null = null,
   identity: DaemonIdentity = {},
-): boolean {
+): Promise<boolean> {
+  if (cmd === null) cmd = await processCommand(pid)
   if (!Number.isInteger(pid) || pid <= 0 || cmd === null) return false
   const trimmed = cmd.trim()
   const suffix = " daemon run"
@@ -447,7 +450,7 @@ export async function stopOwnedDaemon(): Promise<StopOutcome> {
     removePidFile()
     return { outcome: "not-running" }
   }
-  if (!looksLikeWaDaemon(pid)) {
+  if (!(await looksLikeWaDaemon(pid))) {
     removePidFile()
     return { outcome: "refused", pid }
   }
@@ -567,7 +570,7 @@ export async function runDaemon(args: string[]): Promise<number> {
         process.stdout.write("hub not running\n")
         return 0
       }
-      if (!looksLikeWaDaemon(pid)) {
+      if (!(await looksLikeWaDaemon(pid))) {
         try {
           unlinkSync(pidFile())
         } catch {}

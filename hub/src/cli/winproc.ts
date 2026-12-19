@@ -253,3 +253,16 @@ export function taskkill(pid: number): Promise<boolean> {
     }
   })
 }
+
+/**
+ * The command line of a process on Windows, or null when it cannot be read.
+ *
+ * Uses PowerShell to query Win32_Process for the command line, same as
+ * windowsProcessAlive.
+ */
+export async function windowsProcessCommand(pid: number): Promise<string | null> {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  const query = await readWindowsProcess(pid)
+  if (!query.ok || query.process === null) return null
+  return query.process.commandLine
+}
