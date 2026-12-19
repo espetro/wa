@@ -17,7 +17,7 @@ What is in it
 Install
 
 ```sh
-curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
 ```
 
 or with mise:
@@ -35,13 +35,16 @@ mise use -g github:espetro/wa@0.2.0
 Windows has a native build now:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
-.\install.ps1
+irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex
 ```
 
-It installs into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on your PATH. It needs no WSL2 and no administrator rights. The old WSL2 path is still there as `install-wsl.ps1`.
+It installs into `%LOCALAPPDATA%\Programs\wa` and offers to put that directory on your PATH. It needs no WSL2 and no administrator rights. The old WSL2 path is still there as `install-wsl.ps1`:
 
-All three installers check the archive against the published SHA-256 manifest before writing anything, and none of them uses sudo.
+```powershell
+irm https://raw.githubusercontent.com/espetro/wa/main/install-wsl.ps1 | iex
+```
+
+All installers check the archive against the published SHA-256 manifest before writing anything, and none of them uses sudo.
 
 Upgrading from 0.1.0
 
@@ -65,7 +68,7 @@ Archives
 | `wa-0.2.0-linux-arm64-gnu.tar.gz` | Linux ARM64 with glibc, cross compiled and format checked |
 | `wa-0.2.0-windows-x64.zip` | Windows x64, holds exactly `wa.exe` |
 
-Each archive holds one executable `wa`. The release attaches `SHA256SUMS`, which covers the six archives, and the three installers.
+Each archive holds one executable `wa`. The release attaches `SHA256SUMS`, which covers the six archives. The installers live in the repo and are linked from the README; they download the archives from the release.
 
 What to know before you pair
 
