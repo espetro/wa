@@ -48,6 +48,7 @@ Every one of these has to pass, and the gate has to run in CI or from a command 
 ## Never
 
 - Never touch real WhatsApp state. Never read or write the default state paths, never pair, never connect, never use a live session. Every test or diagnostic run isolates `HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `WA_SOCKET`, `WA_SIDECAR_SOCKET` and `WA_SESSION_DB`.
+- Any `wa` process that talks to the daemon, the sidecar or the session database runs under an isolated `HOME` (and isolated `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`), never the owner's live HOME. The state directory is `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`), and on macOS the session database is `~/Library/Application Support/wa/session.db`. A run with the real HOME writes into the owner's live state and opens the owner's session database. Set all four to a fresh temporary directory and run the binary from there, the way the release gate does in `scripts/release-diagnostics.mjs` and `scripts/native-smoke.sh`.
 - Never merge to main, tag, create a GitHub release, install system wide, delete the whatsapp-tui repository, or mutate a pull request without the owner's approval on the exact payload.
 - Never signal a process you did not start.
 - Never report success on a checklist you wrote yourself.
