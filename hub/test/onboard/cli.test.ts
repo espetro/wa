@@ -54,7 +54,7 @@ test("wa pair requires --phone in code mode", async () => {
   }
 })
 
-test("wa pair refuses when a session already exists", async () => {
+test("wa pair does not refuse over a store file that holds no device", async () => {
   const dir = mkdtempSync(join(tmpdir(), "wa-cli-pair-"))
   try {
     writeFileSync(join(dir, "session.db"), "fake")
@@ -62,8 +62,40 @@ test("wa pair refuses when a session already exists", async () => {
       ...fakeEnv(dir),
       WA_SIDECAR_BIN: join(dir, "definitely-missing-binary"),
     })
+    // The store file is not evidence of a device: every sidecar start
+    // creates it, so a fresh install has one and no device. The pairing
+    // proceeds and fails on the missing binary, which is a different
+    // failure than the refusal.
+    assert.ok(!/refusing to re-pair/.test(res.stderr), res.stderr)
+    assert.ok(!/never re-pairs on its own/.test(res.stderr), res.stderr)
+    assert.match(res.stderr, /pairing failed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("wa pair refuses when the install was linked once and names the command that works", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wa-cli-pair-"))
+  try {
+    const state = join(dir, "state", "wa")
+    mkdirSync(state, { recursive: true, mode: 0o700 })
+    writeFileSync(
+      join(state, "onboard.json"),
+      JSON.stringify({
+        linkedAt: "2026-01-01T00:00:00Z",
+        identity: { os: "macOS", browser: "wa" },
+        version: "test",
+      }),
+    )
+    const res = await runCli(["pair", "--phone", "+15550000001"], {
+      ...fakeEnv(dir),
+      WA_SIDECAR_BIN: join(dir, "definitely-missing-binary"),
+    })
     assert.equal(res.code, 1)
-    assert.match(res.stderr, /refusing to re-pair/)
+    assert.match(res.stderr, /wa never re-pairs on its own/)
+    // The refusal names the command that works, the same one the doctor and
+    // the status name.
+    assert.match(res.stderr, /wa pair --force/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

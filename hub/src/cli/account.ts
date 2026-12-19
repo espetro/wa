@@ -577,6 +577,7 @@ export async function deviceFacts(
     loggedIn?: unknown
     logged_out?: unknown
     loggedOut?: unknown
+    link_state?: unknown
     state?: unknown
   } = {}
   try {
@@ -590,9 +591,17 @@ export async function deviceFacts(
       return empty
     }
   }
-  const loggedOut = raw.logged_out === true || raw.loggedOut === true || raw.state === "logged_out"
+  // The link state tells a device that was linked once and lost its link
+  // apart from an install where no device was ever linked: only the first
+  // one was logged out. Against a hub that sends no link state, the state
+  // name says what it always said.
+  const linkState = typeof raw.link_state === "string" ? raw.link_state : null
+  const loggedOut =
+    linkState === "was_linked" ||
+    (linkState === null && (raw.logged_out === true || raw.loggedOut === true || raw.state === "logged_out"))
   const connected = raw.connected === true
-  const loggedIn = raw.logged_in === true || raw.loggedIn === true || raw.state === "logged_out"
+  const loggedIn =
+    raw.logged_in === true || raw.loggedIn === true || (linkState === null && raw.state === "logged_out")
   const healthState = typeof raw.state === "string" ? raw.state : connected ? "ready" : "disconnected"
   return { connected, loggedIn, loggedOut, healthState, warmup: insideWarmup(env) }
 }

@@ -19,6 +19,7 @@ import {
   sessionExists,
   sessionDbPath,
 } from "./onboard.ts"
+import { PAIR_FORCE_COMMAND, linkState, repairSentence, type LinkFact, type LinkProbe } from "../linkstate.ts"
 
 export type PairMode = "code" | "qr"
 
@@ -180,13 +181,30 @@ export interface PairRunOptions {
    * exiting with 0 is not proof: the link is the artifact that matters.
    */
   linkCheck?: LinkChecker | null
+  /**
+   * The live link fact: does the session store hold a linked device right
+   * now? Null when nothing answered, so the flow falls back to the
+   * onboarding record.
+   */
+  linkProbe?: LinkProbe | null
 }
 
+/**
+ * The live link fact, and where it came from.
+ *
+ * `hub` means the hub's status reply answered, `sidecar` means the sidecar's
+ * own answer was the fallback, `none` means nothing answered and the
+ * onboarding record is the only evidence there is.
+ */
 export interface PairRunResult {
   ok: boolean
   message: string
   loggedOut?: boolean
   backupPath?: string | null
+  /** The store file that was moved aside, when one was there. */
+  replacedPath?: string | null
+  /** The backup copy of the store file that was moved aside. */
+  replacedBackupPath?: string | null
 }
 
 /** The result of a link check. */
@@ -269,8 +287,16 @@ async function pollHistory(
 
 /**
  * Run the pair wizard. Returns a result; never throws for expected failures.
- * Order: refuse existing session -> spawn pair binary -> staged progress ->
- * onboard.json (identity pinned) -> session.db backup -> optional history probe.
+ *
+ * The refusal follows the evidence, not the presence of a store file: `wa
+ * pair` refuses to replace a device that was linked (the onboarding record
+ * is there, or the live fact says a device is linked). A store file that
+ * exists but holds no device is not evidence of anything, so a fresh
+ * install pairs with plain `wa pair`.
+ *
+ * Order: refuse a linked device -> move the old store aside -> spawn pair
+ * binary -> staged progress -> onboard.json (identity pinned) -> session.db
+ * backup -> optional history probe.
  */
 export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   const baseEmit = opts.emit ?? (() => {})
@@ -287,13 +313,32 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   const hasSession = sessionExists(sessionDb)
   const onboarded = loadOnboard(stateDir) !== null
 
-  if ((hasSession || onboarded) && !opts.force) {
-    const what = hasSession
-      ? `a wa session.db already exists at ${sessionDb}`
-      : `this install is already onboarded (${onboardPath(stateDir)})`
+  // The live fact: is a device linked right now? The store file is not the
+  // fact: every sidecar start creates it, so on a fresh install it is there
+  // and holds no device. When nothing answers, the onboarding record is the
+  // only evidence there is.
+  let fact: LinkFact = { paired: null, source: "none" }
+  if (opts.linkProbe) {
+    try {
+      fact = await opts.linkProbe()
+    } catch {
+      fact = { paired: null, source: "none" }
+    }
+  }
+  // A device was linked once when the onboarding record is there, or when
+  // the live fact says a device is linked right now. A store file that
+  // exists but holds no device is not evidence of anything.
+  const wasLinked = onboarded || fact.paired === true
+  if (wasLinked && !opts.force) {
+    const what =
+      fact.paired === true
+        ? "a device is linked right now"
+        : `this install was linked once (${onboardPath(stateDir)} exists)`
     return {
       ok: false,
-      message: `run \`wa doctor\` first: it says whether the device is still linked. ${what}; wa is refusing to re-pair on its own (use --force to pair again).`,
+      message:
+        `run \`wa doctor\` first: it says whether the device is still linked. ${what}; ` +
+        `wa never re-pairs on its own. Next: \`${PAIR_FORCE_COMMAND}\``,
     }
   }
 
@@ -302,16 +347,22 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
   // old session back so --force never strands the user without a session.
   const replacedDb = `${sessionDb}.replaced-${Date.now()}`
   let movedAside = false
-  if (opts.force && hasSession) {
-    backupSessionDb(stateDir, sessionDb)
+  let replacedBackup: string | null = null
+  if (hasSession) {
+    replacedBackup = backupSessionDb(stateDir, sessionDb)
     try {
       renameSync(sessionDb, replacedDb)
       movedAside = true
     } catch (e) {
-      return {
-        ok: false,
-        message: `could not move the existing session aside for re-pairing: ${e instanceof Error ? e.message : String(e)}`,
+      if (wasLinked || opts.force) {
+        return {
+          ok: false,
+          message: `could not move the existing session aside for re-pairing: ${e instanceof Error ? e.message : String(e)}`,
+        }
       }
+      // Nothing was ever linked here, so the store holds no device and
+      // leaving it in place cannot replace one. The pair writes into it and
+      // the old copy is in the backups dir.
     }
   }
   // An injected spawner is a test fake: do not extract the embedded payload
@@ -339,11 +390,16 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
       } catch {}
     }
     const tail = result.error ?? lastError
+    // The repair is the shared one: the same command the doctor and the
+    // status name, so a failed pairing points at a command that runs.
+    const repair = repairSentence(
+      linkState({ paired: fact.paired, loggedOut: sawLoggedOut, record: onboarded }),
+    )
     return {
       ok: false,
       loggedOut: sawLoggedOut ? true : undefined,
       message: sawLoggedOut
-        ? `WhatsApp reported the session as logged out${tail ? `: ${tail}` : ""}. Unlink the device on the phone (Linked devices) and run wa pair again; wa will not retry automatically.`
+        ? `WhatsApp reported the session as logged out${tail ? `: ${tail}` : ""}. ${repair}; wa will not retry automatically.`
         : `pairing failed${tail ? `: ${tail}` : ""}.`,
     }
   }
@@ -376,5 +432,14 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
     await pollHistory(opts.probe, emit, opts.probeTimeoutMs ?? 60_000)
   }
   emit({ stage: "done" })
-  return { ok: true, message: "paired", backupPath }
+  return {
+    ok: true,
+    message: "paired",
+    backupPath,
+    // The store file that was there before is backed up and moved aside, the
+    // way --force does it. The caller says so, so the owner knows the old
+    // store is safe.
+    replacedPath: movedAside ? replacedDb : null,
+    replacedBackupPath: movedAside ? replacedBackup : null,
+  }
 }

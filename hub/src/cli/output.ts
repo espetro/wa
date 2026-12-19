@@ -4,7 +4,7 @@ import type { AccountRow, AgentTokenRow } from "./account.ts"
 // Output shaping: JSON lines when stdout is not a TTY (or --json), compact
 // human text otherwise.
 
-import { LOGGED_OUT_MESSAGE } from "../status.ts"
+import { GENERIC_LOGGED_OUT_HINT, isLinkStateKind, linkHint, linkStateOfKind } from "../linkstate.ts"
 
 export interface OutputOptions {
   json: boolean
@@ -57,7 +57,16 @@ export function renderStatus(status: Record<string, unknown>): void {
   // A logged-out device is not a transient glitch: wa never re-pairs on its
   // own, so the user has to unlink it and pair again.
   if (status.loggedOut === true || status.logged_out === true) {
-    write(LOGGED_OUT_MESSAGE)
+    // The link state decides the wording: a device that was never linked is
+    // not a device WhatsApp logged out, and there is nothing to unlink on
+    // the phone. A hub that sends no link state keeps the old wording.
+    const kind = isLinkStateKind(status.link_state) ? status.link_state : null
+    if (kind === null) {
+      write(GENERIC_LOGGED_OUT_HINT)
+      return
+    }
+    const paired = status.paired === true ? true : status.paired === false ? false : null
+    write(linkHint(linkStateOfKind(kind, { paired })))
     return
   }
   // "not connected" has three causes, and each one has its own repair.

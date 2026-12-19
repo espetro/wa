@@ -138,7 +138,7 @@ The health model and the sidecar restart have both landed, so the runtime flows 
 |---|---|---|---|
 | `onboard.pair-code` | Pair a device with a code | implemented | `shipped` |
 | `onboard.pair-qr` | Pair a device with a QR code | implemented | `shipped` |
-| `onboard.re-pair-refusal` | Refuse to re-pair over an existing session | implemented | `shipped` |
+| `onboard.re-pair-refusal` | Refuse to re-pair over a device that was linked | implemented | `shipped` |
 | `onboard.migrate` | Migrate a legacy whatsapp-tui session | implemented | `shipped` |
 | `onboard.import-nchat` | Import an nchat configuration | implemented | `shipped` |
 | `onboard.warmup` | Read-only warmup after pairing | implemented | `shipped` |
@@ -326,9 +326,9 @@ Implemented by:
 - `hub/src/tui/qr.ts` (`qrMatrix`): Turns the payload into a matrix.
 - `hub/src/onboard/pair.ts` (`runPair`): The pairing wizard.
 
-### `onboard.re-pair-refusal` Refuse to re-pair over an existing session
+### `onboard.re-pair-refusal` Refuse to re-pair over a device that was linked
 
-If a session already exists, wa pair refuses to replace it and says so, because a silent re-pair is how an account gets restricted. The user has to ask for it with --force. wa never re-pairs on its own, not even after a logout.
+If a device was linked on this install, wa pair refuses to replace it and says so, because a silent re-pair is how an account gets restricted. The user has to ask for it with --force. wa never re-pairs on its own, not even after a logout. The evidence is the onboarding record and the live link fact, never the store file: every sidecar start creates that file, so on a fresh install it is there and holds no device.
 
 - Status: **implemented**
 - Reason: `shipped`
@@ -338,8 +338,8 @@ States and actions:
 
 | State | What it means |
 |---|---|
-| `unpaired` | No session on disk. |
-| `refused` | A session exists and the user did not pass --force. |
+| `unpaired` | No device was ever linked on this install. |
+| `refused` | A device was linked once and the user did not pass --force. |
 | `forced` | The user passed --force, so the wizard may replace the session. |
 | `pairing` | The wizard is running. |
 
@@ -347,20 +347,21 @@ States and actions:
 |---|---|
 | `pair` | wa pair runs. |
 | `force` | The user passed --force. |
-| `session-exists` | wa found a session on disk. |
+| `device-linked` | wa found that a device was linked once, or that one is linked right now. |
 | `start` | The wizard starts. |
 
 | From | Action | To | Guard |
 |---|---|---|---|
 | `unpaired` | `pair` | `pairing` |  |
-| `unpaired` | `session-exists` | `refused` |  |
+| `unpaired` | `device-linked` | `refused` |  |
 | `refused` | `force` | `forced` |  |
 | `forced` | `start` | `pairing` |  |
 
 Implemented by:
 
 - `hub/src/onboard/pair.ts` (`runPair`): Refuses without --force and names the way out.
-- `hub/src/onboard/onboard.ts` (`sessionExists`): Finds the session on disk.
+- `hub/src/onboard/onboard.ts` (`loadOnboard`): Finds the record of a link that happened once.
+- `hub/src/linkstate.ts` (`linkState`, `PAIR_FORCE_COMMAND`): The one decision and the command that repairs it.
 - `hub/src/cli/main.ts` (`run`): The --force flag.
 
 ### `onboard.migrate` Migrate a legacy whatsapp-tui session
@@ -482,7 +483,7 @@ Implemented by:
 
 ### `onboard.device-unlink` Unlink the device
 
-Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair --force again, because wa refuses to re-pair on its own while a session is there. wa does not touch the session and does not re-pair on its own.
+Unlinking the device from the phone is the user's job, not wa's. wa detects that WhatsApp logged the device out, reports it in wa status, wa doctor and the MCP status tool, and says what to do: unlink the device on the phone, then run wa pair --force again, because wa refuses to re-pair on its own when a device was linked on this install. The store file is not the evidence: every sidecar start creates it, so a fresh install has one and no device, and it pairs with plain wa pair. wa does not touch the session and does not re-pair on its own.
 
 - Status: **partial**
 - Reason: `stability`
@@ -516,6 +517,7 @@ States and actions:
 Implemented by:
 
 - `hub/src/status.ts` (`shapeStatus`, `LOGGED_OUT_MESSAGE`, `LOGGED_OUT_ACTION`): The logout state and what to do about it.
+- `hub/src/linkstate.ts` (`linkState`, `linkHint`, `repairSentence`): The one link state every surface shares.
 - `hub/src/onboard/doctor.ts` (`deviceCheck`, `runDoctor`): The device check in wa doctor.
 - `hub/src/daemon/daemon.ts` (`Daemon`): Reports logged_out in the status method.
 
@@ -1665,6 +1667,7 @@ States and actions:
 Implemented by:
 
 - `hub/src/status.ts` (`LOGGED_OUT_MESSAGE`, `LOGGED_OUT_ACTION`): The message and the way out.
+- `hub/src/linkstate.ts` (`linkState`, `linkHint`): The one link state every surface shares.
 - `hub/src/daemon/daemon.ts` (`Daemon`): Reports logged_out in the status method.
 - `hub/src/onboard/doctor.ts` (`deviceCheck`): The device check.
 - `hub/src/cli/mcp.ts` (`TOOLS`): The wa_status tool reports it to an agent.

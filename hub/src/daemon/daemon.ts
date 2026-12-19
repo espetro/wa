@@ -37,14 +37,20 @@ import {
 } from "../ports.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import {
-  LOGGED_OUT_ACTION,
-  LOGGED_OUT_MESSAGE,
-  PAIR_ACTION,
   SIDECAR_NOT_PAIRED_REASON,
   SIDECAR_RESTART_ACTION,
   SIDECAR_UNREACHABLE_REASON,
   SIDECAR_UP_REASON,
 } from "../status.ts"
+import {
+  linkReason,
+  linkState,
+  noLinkedSession,
+  repairSentence,
+  type LinkState,
+  type LinkStateKind,
+} from "../linkstate.ts"
+import { loadOnboard } from "../onboard/onboard.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus, WARMUP_WHY } from "../onboard/warmup.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
@@ -69,6 +75,11 @@ export interface StatusReply {
   connected: boolean
   send_allowed: boolean
   profile: string
+  /**
+   * True when there is no linked session. It is the same fact as the health
+   * state `logged_out` ("no linked session: pair first"), so the reply and
+   * the health state cannot disagree about the same box.
+   */
   logged_out: boolean
   /** connected: WhatsApp is connected. up: the sidecar answers but is not connected. unreachable: it does not answer. */
   sidecar: "connected" | "up" | "unreachable"
@@ -80,6 +91,8 @@ export interface StatusReply {
   state: string
   /** True when the session store holds a linked device; unknown when the sidecar does not say. */
   paired?: boolean
+  /** The link state: linked, was_linked, never_linked or unknown. */
+  link_state: LinkStateKind
 }
 
 export class HubError extends Error {
@@ -159,6 +172,23 @@ function toMessage(nm: NetMessage): Message {
     time: nm.time,
     hasMedia: nm.hasMedia,
   }
+}
+
+/**
+ * The link state, decided once and shared by every surface.
+ *
+ * The evidence is the sidecar's own answer (the live fact: the store holds a
+ * linked device, or WhatsApp dropped the link) and the onboarding record
+ * (the history: a device was linked once). The session store file is not
+ * evidence: every sidecar start creates it, so on a fresh install it says
+ * nothing about a device.
+ */
+function linkStateOf(st: NetworkStatus | null, stateDir: string): LinkState {
+  return linkState({
+    paired: st !== null && typeof st.paired === "boolean" ? st.paired : null,
+    loggedOut: st !== null && st.loggedOut === true,
+    record: loadOnboard(stateDir) !== null,
+  })
 }
 
 export class Daemon {
@@ -633,6 +663,15 @@ export class Daemon {
     return { stopping: true }
   }
 
+  /**
+   * The link state, decided once and shared by every surface.
+   *
+   * The evidence is the sidecar's own answer (the live fact: the store holds
+   * a linked device, or WhatsApp dropped the link) and the onboarding record
+   * (the history: a device was linked once). The session store file is not
+   * evidence: every sidecar start creates it, so on a fresh install it says
+   * nothing about a device.
+   */
   private async mStatus(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
     if (!this.net) {
@@ -648,6 +687,7 @@ export class Daemon {
         reason: SIDECAR_UNREACHABLE_REASON,
         action: SIDECAR_RESTART_ACTION,
         state: "sidecar_down",
+        link_state: linkStateOf(null, this.stateDir).kind,
       }
     }
     let st: NetworkStatus
@@ -664,17 +704,20 @@ export class Daemon {
         reason: e instanceof Error ? e.message : String(e),
         action: SIDECAR_RESTART_ACTION,
         state: "sidecar_down",
+        link_state: linkStateOf(null, this.stateDir).kind,
       }
     }
-    const loggedOut = st.loggedOut === true
     // Paired is unknown when the sidecar does not report it (an older
     // sidecar), false when it says the store holds no linked device.
     const paired = st.paired
+    // The link state: one decision, shared with the doctor and the health
+    // hint, so no two surfaces can name different commands.
+    const link = linkStateOf(st, this.stateDir)
     // The coarse health state, when the adapter can give one. A sidecar
     // without `health` keeps the connected/disconnected pair.
     let state: string = st.connected ? "ready" : "disconnected"
     try {
-      state = (await this.netHealth()).state
+      state = (await this.netFacts(st)).net.state
     } catch {
       // keep the coarse state
     }
@@ -682,71 +725,91 @@ export class Daemon {
       connected: st.connected,
       send_allowed: ctx.isHuman && st.capabilities.send,
       profile: profile.name,
-      // WhatsApp can log the device out on its own. The CLI, the MCP server
-      // and the doctor need to say so: wa never re-pairs on its own.
-      logged_out: loggedOut,
+      // There is no linked session. It is the same fact as the health state
+      // `logged_out`, so the reply and the health state agree.
+      logged_out: noLinkedSession(link),
       // The sidecar state: connected, up (but not linked) or unreachable.
       sidecar: st.connected ? "connected" : "up",
       reason: st.connected
         ? ""
-        : loggedOut
-          ? LOGGED_OUT_MESSAGE
-          : paired === false
+        : link.kind === "was_linked"
+          ? linkReason(link)
+          : link.kind === "never_linked"
             ? SIDECAR_NOT_PAIRED_REASON
             : SIDECAR_UP_REASON,
       action: st.connected
         ? ""
-        : loggedOut
-          ? LOGGED_OUT_ACTION
-          : paired === false
-            ? PAIR_ACTION
+        : link.kind === "was_linked"
+          ? repairSentence(link)
+          : link.kind === "never_linked"
+            ? repairSentence(link)
             : SIDECAR_RESTART_ACTION,
       state,
       paired,
+      link_state: link.kind,
     }
     return out
   }
 
   /**
-   * The sidecar's health, or the hub's own view of it.
+   * The sidecar's health, or the hub's own view of it, and the link state
+   * that goes with it.
    *
    * The hub can always answer, even when the sidecar cannot: the health
    * model has a state for the sidecar being down, and that state is more
    * useful than an error.
+   *
+   * The health state and the link state are decided from the same facts, so
+   * `logged_out` in the health reply and `logged_out` in the doctor's facts
+   * mean the same thing on the same box.
    */
-  private async netHealth(): Promise<NetHealth> {
+  private async netFacts(known?: NetworkStatus | null): Promise<{ net: NetHealth; link: LinkState }> {
     const now = this.clock.now()
     const net = this.net
     if (!net) {
-      return healthSidecarDown(this.lastNetError || "not connected to the sidecar", now, this.downSince)
+      return {
+        net: healthSidecarDown(this.lastNetError || "not connected to the sidecar", now, this.downSince),
+        link: linkStateOf(null, this.stateDir),
+      }
     }
     try {
       const health = net.health ? await net.health() : healthFromStatus((await net.status()).connected, now)
       // The device state the sidecar knows: WhatsApp can log this device out
       // on its own, and wa never re-pairs on its own. The health state has to
       // say so, or a surface would report a transient glitch.
+      let link = linkStateOf(null, this.stateDir)
       try {
-        const st = await net.status()
-        if (st.loggedOut === true) {
+        const st = known !== undefined && known !== null ? known : await net.status()
+        link = linkStateOf(st, this.stateDir)
+        if (noLinkedSession(link)) {
           health.state = "logged_out"
           health.loggedIn = false
           health.connected = false
-          health.lastError = { message: LOGGED_OUT_MESSAGE, code: "logged_out", at: now, permanent: true }
+          health.lastError = { message: linkReason(link), code: "logged_out", at: now, permanent: true }
           if (!health.warnings.includes("logged_out")) health.warnings.push("logged_out")
         }
       } catch {
         // the status call failed: keep the health facts as they are
       }
-      return health
+      return { net: health, link }
     } catch (e) {
-      return healthSidecarDown(e instanceof Error ? e.message : String(e), now, this.downSince)
+      return {
+        net: healthSidecarDown(e instanceof Error ? e.message : String(e), now, this.downSince),
+        link: linkStateOf(null, this.stateDir),
+      }
     }
+  }
+
+  /** The sidecar's health, or the hub's own view of it. */
+  private async netHealth(): Promise<NetHealth> {
+    return (await this.netFacts()).net
   }
 
   /** Structured client health: logged in, connected, syncing, or what is wrong. Read-only, any profile. */
   private async mHealth(ctx: ClientCtx): Promise<unknown> {
     const profile = ctx.profile as Profile
-    const net = await this.netHealth()
+    const facts = await this.netFacts()
+    const net = facts.net
     let sendAllowed = false
     if (this.net && ctx.isHuman && net.state !== "logged_out") {
       try {
@@ -762,6 +825,8 @@ export class Daemon {
         diagnostics: this.opts.diagnostics ?? { stateDir: this.stateDir },
         // the linked account identifies the owner; agents only learn that one exists
         redactAccount: !ctx.isHuman,
+        // the link state, shared with the doctor and the status reply
+        link: facts.link,
       }),
     )
   }

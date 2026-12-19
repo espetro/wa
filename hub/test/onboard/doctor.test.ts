@@ -253,7 +253,7 @@ test("runDoctor device check: a logged-out device fails and names the command th
   }
 })
 
-test("runDoctor device check: a device that is not linked warns and names the command that works", async () => {
+test("runDoctor device check: a device that was linked once and lost its link fails and names the command that works", async () => {
   const dir = tmp()
   try {
     const { sessionDb, audit } = seedState(dir)
@@ -265,10 +265,15 @@ test("runDoctor device check: a device that is not linked warns and names the co
       sidecarProbe: async () => ({ connected: false, paired: false }),
     })
     const byName = new Map(report.checks.map((c) => [c.name, c]))
-    assert.equal(byName.get("device")?.status, "warn")
-    assert.match(byName.get("device")?.detail ?? "", /no device is linked right now/)
+    // The record says a device was linked once and the live fact says none
+    // is linked now: the link is gone, and only the user can fix it.
+    assert.equal(byName.get("device")?.status, "fail")
+    assert.match(byName.get("device")?.detail ?? "", /the link is gone/)
     assert.match(byName.get("device")?.detail ?? "", /Next: .*wa pair --force.*$/)
-    assert.equal(report.facts.logged_out, false)
+    assert.equal(report.facts.link_state, "was_linked")
+    // The doctor's logged_out is the same fact as the health state's
+    // logged_out: there is no linked session.
+    assert.equal(report.facts.logged_out, true)
     assert.equal(report.facts.paired, false)
 
     // The sidecar line agrees with the device line, and the warmup line does
@@ -372,6 +377,40 @@ test("runDoctor device check: a fresh install that was never paired warns and na
     // Nothing is on disk, so plain `wa pair` works and `--force` is noise.
     assert.match(byName.get("device")?.detail ?? "", /not paired yet/)
     assert.match(byName.get("device")?.detail ?? "", /Next: run `wa pair`$/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("runDoctor device check: when nothing answers the state is unknown and the record is named as the fallback", async () => {
+  const dir = tmp()
+  try {
+    const { sessionDb, audit } = seedState(dir)
+    const report = await runDoctor({
+      stateDir: dir,
+      sessionDb,
+      auditPath: audit,
+      hubProbe: async () => {
+        throw new Error("down")
+      },
+      sidecarProbe: async () => {
+        throw new Error("down")
+      },
+    })
+    const byName = new Map(report.checks.map((c) => [c.name, c]))
+    // Nothing knows whether a device is linked right now, so the state is
+    // unknown: nothing claims a device was logged out.
+    assert.equal(report.facts.link_state, "unknown")
+    assert.equal(report.facts.logged_out, false)
+    const detail = byName.get("device")?.detail ?? ""
+    assert.equal(byName.get("device")?.status, "warn")
+    assert.match(detail, /device state unknown/)
+    // The fallback is named, with where it is: the record says a device was
+    // linked once, so the repair is the forced pair.
+    assert.match(detail, /onboarding record \(.*onboard\.json\)/)
+    assert.match(detail, /wa pair --force/)
+    // The last words are still the command that fixes the state.
+    assert.match(detail, /Next: .*$/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
