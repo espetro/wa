@@ -265,7 +265,7 @@ export async function nativeTui() {
   let raw = ""
   try {
     hub = await startFakeHub(env)
-    const tuiEnv = { ...env, WA_SOCKET: hub.info.socket, WA_TOKEN: hub.info.token, WA_AUTOSTART: "0" }
+    const tuiEnv = { ...env, WA_HUB_ADDR: hub.info.endpoint, WA_TOKEN: hub.info.token, WA_AUTOSTART: "0" }
     const driver = join(FIXTURES, "pty-driver.py")
     child = spawn("/usr/bin/python3", [driver, BINARY, "tui"], { env: tuiEnv, stdio: ["pipe", "pipe", "pipe"] })
     const done = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal })))

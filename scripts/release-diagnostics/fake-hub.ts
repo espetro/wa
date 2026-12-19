@@ -17,4 +17,4 @@ async function close(): Promise<void> {
 
 process.on("SIGTERM", () => void close())
 process.on("SIGINT", () => void close())
-process.stdout.write(JSON.stringify({ type: "ready", socket: hub.path, token: TUI_TOKEN }) + "\n")
+process.stdout.write(JSON.stringify({ type: "ready", endpoint: hub.path, token: TUI_TOKEN }) + "\n")

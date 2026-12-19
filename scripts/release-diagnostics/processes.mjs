@@ -95,7 +95,7 @@ async function observeDaemon(label, command, args, looksLikeWaDaemon, processCom
   let ownedRows = [{ pid: child.pid, ppid: null, command: observedCommand }]
   let remainingAfterStop = []
   try {
-    const socketReady = await waitForSocket(env.WA_SOCKET, child)
+    const socketReady = await waitForSocket(env.WA_HUB_ADDR, child)
     const accepted = await looksLikeWaDaemon(child.pid, observedCommand)
     const children = processSnapshot(child.pid)
     ownedRows = [...ownedRows, ...children]
@@ -151,8 +151,8 @@ function stateSnapshot(root, env) {
     stateHomeExists: existsSync(env.XDG_STATE_HOME),
     runtimeHomeExists: existsSync(env.XDG_RUNTIME_DIR),
     configHomeExists: existsSync(env.XDG_CONFIG_HOME),
-    hubSocketExists: existsSync(env.WA_SOCKET),
-    sidecarSocketExists: existsSync(env.WA_SIDECAR_SOCKET),
+    hubEndpointExists: existsSync(env.WA_HUB_ADDR),
+    sidecarEndpointExists: existsSync(env.WA_SIDECAR_ADDR),
     sessionDbExists: existsSync(env.WA_SESSION_DB),
     pidFileExists: existsSync(pidPath),
     daemonPid,
