@@ -432,7 +432,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          expected="SHA256SUMS install.sh install.ps1 install-wsl.ps1"
+          expected="SHA256SUMS"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-${VERSION}-${target}.tar.gz"
           done
@@ -440,7 +440,7 @@ jobs:
           actual="$(cd release && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
-            echo "::error::the staged release set is not the expected ten assets"
+            echo "::error::the staged release set is not the expected seven assets"
             echo "expected: $want"
             echo "actual:   $actual"
             exit 1
@@ -478,9 +478,6 @@ jobs:
             exit 1
           fi
           # Validate the bytes we attach, and prove they are the reviewed ones.
-          cmp -s install.sh release/install.sh || { echo "::error::release/install.sh differs from install.sh"; exit 1; }
-          cmp -s install.ps1 release/install.ps1 || { echo "::error::release/install.ps1 differs from install.ps1"; exit 1; }
-          cmp -s install-wsl.ps1 release/install-wsl.ps1 || { echo "::error::release/install-wsl.ps1 differs from install-wsl.ps1"; exit 1; }
           sh -n release/install.sh
           shellcheck release/install.sh
           python3 -m http.server 18765 --bind 127.0.0.1 --directory release >/tmp/wa-http.log 2>&1 &
@@ -570,9 +567,6 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             release/SHA256SUMS
-            release/install.sh
-            release/install.ps1
-            release/install-wsl.ps1
             release/wa-${{ env.VERSION }}-windows-x64.zip
             release/wa-${{ env.VERSION }}-darwin-arm64.tar.gz
             release/wa-${{ env.VERSION }}-darwin-x64.tar.gz
