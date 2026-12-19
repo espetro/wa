@@ -20,7 +20,7 @@ Every binary is published both as a raw executable (`wa-<version>-<target>`) and
 ## Install with `install.sh` (macOS and Linux)
 
 ```sh
-curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
 ```
 
 Options:
@@ -36,7 +36,7 @@ Options:
 To install a pinned version non-interactively:
 
 ```sh
-curl -fsSL https://github.com/espetro/wa/releases/download/v0.2.0/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0
 ```
 
 The installer downloads the release `SHA256SUMS` manifest and verifies the archive against it using `sha256sum`, `shasum`, or `openssl`, extracts `wa`, runs `WA_AUTOSTART=0 wa --help` to confirm the binary executes on the host, and atomically moves it into place. If `~/.local/bin` is not on your `PATH`, the script prints the `export PATH=...` line to add to your shell profile.
@@ -54,8 +54,7 @@ mise queries the GitHub release for `espetro/wa`, selects the matching archive f
 From a PowerShell window:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
-.\install.ps1
+irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex
 ```
 
 Parameters:
@@ -78,8 +77,7 @@ The script downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 agains
 This is the WSL2 path: it installs the Linux build inside a WSL2 distribution, for the setups that cannot run the native binary yet.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install-wsl.ps1 -OutFile install-wsl.ps1
-.\install-wsl.ps1
+irm https://raw.githubusercontent.com/espetro/wa/main/install-wsl.ps1 | iex
 ```
 
 Parameters:
@@ -184,7 +182,7 @@ Stop the hub, install the new binary (or run the installer / `mise use -g github
 
 ```sh
 wa daemon stop
-curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh -s -- --version <new-version>
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh -s -- --version <new-version>
 wa daemon start
 ```
 
@@ -192,7 +190,7 @@ On Windows the same three steps, from PowerShell:
 
 ```powershell
 wa daemon stop
-.\install.ps1 -Version <new-version>
+irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex -Version <new-version>
 wa daemon start
 ```
 
@@ -202,7 +200,7 @@ The session database carries over. The extracted sidecar is keyed by its own SHA
 
 ```sh
 wa daemon stop
-curl -fsSL https://github.com/espetro/wa/releases/download/v0.2.0/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0
 wa daemon start
 ```
 
