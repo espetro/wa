@@ -253,12 +253,12 @@ jobs:
           PY
           scripts/package-release-assets.sh "$dist" "$release" "$version"
 
-      - name: The staged release set is exactly the published ten
+      - name: The staged release set is exactly the published seven
         run: |
           set -euo pipefail
           version=0.1.0
           release="$RUNNER_TEMP/release"
-          expected="SHA256SUMS install.sh install.ps1 install-wsl.ps1"
+          expected="SHA256SUMS"
           for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-$version-$target.tar.gz"
           done
@@ -266,7 +266,7 @@ jobs:
           actual="$(cd "$release" && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
-            echo "::error::the staged release set is not the expected ten assets"
+            echo "::error::the staged release set is not the expected seven assets"
             echo "expected: $want"
             echo "actual:   $actual"
             exit 1
