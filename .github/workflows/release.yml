@@ -36,6 +36,16 @@ jobs:
               echo "::error::${GITHUB_REF_NAME} is not on main (compare status: ${status}). Releases tag main only; merge the branch, then tag."
               exit 1 ;;
           esac
+      - name: the tag matches the declared version
+        run: |
+          set -euo pipefail
+          declared="$(cat VERSION)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$declared" != "$tag" ]; then
+            echo "::error::the tag ${GITHUB_REF_NAME} does not match the VERSION file (${declared}). The VERSION file declares the version of the tree; set it to ${tag} and cut the tag again."
+            exit 1
+          fi
+          echo "the tag ${GITHUB_REF_NAME} matches the VERSION file (${declared})"
 
   # Linux binaries are built and smoke-tested on Ubuntu. The arm64 binary is
   # format-checked only (no arm64 runner here); x64 gnu and musl run the full
@@ -120,13 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          actual="$("./dist/wa-${VERSION}-linux-x64-gnu" version)"
-          expected="wa ${VERSION}"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::wa version output '$actual' does not match expected '$expected'"
-            exit 1
-          fi
-          echo "Baked version assertion passed: $actual"
+          scripts/assert-baked-version.sh "./dist/wa-${VERSION}-linux-x64-gnu" "$VERSION"
 
       - name: Build linux-x64 (musl, static)
         run: |

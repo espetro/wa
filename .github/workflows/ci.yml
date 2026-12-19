@@ -18,12 +18,15 @@ env:
   SCRIPTC_VERSION: "0.5.2"
 
 jobs:
-  # The baked version comes from the git tag at build time. The release
-  # branch must assert that `wa version` outputs the tag, not the dev
-  # placeholder, so a misbuilt binary is caught in CI before it ships.
+  # The version a binary reports is baked at build time. The tree declares
+  # it in the VERSION file at the root, scripts/build.sh reads that file
+  # when WA_VERSION is not set, and a binary built that way has to report
+  # exactly that version. The tag lives in the release workflow, which is
+  # the workflow that runs on tags: it asserts that the tag and the
+  # VERSION file agree before it builds anything.
   baked-version:
-    name: baked version from tag
-    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref == 'refs/heads/agent/release-single-binary' || github.ref == 'refs/heads/espetro/release-integration')
+    name: baked version matches the declared version
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/agent/release-single-binary' || github.ref == 'refs/heads/espetro/release-integration'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -56,23 +59,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the linux-x64 binary
         run: scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
-      - name: Assert baked version matches tag
+      - name: Assert the baked version matches the VERSION file
         run: |
           set -euo pipefail
-          version_output="$(./dist/wa version)"
-          echo "wa version output: $version_output"
-          # Extract tag name if this is a tag push
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            expected="${GITHUB_REF_NAME#v}"
-          else
-            # On release branch, expect the version from package.json
-            expected="$(jq -r .version hub/package.json)"
-          fi
-          if [[ "$version_output" != "$expected" ]]; then
-            echo "::error::wa version output '$version_output' does not match expected '$expected'"
+          version="$(cat VERSION)"
+          if [ -z "$version" ]; then
+            echo "::error::the VERSION file holds no version"
             exit 1
           fi
-          echo "Baked version assertion passed: $version_output"
+          if [[ "$version" == *-dev ]]; then
+            echo "::error::the VERSION file holds a development placeholder: $version"
+            exit 1
+          fi
+          scripts/assert-baked-version.sh ./dist/wa "$version"
 
   test:
     name: node tests (node ${{ matrix.node }})
@@ -435,15 +434,7 @@ jobs:
         run: scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
 
       - name: Assert baked version (CI)
-        run: |
-          set -euo pipefail
-          actual="$("./dist/wa" version)"
-          expected="wa 0.0.0-ci"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::wa version output '$actual' does not match expected '$expected'"
-            exit 1
-          fi
-          echo "Baked version assertion passed: $actual"
+        run: scripts/assert-baked-version.sh ./dist/wa 0.0.0-ci
 
       - name: Run the verb battery against the binary
         run: bash scripts/native-smoke.sh ./dist/wa

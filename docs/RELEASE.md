@@ -5,7 +5,7 @@ Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 ## Before tagging
 
 1. Make sure CI is green on `main`.
-2. Update `CHANGELOG.md` with the release version and date, and check that `README.md`, `docs/INSTALL.md`, and `install.sh` / `install.ps1` default versions match the release.
+2. Update `CHANGELOG.md` with the release version and date, set the `VERSION` file at the root of the repository to that version, and check that `README.md`, `docs/INSTALL.md`, and `install.sh` / `install.ps1` default versions match the release.
 3. Merge the release branch into `main` (fast-forward).
 4. Tag the commit on `main` and push the tag:
 
@@ -18,7 +18,7 @@ git push origin v0.1.0
 
 ## What the workflow does
 
-1. `gate`: checks with `gh api repos/<owner>/<repo>/compare/main...<sha>` that the tag resolves on `main`.
+1. `gate`: checks with `gh api repos/<owner>/<repo>/compare/main...<sha>` that the tag resolves on `main`, and that the tag matches the `VERSION` file at the root of the repository, which declares the version of the tree.
 2. `linux-binaries`: builds three Linux binaries on `ubuntu-24.04` with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2, and zig 0.14.1:
    - `linux-x64-gnu`
    - `linux-x64-musl` (static)
@@ -33,6 +33,8 @@ git push origin v0.1.0
    - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
    - Validates the repo's own `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`). The installer is not attached to the release, so the fixture is what proves the published bytes are the reviewed ones.
    - Attaches `SHA256SUMS`, the five `wa-*.tar.gz` tarballs and `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary, no per-asset `.sha256` file and no installer is published.
+
+The `ci` workflow also runs a `baked version matches the declared version` job on every pull request and on every push to the release branches. It builds the linux-x64 binary the way a developer builds it, without `WA_VERSION`, so the version comes from the `VERSION` file at the root, and it asserts that `wa version` prints exactly `wa <that version>`. The release workflow asserts the same thing with the same script (`scripts/assert-baked-version.sh`), against the tag. One script, one comparison, in both places.
 
 The `ci` workflow also runs an `installers` job on every push, not only on tags. It serves a fixture release over local HTTP and exercises all three installers against it: `install.sh` download-only, full install, musl asset selection, the resolution of `latest` into a concrete version (and the refusal when it cannot be resolved), and rejection of a tampered archive, plus a PowerShell syntax parse of `install.ps1` and `install-wsl.ps1`, the download-and-verify path of the WSL2 one under `pwsh`, and the same `latest` resolution for both PowerShell installers. The `latest` resolution reads the GitHub API, and the job points it at the fixture server through `--latest-api-url` and `-LatestApiUrl`, so it runs offline.
 
