@@ -111,8 +111,8 @@ grep -q "^token=" "$SIDECAR_ADDR_FILE" || { echo "expected a token in the sideca
 sed 's/^token=.*/token=<redacted>/' "$SIDECAR_ADDR_FILE"
 
 echo "==> the sidecar answers on its loopback endpoint"
-run 60 "$BIN" sidecar status | tee "$WORK/sidecar.txt"
-grep -q "sidecar running" "$WORK/sidecar.txt" || {
+run 60 "$BIN" sidecar status --text | tee "$WORK/sidecar.txt"
+grep -q "endpoint:.*live" "$WORK/sidecar.txt" || {
   echo "expected the sidecar to be reachable over its published endpoint" >&2
   exit 1
 }
