@@ -31,7 +31,10 @@ Options:
 | `-d`, `--install-dir <dir>` | `~/.local/bin` (or `WA_INSTALL_DIR`) | Where to write the `wa` binary. Must be writable by you; `sudo` is never used. |
 | `--base-url <url>` | `https://github.com/espetro/wa/releases/download/v<ver>` (or `WA_BASE_URL`) | Mirror or local fixture URL. |
 | `--libc gnu\|musl` | Auto-detected (or `WA_LIBC`) | Linux libc selection. `linux-arm64` has no musl build. |
+| `--latest-api-url <url>` | `https://api.github.com/repos/espetro/wa/releases/latest` (or `WA_LATEST_API_URL`) | Where the latest release is looked up when the version is `latest`. |
 | `--download-only` | off | Download and verify the archive, save it, and exit without installing. |
+
+`latest` is resolved through the GitHub API before anything is downloaded, because the asset name holds the version and no release publishes a `wa-latest-...` archive. When the version cannot be resolved the installer says so and tells you to pin one, rather than failing later with a bare download error.
 
 To install a pinned version non-interactively:
 
@@ -64,13 +67,14 @@ Parameters:
 | `-Version <ver>` | `0.2.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
 | `-InstallDir <dir>` | `%LOCALAPPDATA%\Programs\wa` (or `WA_INSTALL_DIR`) | Where `wa.exe` is written. |
 | `-BaseUrl <url>` | GitHub release URL (or `WA_BASE_URL`) | Mirror or local fixture URL. |
+| `-LatestApiUrl <url>` | `https://api.github.com/repos/espetro/wa/releases/latest` (or `WA_LATEST_API_URL`) | Where the latest release is looked up when the version is `latest`. |
 | `-Asset <name>` | `wa-<version>-windows-x64.zip` | Override the release asset name. |
 | `-DownloadOnly` | off | Download and verify the archive without installing it. |
 | `-OutDir <dir>` | Current directory | Where `-DownloadOnly` saves the verified archive. |
 | `-AddPath` | off | Add the install directory to the user `PATH` without asking. |
 | `-NoPath` | off | Never touch the user `PATH`. |
 
-The script downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest with `Get-FileHash`, checks that the archive holds exactly `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa`, prints where wa keeps its state (`%LOCALAPPDATA%\wa`) and offers to put the install directory on your user `PATH`. It never uses `sudo` and never writes outside your profile.
+The script downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest with `Get-FileHash`, checks that the archive holds exactly `wa.exe`, installs it into `%LOCALAPPDATA%\Programs\wa`, prints where wa keeps its state (`%LOCALAPPDATA%\wa`) and offers to put the install directory on your user `PATH`. It never uses `sudo` and never writes outside your profile. `latest` is resolved through the GitHub API before the download, the same way `install.sh` does it, because the asset name holds the version.
 
 ## Install on Windows with `install-wsl.ps1` (WSL2)
 
@@ -88,11 +92,12 @@ Parameters:
 | `-InstallDir <dir>` | `$HOME/.local/bin` inside WSL2 (or `WA_INSTALL_DIR`) | Linux destination directory inside WSL2. |
 | `-Distro <name>` | Default WSL distribution | Which WSL2 distribution to install into. |
 | `-BaseUrl <url>` | GitHub release URL (or `WA_BASE_URL`) | Mirror or local fixture URL. |
+| `-LatestApiUrl <url>` | `https://api.github.com/repos/espetro/wa/releases/latest` (or `WA_LATEST_API_URL`) | Where the latest release is looked up when the version is `latest`. |
 | `-Asset <name>` | Auto-detected from WSL `uname -m` | Override the release asset name. |
 | `-DownloadOnly` | off | Download and verify the tarball on Windows without touching WSL2. |
 | `-OutDir <dir>` | Current directory | Where `-DownloadOnly` saves the verified archive. |
 
-The script checks that `wsl.exe` and a ready Linux distribution exist, maps the downloaded tarball into WSL2 with `wslpath`, verifies its SHA-256 with `Get-FileHash`, extracts `wa` into the distribution's home directory (`$HOME/.local/bin` by default, resolved from WSL itself), and checks `WA_AUTOSTART=0 wa --help`. If WSL2 is not installed, run `wsl --install -d Ubuntu` from an elevated PowerShell window, restart if prompted, open Ubuntu once to create your user, and re-run the script. Run `wa` from inside your WSL2 shell (`wsl -d Ubuntu`).
+The script checks that `wsl.exe` and a ready Linux distribution exist, maps the downloaded tarball into WSL2 with `wslpath`, verifies its SHA-256 with `Get-FileHash`, extracts `wa` into the distribution's home directory (`$HOME/.local/bin` by default, resolved from WSL itself), and checks `WA_AUTOSTART=0 wa --help`. If WSL2 is not installed, run `wsl --install -d Ubuntu` from an elevated PowerShell window, restart if prompted, open Ubuntu once to create your user, and re-run the script. Run `wa` from inside your WSL2 shell (`wsl -d Ubuntu`). `latest` is resolved through the GitHub API before the download, the same way `install.sh` does it, because the asset name holds the version.
 
 ## Manual install and checksum verification
 

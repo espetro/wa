@@ -12,6 +12,8 @@ clang 21.1.0 and a different clang leaves symbols like `stat64i32` undefined.
 
 Read-only decision memo. No product code was changed. Every build artifact lives under `/tmp`.
 
+This memo records the plan as it was written. It no longer describes the code: the sidecar transport became loopback TCP with a published endpoint file, so the socket paths, the `--socket` flag and the `WA_SIDECAR_SOCKET` variable named below are history. The current state of the port is in [WINDOWS.md](WINDOWS.md).
+
 ## 1. Summary
 
 **Recommendation: loopback TCP for Windows, unix sockets unchanged on macOS and Linux.**
@@ -116,7 +118,7 @@ Node supports named pipes natively (`net.createServer().listen("\\\\.\\pipe\\wa-
 
 ### Why stdin/stdout loses
 
-The hub has at least three concurrent clients by design: the CLI (`hub/src/cli/main.ts:111-113`), the TUI (`hub/src/tui/main.ts:311`) and the MCP server (`hub/src/cli/mcp.ts:273`), plus the sidecar connection the hub itself opens (`hub/src/cli/daemon.ts:240-261` wires `new WaSidecar({ path: sidecarSocketPath() })`). A stdio pipe carries exactly one conversation. Worse, the sidecar is spawned by the hub and outlives it: `hub/src/sidecar/supervisor.ts:77-100` starts `wa-sidecar serve --socket <path>` as a child process and the hub later reconnects to it as a separate client. There is no stdin/stdout channel that survives the hub exiting and the CLI attaching later to the same daemon. stdin/stdout is a good fit for a one-shot CLI, not for a daemon with a persistent identity and a token.
+The hub has at least three concurrent clients by design: the CLI (`hub/src/cli/main.ts:111-113`), the TUI (`hub/src/tui/main.ts:311`) and the MCP server (`hub/src/cli/mcp.ts:273`), plus the sidecar connection the hub itself opens (`hub/src/daemon/main.ts:94` wires `new WaSidecar()`, which reads the sidecar's published endpoint file). A stdio pipe carries exactly one conversation. Worse, the sidecar is spawned by the hub and outlives it: `hub/src/sidecar/supervisor.ts:179-181` starts `wa-sidecar serve --session-db <path> --addr-file <path>` as a child process and the hub later reconnects to it as a separate client. There is no stdin/stdout channel that survives the hub exiting and the CLI attaching later to the same daemon. stdin/stdout is a good fit for a one-shot CLI, not for a daemon with a persistent identity and a token.
 
 ## 4. Every place the unix socket path touches
 
