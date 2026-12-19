@@ -110,18 +110,19 @@ export async function nativeTuiWindows() {
   }
   let hub
   let child
+  let screen
   const events = []
   const observations = []
   let raw = ""
+  let stderr = ""
   try {
     hub = await startFakeHub(env)
     const tuiEnv = { ...env, WA_HUB_ADDR: hub.info.endpoint, WA_TOKEN: hub.info.token, WA_AUTOSTART: "0" }
     child = spawn(PYTHON, [DRIVER, BINARY, "tui"], { env: tuiEnv, stdio: ["pipe", "pipe", "pipe"] })
     const done = new Promise((resolveExit) => child.once("close", (code, signal) => resolveExit({ code, signal })))
-    let stderr = ""
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk) => { stderr += chunk; raw += chunk })
-    const screen = new AnsiScreen(COLUMNS, ROWS)
+    screen = new AnsiScreen(COLUMNS, ROWS)
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (chunk) => { raw += chunk; screen.feed(chunk) })
     // Wait for the initial refresh() and message load to finish before sending keys,
@@ -204,6 +205,32 @@ export async function nativeTuiWindows() {
       throw new Error(`compiled TUI ${IS_WINDOWS ? "ConPTY" : "PTY"} trace diverged from Node oracle: ${JSON.stringify({ mismatches, gridMismatches, initialGrid })}; see ${join(OUT, "tui-windows.json")}`)
     }
     return summary
+  } catch (error) {
+    // A stalled trace still leaves evidence: the last committed frame, the
+    // event log so far and the stderr tail say where the run stopped.
+    const failure = {
+      error: String(error?.stack ?? error),
+      frames: screen?.frames.length ?? 0,
+      lastLines: screen?.lines() ?? [],
+      eventsTail: events.slice(-12),
+      stderrTail: stderr.slice(-4000),
+      rawTail: raw.slice(-8000),
+    }
+    writeJson("tui-windows-failure.json", failure)
+    writeText("tui-windows-failure.txt", [
+      `error: ${failure.error}`,
+      `frames committed: ${failure.frames}`,
+      "",
+      "=== last screen ===",
+      ...failure.lastLines,
+      "",
+      "=== events tail ===",
+      ...failure.eventsTail.map((event) => JSON.stringify(event)),
+      "",
+      "=== stderr tail ===",
+      failure.stderrTail,
+    ].join("\n"))
+    throw error
   } finally {
     writeText("tui-windows.raw.ansi", raw)
     writeText("tui-windows.ndjson", events.map((event) => JSON.stringify(event)).join("\n") + "\n")
