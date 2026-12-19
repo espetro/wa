@@ -3,7 +3,7 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
-#   sh install.sh [--version 0.2.0] [--install-dir ~/.local/bin] [--base-url URL]
+#   sh install.sh [--version 0.2.1] [--install-dir ~/.local/bin] [--base-url URL]
 #
 # The installer verifies the SHA-256 checksum before installing anything and
 # never uses sudo. Windows users: run install.ps1 from PowerShell to install
@@ -12,7 +12,7 @@
 set -eu
 
 REPO="espetro/wa"
-VERSION="${WA_VERSION:-0.2.0}"
+VERSION="${WA_VERSION:-0.2.1}"
 INSTALL_DIR="${WA_INSTALL_DIR:-}"
 BASE_URL="${WA_BASE_URL:-}"
 LATEST_API_URL="${WA_LATEST_API_URL:-https://api.github.com/repos/$REPO/releases/latest}"
@@ -25,7 +25,7 @@ Usage: install.sh [options]
 
 Options:
   -v, --version VERSION     Release version without the leading v, or latest
-                             (default: 0.2.0)
+                             (default: 0.2.1)
   -d, --install-dir DIR     Directory for the wa binary (default: ~/.local/bin,
                             or WA_INSTALL_DIR)
       --base-url URL        Release download base URL

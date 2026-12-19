@@ -22,7 +22,7 @@ irm https://raw.githubusercontent.com/espetro/wa/main/install-wsl.ps1 | iex
 #>
 [CmdletBinding()]
 param(
-  [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.2.0" }),
+  [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.2.1" }),
   [string]$InstallDir = $(if ($env:WA_INSTALL_DIR) { $env:WA_INSTALL_DIR } else { "" }),
   [string]$Distro = "",
   [string]$BaseUrl = $(if ($env:WA_BASE_URL) { $env:WA_BASE_URL } else { "" }),

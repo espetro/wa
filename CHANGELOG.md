@@ -2,7 +2,7 @@
 
 All notable changes to `wa` are recorded here.
 
-## Unreleased
+## 0.2.1 (2026-12-19)
 
 A patch release that makes every surface tell the truth about the device.
 
