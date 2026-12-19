@@ -20,6 +20,8 @@ The rig never reaches the real hub. It does not import the CLI's endpoint or tok
 - `--port` or `WA_PREVIEW_PORT`, default 5273
 - `--cols` and `--rows` or `WA_PREVIEW_COLS` and `WA_PREVIEW_ROWS`, default 120x36; use them to check the narrow, normal, wide and short layout tiers
 - `--lang` or `WA_LANG`, for the chrome language: en, es, de, fr, pt-BR, hi or zh-CN (see `docs/I18N.md`; Devanagari is clipped and loosely spaced in the page because the monospace font has no glyphs for it)
+- `--now <ms>` or `WA_PREVIEW_NOW`, to pin every timestamp so a second rig (the grid diff in `docs/TUI-GRID-DIFF.md`) serves identical data
+- `--fixture default|hostile|empty` or `WA_PREVIEW_FIXTURE`, to seed the hostile and empty fixture sets from `hub/test/tui/fixture.ts`
 
 ## Client health states
 
@@ -32,7 +34,7 @@ The fake hub answers the hub's `health` method for any state of the model, so th
 ## Endpoints
 
 - `GET /` the page, `GET /events` the SSE grid stream, `GET /snapshot` the current grid plus plain text lines
-- `POST /input {data}` raw terminal bytes, `/press {shortcut}` a named key such as `ctrl+n`, `/click {x,y}`, `/wheel {x,y,dir}`, `/resize {cols,rows}`
+- `POST /input {data}` raw terminal bytes, `/press {shortcut}` a named key such as `ctrl+n`, `/click {x,y}`, `/wheel {x,y,dir}`, `/resize {cols,rows}`, `/drop` drops the hub connections so the reconnect path can be previewed
 
 ## Driving it with playwright-cli
 
