@@ -135,10 +135,16 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/wa"
           tar -czf "$fixture/wa-$version-linux-x64-gnu.tar.gz" -C "$RUNNER_TEMP" wa
           cp "$fixture/wa-$version-linux-x64-gnu.tar.gz" "$fixture/wa-$version-linux-x64-musl.tar.gz"
+          # the Windows installer downloads the zip, so the fixture holds one
+          python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'w'); z.writestr('wa.exe', 'MZ fixture'); z.close()" "$fixture/wa-$version-windows-x64.zip"
           cd "$fixture"
           # the release publishes one manifest for all the tarballs, and no
           # per-asset checksum file
-          sha256sum wa-*.tar.gz > SHA256SUMS
+          sha256sum wa-*.tar.gz wa-*.zip > SHA256SUMS
+          # the answer the GitHub API gives for the latest release, served by
+          # the fixture server so the resolution can be proved offline
+          mkdir -p api
+          printf '{"tag_name": "v%s", "name": "wa %s"}\n' "$version" "$version" > api/latest.json
           ls -1 | sort
 
       - name: Serve the fixture
@@ -160,6 +166,34 @@ jobs:
           WA_AUTOSTART=0 "$RUNNER_TEMP/sh-install/wa" --help
           sh install.sh --version "$version" --base-url "$base" --libc musl --download-only --install-dir "$RUNNER_TEMP/sh-musl"
           test -f "$RUNNER_TEMP/sh-musl/wa-$version-linux-x64-musl.tar.gz"
+
+      - name: install.sh resolves the latest release
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          base=http://127.0.0.1:18766
+          # The asset name holds the version, so "latest" has to be resolved
+          # to a concrete version before the archive can be named. The API
+          # answer comes from the fixture server, so this runs offline.
+          out="$(sh install.sh --version latest --latest-api-url "$base/api/latest.json" --base-url "$base" --download-only --install-dir "$RUNNER_TEMP/sh-latest")"
+          echo "$out"
+          echo "$out" | grep -q "Resolved latest to $version"
+          echo "$out" | grep -q "Verified SHA-256:"
+          test -f "$RUNNER_TEMP/sh-latest/wa-$version-linux-x64-gnu.tar.gz"
+
+      - name: install.sh refuses a latest release it cannot resolve
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:18766
+          if sh install.sh --version latest --latest-api-url "$base/api/missing.json" --base-url "$base" --download-only --install-dir "$RUNNER_TEMP/sh-latest-missing" > "$RUNNER_TEMP/latest-missing.log" 2>&1; then
+            echo "::error::install.sh accepted a latest release it could not resolve"
+            exit 1
+          fi
+          grep -q "pin a version" "$RUNNER_TEMP/latest-missing.log" || {
+            echo "::error::install.sh did not tell the user to pin a version"
+            cat "$RUNNER_TEMP/latest-missing.log"
+            exit 1
+          }
 
       - name: install.sh rejects a tampered archive
         run: |
@@ -191,6 +225,28 @@ jobs:
           done
           pwsh -NoProfile -NonInteractive -File install-wsl.ps1 -Version 0.1.0 -BaseUrl http://127.0.0.1:18766 -DownloadOnly -OutDir "$RUNNER_TEMP/ps"
           test -f "$RUNNER_TEMP/ps/wa-0.1.0-linux-x64-musl.tar.gz"
+
+      - name: the PowerShell installers resolve the latest release
+        run: |
+          set -euo pipefail
+          version=0.1.0
+          base=http://127.0.0.1:18766
+          # The asset name holds the version, so "latest" has to be resolved
+          # to a concrete version before the archive can be named. The API
+          # answer comes from the fixture server, so this runs offline.
+          pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/latest.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest"
+          test -f "$RUNNER_TEMP/ps-latest/wa-$version-windows-x64.zip"
+          pwsh -NoProfile -NonInteractive -File install-wsl.ps1 -Version latest -LatestApiUrl "$base/api/latest.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-wsl-latest"
+          test -f "$RUNNER_TEMP/ps-wsl-latest/wa-$version-linux-x64-musl.tar.gz"
+          if pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/missing.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest-missing" > "$RUNNER_TEMP/ps-latest-missing.log" 2>&1; then
+            echo "::error::install.ps1 accepted a latest release it could not resolve"
+            exit 1
+          fi
+          grep -q "pin a version" "$RUNNER_TEMP/ps-latest-missing.log" || {
+            echo "::error::install.ps1 did not tell the user to pin a version"
+            cat "$RUNNER_TEMP/ps-latest-missing.log"
+            exit 1
+          }
 
       - name: Stop the fixture servers
         if: always()
