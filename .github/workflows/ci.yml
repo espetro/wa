@@ -234,11 +234,11 @@ jobs:
           # The asset name holds the version, so "latest" has to be resolved
           # to a concrete version before the archive can be named. The API
           # answer comes from the fixture server, so this runs offline.
-          pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/latest.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest"
+          pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/latest.json" -BaseUrl "$base" -InstallDir "$RUNNER_TEMP/ps-install" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest"
           test -f "$RUNNER_TEMP/ps-latest/wa-$version-windows-x64.zip"
           pwsh -NoProfile -NonInteractive -File install-wsl.ps1 -Version latest -LatestApiUrl "$base/api/latest.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-wsl-latest"
           test -f "$RUNNER_TEMP/ps-wsl-latest/wa-$version-linux-x64-musl.tar.gz"
-          if pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/missing.json" -BaseUrl "$base" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest-missing" > "$RUNNER_TEMP/ps-latest-missing.log" 2>&1; then
+          if pwsh -NoProfile -NonInteractive -File install.ps1 -Version latest -LatestApiUrl "$base/api/missing.json" -BaseUrl "$base" -InstallDir "$RUNNER_TEMP/ps-install" -DownloadOnly -OutDir "$RUNNER_TEMP/ps-latest-missing" > "$RUNNER_TEMP/ps-latest-missing.log" 2>&1; then
             echo "::error::install.ps1 accepted a latest release it could not resolve"
             exit 1
           fi
