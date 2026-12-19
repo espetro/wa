@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Package the release binaries into the assets the GitHub Release publishes.
 #
-# A release ships ten files: one tarball per Linux and macOS target, one zip
-# for Windows, a SHA256SUMS manifest that covers exactly those archives, and
-# the three installers. The raw binaries stay internal: the archive holds the
-# same bytes, and every installer downloads the archive.
+# A release ships seven files: one tarball per Linux and macOS target, one zip
+# for Windows, and a SHA256SUMS manifest that covers exactly those archives.
+# The raw binaries stay internal: the archive holds the same bytes, and every
+# installer downloads the archive. The installers live in the repo and are
+# linked from the README; they are not published as release assets.
 #
 # Every tarball holds a single `wa` at its root with mode 0755. The mode
 # matters: `mise` extracts the archive without adding the executable bit, so
@@ -92,7 +93,6 @@ cd "$out_dir"
 # The manifest covers exactly the archives, and nothing else: the installers
 # look the asset they downloaded up in it.
 sha256sum -- wa-*.tar.gz "$windows_zip" > SHA256SUMS
-cp "$root/install.sh" "$root/install.ps1" "$root/install-wsl.ps1" .
 
 tarballs=(wa-*.tar.gz)
 if [ "${#tarballs[@]}" -ne 5 ]; then
@@ -112,11 +112,11 @@ for f in "${tarballs[@]}" "$windows_zip"; do
     exit 1
   }
 done
-# The published set is exactly ten files. The attach step uploads this
-# directory, so a leftover file here would ship an eleventh asset.
+# The published set is exactly seven files. The attach step uploads this
+# directory, so a leftover file here would ship an eighth asset.
 all=(*)
-if [ "${#all[@]}" -ne 10 ]; then
-  echo "::error::expected 10 release assets (5 tarballs, 1 windows zip, SHA256SUMS, install.sh, install.ps1, install-wsl.ps1), found ${#all[@]}" >&2
+if [ "${#all[@]}" -ne 7 ]; then
+  echo "::error::expected 7 release assets (5 tarballs, 1 windows zip, SHA256SUMS), found ${#all[@]}" >&2
   printf '%s\n' "${all[@]}" >&2
   exit 1
 fi
