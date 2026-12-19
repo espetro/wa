@@ -11,6 +11,7 @@ What is in it
 - Loopback TCP: the hub and the sidecar talk over 127.0.0.1 and a token handshake now, on every platform. The daemon publishes its endpoint in a file with the token inside it, and a connection without the token is refused. The unix socket is gone.
 - `wa doctor`: every WARN and FAIL line ends with the command that fixes it, the three sidecar failures are told apart (connected, up but not linked, unreachable), and a published endpoint is told apart from a missing one, an unreadable one, one nothing answers on and one that refuses the token. The session database and its SQLite siblings are created 0600 inside a 0700 directory, and the doctor says where the database really lives.
 - `wa version` prints the version baked into the binary.
+- The installers resolve `latest` into a concrete version before they ask for the archive, because the archive name carries the version and no release publishes a `wa-latest-...` file. When the version cannot be resolved they say so and tell you to pin one.
 - The interface: the health dialog on `H`, the accounts dialog on `@` and the help on `?` are new, and the seven locales (English, Spanish, German, French, Brazilian Portuguese, Hindi, Simplified Chinese) cover them like the rest of the chrome.
 - `docs/USER-FLOWS.md`: every user flow as a graph of actions and states, with what is implemented and what is not. The document is generated from the registry, and a test keeps the two in agreement.
 
