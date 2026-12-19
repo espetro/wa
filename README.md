@@ -26,25 +26,32 @@ WhatsApp from the terminal. One native binary holds a three-pane TUI for you, a 
 ### macOS and Linux (`install.sh`)
 
 ```sh
-curl -fsSL https://github.com/espetro/wa/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
 ```
 
 The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, verifies its SHA-256 against the release `SHA256SUMS` manifest, checks that the binary runs, and installs it to `~/.local/bin/wa` without `sudo`. To pin a version or change the destination:
 
 ```sh
-curl -fsSL https://github.com/espetro/wa/releases/download/v0.2.0/install.sh | sh -s -- --version 0.2.0 --install-dir ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0 --install-dir ~/.local/bin
 ```
 
-Every release publishes exactly ten assets: the five `.tar.gz` archives for the macOS and Linux targets, one `windows-x64.zip` for Windows, one `SHA256SUMS` manifest covering the six archives, and the three installers (`install.sh`, `install.ps1`, `install-wsl.ps1`).
+Every release publishes exactly seven assets: the five `.tar.gz` archives for the macOS and Linux targets, one `windows-x64.zip` for Windows, and one `SHA256SUMS` manifest covering the six archives. The installers live in the repo and are linked here; they download the archives from the release.
 
 ### Windows (`install.ps1`)
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install.ps1 -OutFile install.ps1
-.\install.ps1
+irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex
 ```
 
 The native installer downloads `wa-<version>-windows-x64.zip`, verifies its SHA-256 against the release `SHA256SUMS` manifest, checks that the archive holds exactly `wa.exe`, installs it to `%LOCALAPPDATA%\Programs\wa`, and offers to put that directory on your user `PATH`. It needs no WSL2, no `sudo`, and no administrator rights. The WSL2 path is still available as `install-wsl.ps1`. See [docs/WINDOWS.md](docs/WINDOWS.md) for how the Windows transport works and what is still unproven there.
+
+### Windows (WSL2) (`install-wsl.ps1`)
+
+```powershell
+irm https://raw.githubusercontent.com/espetro/wa/main/install-wsl.ps1 | iex
+```
+
+This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM64), verifies it with `Get-FileHash`, and extracts `wa` into `$HOME/.local/bin` inside your default WSL2 distribution. If WSL2 is missing, the script prints the `wsl --install -d Ubuntu` command to run first. See [docs/INSTALL.md](docs/INSTALL.md) for `-Distro`, `-InstallDir`, manual installs, and building from source.
 
 ### mise
 
@@ -53,17 +60,6 @@ mise use -g github:espetro/wa@0.2.0
 ```
 
 mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH. The archive stores `wa` with the executable bit set, because mise extracts it exactly as it is stored.
-
-### Windows (PowerShell + WSL2)
-
-`wa` talks over a loopback TCP endpoint with a token on every platform, and the native `windows-x64` binary is the primary Windows path. The WSL2 path uses `install-wsl.ps1` and is available for setups that cannot run the native binary. From PowerShell:
-
-```powershell
-Invoke-WebRequest -Uri https://github.com/espetro/wa/releases/latest/download/install-wsl.ps1 -OutFile install-wsl.ps1
-.\install-wsl.ps1
-```
-
-This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM64), verifies it with `Get-FileHash`, and extracts `wa` into `$HOME/.local/bin` inside your default WSL2 distribution. If WSL2 is missing, the script prints the `wsl --install -d Ubuntu` command to run first. See [docs/INSTALL.md](docs/INSTALL.md) for `-Distro`, `-InstallDir`, manual installs, and building from source.
 
 ## Quickstart
 
