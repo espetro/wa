@@ -18,6 +18,63 @@ env:
   SCRIPTC_VERSION: "0.5.2"
 
 jobs:
+  # The baked version comes from the git tag at build time. The release
+  # branch must assert that `wa version` outputs the tag, not the dev
+  # placeholder, so a misbuilt binary is caught in CI before it ships.
+  baked-version:
+    name: baked version from tag
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref == 'refs/heads/agent/release-single-binary' || github.ref == 'refs/heads/espetro/release-integration')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo mkdir -p /opt/scriptc
+          sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
+          sudo ln -sf /opt/scriptc/bin/scriptc /usr/local/bin/scriptc
+          scriptc --version
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Build the linux-x64 binary
+        run: scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
+      - name: Assert baked version matches tag
+        run: |
+          set -euo pipefail
+          version_output="$(./dist/wa version)"
+          echo "wa version output: $version_output"
+          # Extract tag name if this is a tag push
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            expected="${GITHUB_REF_NAME#v}"
+          else
+            # On release branch, expect the version from package.json
+            expected="$(jq -r .version hub/package.json)"
+          fi
+          if [[ "$version_output" != "$expected" ]]; then
+            echo "::error::wa version output '$version_output' does not match expected '$expected'"
+            exit 1
+          fi
+          echo "Baked version assertion passed: $version_output"
+
+  test:
   test:
     name: node tests (node ${{ matrix.node }})
     runs-on: ubuntu-latest

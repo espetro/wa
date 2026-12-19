@@ -10,7 +10,7 @@
 // result against the registry.
 
 import { registry } from "../src/flows/registry.ts"
-import type { FlowDefinition } from "../src/flows/types.ts"
+import type { FlowDefinition, EntityDefinition } from "../src/flows/types.ts"
 
 const areas: { id: string; title: string; blurb: string }[] = [
   {
@@ -49,6 +49,21 @@ function statusWord(status: string): string {
   if (status === "implemented") return "implemented"
   if (status === "partial") return "partial"
   return "not implemented"
+}
+
+function kindTable(entity: EntityDefinition): string {
+  if (entity.kinds.length === 0) return ""
+  const out: string[] = []
+  out.push(`## ${entity.title} kinds`)
+  out.push("")
+  out.push("| Kind | Status | Reason | How wa handles it |")
+  out.push("|---|---|---|---|")
+  for (const kind of entity.kinds) {
+    const how = kind.how.replace(/\|/g, "\\|")
+    out.push(`| \`${kind.id}\` | ${statusWord(kind.status)} | \`${kind.reason}\` | ${how} |`)
+  }
+  out.push("")
+  return out.join("\n")
 }
 
 function flowSection(flow: FlowDefinition): string {
@@ -120,6 +135,12 @@ for (const entity of registry.entities) {
   }
 }
 out.push("")
+
+// Per-entity kind tables with reasons
+for (const entity of registry.entities) {
+  const table = kindTable(entity)
+  if (table) out.push(table)
+}
 
 for (const area of areas) {
   out.push(`## ${area.title}`)

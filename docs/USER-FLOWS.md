@@ -64,6 +64,38 @@
 | `edit` | partial |
 | `revoke` | partial |
 
+## Account kinds
+
+| Kind | Status | Reason | How wa handles it |
+|---|---|---|---|
+| `device` | implemented | `shipped` | The linked device is the session in wa's state directory. wa pairs it, keeps it, and reports when WhatsApp logs it out. |
+| `profile` | implemented | `shipped` | A profile is a named set of capabilities (which chats, which window, which fields, which chats may be drafted in). The hub resolves profiles from $XDG_CONFIG_HOME/wa/profiles.json, and wa account create, update, delete, list and select are the supported way to write that file. |
+| `token` | implemented | `shipped` | A token is a bearer secret that binds a client to a profile. The human token lives in human.token and is created on first start; agent tokens live in tokens.json. wa token create mints one, wa token list shows them and wa token revoke takes one away. |
+
+## Chat kinds
+
+| Kind | Status | Reason | How wa handles it |
+|---|---|---|---|
+| `direct` | implemented | `shipped` | A one-to-one chat, addressed by JID. |
+| `group` | implemented | `shipped` | A group chat, addressed by group JID, listed like any other chat. |
+| `new` | not implemented | `need` | wa cannot open a conversation that WhatsApp has not delivered yet. The hub resolves chat references against the chat directory only, and a bare phone number is not a WhatsApp JID, so there is no way to start a conversation from a number. |
+
+## Message kinds
+
+| Kind | Status | Reason | How wa handles it |
+|---|---|---|---|
+| `markdown-text` | partial | `stability` | Plain text is carried end to end: sent, received, searched, projected to agents. Markdown is not interpreted. A message body keeps its asterisks and backticks as characters, and neither the TUI nor the agent projection renders emphasis. |
+| `image` | partial | `stability` | An image arrives as a media tag in the text, for example [IMAGE], plus a media flag on the message. The picture itself is not fetched, stored or shown, and wa cannot send one. |
+| `audio` | partial | `stability` | A voice note arrives as [VOICE NOTE] with its length in the text plus a media flag. wa does not download or play the audio, and cannot send one. |
+| `attachment` | partial | `stability` | A document arrives as [DOCUMENT] with its file name plus a media flag. wa does not fetch the file and cannot attach one. |
+| `sticker` | partial | `stability` | A sticker arrives as [STICKER] plus a media flag. wa does not carry the sticker image itself. |
+| `poll` | partial | `stability` | A poll arrives as [POLL] with the poll name. The options and the votes do not reach the hub, and wa cannot create a poll. |
+| `reaction` | partial | `stability` | A reaction arrives as its own event: the emoji, the chat, the message it answers and who sent it. wa shows reactions and streams them to watchers, but it cannot send one and does not keep reactions with the message. |
+| `forward` | partial | `stability` | The sidecar notices that a message was forwarded and stores the flag in its metadata database, but the flag is not part of the wire shape, so the hub and the TUI never see it. |
+| `reply` | implemented | `shipped` | A reply carries the id of the message it answers. wa can send one (wa send --reply-to, and the TUI composer), and the message it answers arrives with the id attached. |
+| `edit` | partial | `stability` | When a message is edited, the sidecar stores the new text and marks the message edited. The edited flag is not on the wire, so the hub shows the new text without saying that it was edited. |
+| `revoke` | partial | `stability` | When a message is revoked, the sidecar marks it revoked in its metadata database. The flag is not on the wire, so the hub keeps showing the message. |
+
 ## Onboarding
 
 Everything between having no account and having a linked device: pairing, refusing to pair twice, bringing a legacy session over, and the read-only window that follows a new link.

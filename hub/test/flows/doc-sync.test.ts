@@ -113,19 +113,22 @@ test("the document's flow index lists every flow with the same status", () => {
   }
 })
 
-test("the document's kind table agrees with the registry", () => {
+test("the document's global kind table agrees with the registry", () => {
   const kinds = registry.entities.flatMap((e) => e.kinds)
-  const rows = [...doc.matchAll(/^\| `([a-z0-9-]+)` \| (implemented|partial|not implemented) \|/gm)]
-  assert.ok(rows.length > 0, "the document has no kind table")
+  const globalKindTableStart = doc.indexOf("## Kind index")
+  const globalKindTableEnd = doc.indexOf("\n## ", globalKindTableStart + 1)
+  const globalKindTable = doc.slice(globalKindTableStart, globalKindTableEnd < 0 ? doc.length : globalKindTableEnd)
+  const rows = [...globalKindTable.matchAll(/^\| `([a-z0-9-]+)` \| (implemented|partial|not implemented) \|/gm)]
+  assert.ok(rows.length > 0, "the document has no global kind table")
   assert.equal(
     rows.length,
     kinds.length,
-    `the kind table lists ${rows.length} kinds, the registry has ${kinds.length}`,
+    `the global kind table lists ${rows.length} kinds, the registry has ${kinds.length}`,
   )
   for (const row of rows) {
     const kind = kinds.find((k) => k.id === row[1])
-    assert.ok(kind, `the kind table lists the unknown kind ${row[1]}`)
-    assert.equal(row[2], statusWord(kind.status), `the kind table has the wrong status for ${row[1]}`)
+    assert.ok(kind, `the global kind table lists the unknown kind ${row[1]}`)
+    assert.equal(row[2], statusWord(kind.status), `the global kind table has the wrong status for ${row[1]}`)
   }
 })
 
