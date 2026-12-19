@@ -35,37 +35,11 @@ Four things carry the flows.
 
 **Account** is the identity the user acts as. It has three kinds: the linked device (the session on disk), the capability profile (which chats, which window, which fields, which chats may be drafted in) and the bearer token (the credential that binds a client to a profile). The device side moves through onboarding; the profile and token sides move through account management.
 
-| Kind | Status | How wa handles it |
-|---|---|---|
-| `device` | implemented | The linked device is the session in wa's state directory. wa pairs it, keeps it, and reports when WhatsApp logs it out. |
-| `profile` | implemented | A named set of capabilities, resolved from `$XDG_CONFIG_HOME/wa/profiles.json`. `wa account create`, `update`, `delete`, `list` and `select` are the supported way to write that file, and the file keeps the shape the hub reads. |
-| `token` | implemented | A bearer secret bound to a profile. The human token is created on first start; agent tokens live in `tokens.json` at mode 0600. `wa token create` mints one, `wa token list` shows them and `wa token revoke` takes one away. |
-
 **Chat** is a conversation with one contact or one group. A chat only exists for wa once WhatsApp has delivered it: wa resolves chat references against the chat directory, so there is no way to start a conversation with a number wa has never seen.
-
-| Kind | Status | How wa handles it |
-|---|---|---|
-| `direct` | implemented | A one-to-one chat, addressed by JID. |
-| `group` | implemented | A group chat, addressed by group JID, listed like any other chat. |
-| `new` | not implemented | A conversation wa has never seen. The hub resolves chat references against the chat directory only, and a bare phone number is not a WhatsApp JID, so there is no way to start one. |
 
 **Message** is one item in a chat. wa models every message as the same thing, a body of text plus a flag for what kind of message it is, so a reader never has to know the difference to read a chat. The kinds differ in how much of them wa carries.
 
-| Kind | Status | How wa handles it |
-|---|---|---|
-| `markdown-text` | partial | Plain text is carried end to end. Markdown is not interpreted: `**bold**` stays five characters, and neither the TUI nor the agent projection renders emphasis. |
-| `image` | partial | Arrives as `[IMAGE]` in the text plus a media flag. The picture is not fetched, stored or shown, and wa cannot send one. |
-| `audio` | partial | Arrives as `[VOICE NOTE]` with its length plus a media flag. The audio is not downloaded or played, and wa cannot send one. |
-| `attachment` | partial | Arrives as `[DOCUMENT]` with its file name plus a media flag. The file is not fetched, and wa cannot attach one. |
-| `sticker` | partial | Arrives as `[STICKER]` plus a media flag. The sticker image is not carried. |
-| `poll` | partial | Arrives as `[POLL]` with the poll name. The options and the votes do not reach the hub, and wa cannot create a poll. |
-| `reaction` | partial | Arrives as its own event with the emoji, the chat, the message and the sender. wa shows and streams reactions but cannot send one, and does not keep reactions with the message. |
-| `forward` | partial | The sidecar stores the forwarded flag, but the flag is not part of the wire shape, so the hub and the TUI never see it. |
-| `reply` | implemented | Carries the id of the message it answers. wa can send one and the message it answers arrives with the id attached. |
-| `edit` | partial | The sidecar stores the new text and marks the message edited, but the flag is not on the wire, so the hub shows the new text without saying it was edited. |
-| `revoke` | partial | The sidecar marks the message revoked, but the flag is not on the wire, so the hub keeps showing the message. |
-
-The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Six of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
+The pattern in that table is worth stating plainly: the sidecar understands far more kinds of message than the wire carries. Eight of the eleven kinds lose information between the sidecar and the hub. Closing that gap means changing the wire shape in `docs/SIDECAR.md` and the `NetMessage` type, not only the hub.
 
 **Daemon** is the wa process that serves the hub. It owns the endpoint the clients connect to, it keeps the session, the tokens and the drafts, and it runs the WhatsApp sidecar next to it. The daemon is something the user starts, stops and restarts, so it has a state machine of its own, and the states say how a user can tell them apart: not running (the endpoint is silent), starting (the process is up, the endpoint is not yet), running (the endpoint answers), running but the sidecar is unreachable (the endpoint answers but WhatsApp does not), stopping (the signal is in, the process has not gone) and restarting (the old one is gone, the new one is coming). A daemon that is up but cut off from WhatsApp is the state that most needs telling apart, because the user sees a working wa that cannot send. The hub daemon and the sidecar it runs are filed under this entity, not under the account: they are processes, not part of an identity.
 
@@ -149,12 +123,12 @@ What wa gave up by not taking one of the libraries: xstate would have given acto
 
 ## How this document relates to the rest of the model
 
-The registry is deliberately self-contained. It does not import from `hub/src/status.ts`, and it does not model the health states that `hub/src/health.ts` defines, because those are the hub's own words about a sidecar that does not answer the health method yet. Two things overlap and are worth naming:
+The registry is deliberately self-contained. It does not import from `hub/src/status.ts`. Two things overlap and are worth naming:
 
 - `hub/src/status.ts` already knows about a logged-out device, with `LOGGED_OUT_MESSAGE` and `LOGGED_OUT_ACTION`. The flow `runtime.logged-out-device` describes the same product fact from the user's side, and `onboard.device-unlink` describes the recovery.
 - The draft states in `hub/src/drafts.ts` (`pending`, `sent`, `discarded`, `stale`, `expired`) are the message entity's `drafted`, `approved`, `discarded`, `stale` and `expired` states. The registry names the same states and adds the ones a message can be in before anyone writes it.
 
-The health model and the sidecar restart have both landed, so the runtime flows name them: `runtime.sidecar-restart` describes the command as it works today, stop, start, verify, roll back. What is still missing is on the sidecar side. The Go sidecar does not answer the health method, so the hub reads the plain status result instead, and the restart can only tell whether the sidecar is connected, not which state it is in. When the sidecar answers health, the runtime flows will grow a state and the registry will change with it. That is the intended direction: the registry follows the product, it does not lead it.
+The health model and the sidecar restart have both landed, so the runtime flows name them: `runtime.sidecar-restart` describes the command as it works today, stop, start, verify, roll back. The Go sidecar answers the health method, so the hub reads the health state from the sidecar, and the restart can tell which state the sidecar is in. That is the intended direction: the registry follows the product, it does not lead it.
 
 ## The flows
 
