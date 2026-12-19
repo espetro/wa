@@ -166,3 +166,185 @@ export function fixtureOptions(nowMs: number = Date.now()): FakeHubExtOptions {
   // The fake auth methods let the rig exercise login and logout; a pairing links itself after 20 s.
   return { chats, messages, drafts, auth: { state: "linked", autoLinkMs: 20000 } }
 }
+
+/** No chats at all: the empty account every real install starts from. */
+export function emptyFixtureOptions(nowMs: number = Date.now()): FakeHubExtOptions {
+  void nowMs
+  return { chats: [], messages: {}, drafts: [], auth: { state: "linked", autoLinkMs: 20000 } }
+}
+
+const BULK_NAMES = [
+  "Family",
+  "Work",
+  "Neighbors",
+  "Club",
+  "Team",
+  "Class",
+  "Creche",
+  "Fantasy League",
+]
+
+/**
+ * The hostile archive: the shapes a real WhatsApp history produces that the
+ * curated fixture never has. Script-diverse names, a huge chat list, a huge
+ * transcript, an unbroken token, media-only messages, an archived chat, a chat
+ * with no synced history and a pending draft.
+ */
+export function hostileFixtureOptions(nowMs: number = Date.now()): FakeHubExtOptions {
+  const now = Math.floor(nowMs / 1000)
+  const chats: FakeChat[] = [
+    chat("h_deva", "नमस्ते Sample समूह", { group: true, unread: 4, mentioned: true }),
+    chat("h_ar", "مجموعة تجريبية للعينة", { group: true, unread: 2 }),
+    chat("h_he", "קבוצת דוגמה לסIDI", { group: true, unread: 1 }),
+    chat("h_zwj", "👨‍👩‍👧‍👦 Sample Family Crew", { group: true, unread: 3 }),
+    chat("h_longname", "The Absurdly Long Direct Chat Name That Keeps Going And Going With No End In Sight", {}),
+    chat("h_media", "Media Only Archive", { group: true, unread: 6 }),
+    chat("h_token", "Token Wall", { group: true, unread: 1 }),
+    chat("h_big", "Very Large Transcript", { group: true, unread: 99, pinned: true }),
+    chat("h_archived", "Archived Noise", { group: true, archived: true, unread: 5 }),
+    chat("h_unsynced", "Not Yet Synced Chat", {}),
+  ]
+  const by = (id: string): FakeChat => chats.find((c) => c.chat === id)!
+
+  const messages: Record<string, FakeMessage[]> = {
+    h_deva: build(
+      by("h_deva"),
+      [
+        { from: "अनन्या", text: "नमस्ते, क्या आप आ रहे हैं?" },
+        { from: null, text: "हाँ, तीन बजे" },
+        { from: "राहुल", text: "मैं भी आ रहा हूँ" },
+      ],
+      now - 5400,
+      300,
+    ),
+    h_ar: build(
+      by("h_ar"),
+      [
+        { from: "سارة", text: "صباح الخير، من يأتي غداً؟" },
+        { from: null, text: "أنا قادمة" },
+      ],
+      now - 7200,
+      600,
+    ),
+    h_he: build(
+      by("h_he"),
+      [
+        { from: "דנה", text: "בוקר טוב, מי מגיע מחר?" },
+        { from: null, text: "אני מגיעה" },
+      ],
+      now - 9000,
+      600,
+    ),
+    h_zwj: build(
+      by("h_zwj"),
+      [
+        { from: "Cleo", text: "family photo dump tonight 📸" },
+        { from: null, text: "send the good ones only" },
+      ],
+      now - 3600,
+      400,
+    ),
+    h_longname: build(
+      by("h_longname"),
+      [{ from: "Bo", text: "still here, still typing" }],
+      now - 4500,
+      300,
+    ),
+    h_media: build(
+      by("h_media"),
+      [
+        { from: "Ana", text: "", media: true },
+        { from: "Bo", text: "", media: true },
+        { from: "Cleo", text: "voice note from the field", media: true },
+      ],
+      now - 6600,
+      300,
+    ),
+    h_token: build(
+      by("h_token"),
+      [
+        {
+          from: "Dev",
+          text: "check this " + "https://intranet.example.invalid/" + "a".repeat(400) + "?token=" + "Z".repeat(64) + " no spaces at all",
+        },
+        { from: null, text: "the link wraps forever" },
+      ],
+      now - 8100,
+      300,
+    ),
+    // h_big gets its transcript below; h_unsynced stays absent, like a chat
+    // whose history was never synced: the list knows it, read returns nothing.
+  }
+
+  // A transcript far larger than the 50-message page: paging and virtualization
+  // have to hold, and the unread badge has to stay honest.
+  const big: FakeMessage[] = []
+  for (let i = 0; i < 1500; i++) {
+    const from = i % 4 === 0 ? null : PEOPLE[i % PEOPLE.length]!
+    big.push({
+      id: `h_big-m${i + 1}`,
+      chat: "h_big",
+      chatName: by("h_big").name,
+      sender: from === null ? "me" : `p_${from.toLowerCase()}`,
+      senderName: from === null ? "Me" : from,
+      fromMe: from === null,
+      text: `bulk line ${i + 1} of the very large transcript`,
+      time: now - (1500 - i) * 60,
+      hasMedia: false,
+    })
+  }
+  big[700] = { ...big[700]!, text: "", hasMedia: true }
+  big[900] = { ...big[900]!, text: "" + "unbroken".repeat(60), hasMedia: false }
+  messages["h_big"] = big
+  by("h_big").lastTime = big[big.length - 1]!.time
+  by("h_big").preview = "bulk line 1500 of the very large transcript"
+
+  // Real media payloads carry their kind in the text: "[IMAGE]", "[VOICE NOTE] 12s".
+  const media = messages["h_media"]!
+  media[0] = { ...media[0]!, text: "[IMAGE]" }
+  media[1] = { ...media[1]!, text: "[VOICE NOTE] 12s" }
+
+  // A few hundred ordinary chats so the list scrolls and badges stay aligned.
+  for (let i = 0; i < 290; i++) {
+    const name = `${BULK_NAMES[i % BULK_NAMES.length]} Chat ${i + 1}`
+    const c = chat(`h_bulk_${i}`, name, {
+      group: i % 3 === 0,
+      unread: i % 9 === 0 ? 0 : (i % 7) + 1,
+      mentioned: i % 23 === 0,
+      lastTime: now - (i + 1) * 5400,
+      preview: `last message ${i + 1}`,
+    })
+    chats.push(c)
+    if (i % 17 === 0) {
+      messages[c.chat] = [
+        {
+          id: `${c.chat}-m1`,
+          chat: c.chat,
+          chatName: c.name,
+          sender: "p_ana",
+          senderName: "Ana",
+          fromMe: false,
+          text: `hello from bulk chat ${i + 1}`,
+          time: c.lastTime,
+          hasMedia: false,
+        },
+      ]
+    }
+  }
+
+  const drafts: FakeDraft[] = [
+    {
+      id: "d_hostile_1",
+      chat: { id: "h_big", name: by("h_big").name },
+      agent: "fixture-agent",
+      text: "Draft waiting at the bottom of a huge transcript.",
+      state: "pending",
+      revision: 1,
+      createdAt: now - 120,
+      updatedAt: now - 60,
+      history: [],
+    },
+  ]
+
+  return { chats, messages, drafts, auth: { state: "linked", autoLinkMs: 20000 } }
+}
