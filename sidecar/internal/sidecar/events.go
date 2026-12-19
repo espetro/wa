@@ -51,6 +51,9 @@ func (s *Server) handleEvent(raw any) {
 		s.healthReconnectAttempts = 0
 		s.healthReconnectNextAt = time.Time{}
 		s.healthReconnectBackoffMs = 0
+		// A link that came back up is a link that works: the permanent
+		// failure that kept it down is over.
+		s.healthPermanent = false
 		s.mu.Unlock()
 		s.healthSetState(healthReady)
 		s.logger().Sub("App").Infof("connected")

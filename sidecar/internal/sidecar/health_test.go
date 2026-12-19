@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 // The health method has to answer without the network: a health call that
@@ -94,12 +97,41 @@ func TestHealthSaysErrorOnAPermanentFailure(t *testing.T) {
 		t.Fatalf("a permanent failure is %v, want %v", got, healthStateError)
 	}
 	// A link that came back up is a link that works, so it says so. The
-	// connected event clears the reconnecting flag and the permanent
-	// failure, as the event handler does.
-	srv.reconnecting = false
-	srv.healthPermanent = false
+	// connected event handler clears the reconnecting flag and the
+	// permanent failure, so the test drives that handler: setting the
+	// flag by hand would pass even when the handler no longer clears it.
+	srv.handleEvent(&events.Connected{})
 	if got := srv.healthStateOf(true, true); got != healthReady {
 		t.Fatalf("a recovered link is %v, want %v", got, healthReady)
+	}
+	// And the permanent failure is over: a link that drops again for an
+	// ordinary reason is a link that is retrying, not a link that cannot
+	// work. Without the clearing the state would still say "error".
+	srv.handleEvent(&events.Disconnected{})
+	if got := srv.healthStateOf(false, true); got != healthReconnecting {
+		t.Fatalf("a link that dropped again is %v, want %v", got, healthReconnecting)
+	}
+}
+
+// The history progress is unknown until it is known, and "unknown" is not
+// "0%". A sidecar that reports zero before the first chunk arrives makes the
+// client show a progress that nobody measured.
+func TestHealthHistoryProgressIsUnknownUntilItIsKnown(t *testing.T) {
+	srv := New(Config{SessionDB: filepath.Join(t.TempDir(), "session.db")})
+
+	// A chunk arrives without a progress value, which is what the wire
+	// looks like for a chunk that carries none.
+	srv.handleEvent(&events.HistorySync{Data: &waHistorySync.HistorySync{}})
+
+	sync, ok := srv.healthSnapshot()["sync"].(map[string]any)
+	if !ok {
+		t.Fatalf("the sync facts are not an object: %#v", srv.healthSnapshot()["sync"])
+	}
+	if _, ok := sync["history_progress"]; ok {
+		t.Fatalf("the history progress is reported as %v, want it unknown", sync["history_progress"])
+	}
+	if got := sync["history_chunks"]; got != 1 {
+		t.Fatalf("the history chunks are %v, want 1", got)
 	}
 }
 

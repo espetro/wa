@@ -139,7 +139,8 @@ func New(cfg Config) *Server {
 	if cfg.LogOut == nil {
 		cfg.LogOut = io.Discard
 	}
-	return &Server{cfg: cfg, obs: make(map[int]func(Event)), done: make(chan struct{})}
+	// The history progress is unknown until the first chunk arrives.
+	return &Server{cfg: cfg, obs: make(map[int]func(Event)), done: make(chan struct{}), healthHistoryProgress: -1}
 }
 
 // Done is closed when the server has been asked to stop.
