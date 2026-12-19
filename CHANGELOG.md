@@ -20,6 +20,7 @@ The release that brings Windows along, moves the transport to one shape everywhe
 - `wa version` prints the version baked into the binary, and the doctor reports it too.
 - `wa-sidecar linked --session-db <path>` reports whether the session store holds a linked device. `wa pair` uses it to confirm the link instead of trusting the exit code of the pair process, and `wa pair` now names the session path and points at `wa doctor` when it refuses to re-pair.
 - The seven locales cover the new dialogs and the new states: the health dialog, the accounts dialog, the sidecar states and the endpoint states are translated like the rest of the chrome.
+- The installers resolve `latest` into a version before they download anything: the asset name holds the version and no release publishes a `wa-latest-...` archive, so the version is looked up through the GitHub API. When it cannot be resolved the installer says so and tells you to pin a version, instead of failing later with a bare download error. `install.sh --latest-api-url` and `install.ps1 -LatestApiUrl` point the lookup somewhere else, which is how the CI fixture serves it offline.
 
 ### Changed
 
