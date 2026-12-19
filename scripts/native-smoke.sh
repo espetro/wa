@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Verb battery against a compiled `wa` binary. Every command runs against a
-# fresh temporary XDG_STATE_HOME / XDG_RUNTIME_DIR / XDG_CONFIG_HOME and unique
-# socket paths, so it never touches a developer's live hub or WhatsApp session.
+# fresh temporary HOME / XDG_STATE_HOME / XDG_RUNTIME_DIR / XDG_CONFIG_HOME and
+# unique endpoint paths, so it never touches a developer's live hub or WhatsApp
+# session. On macOS the session database lives under the home directory, so the
+# HOME has to be isolated too, not only the XDG directories.
 set -euo pipefail
 
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 WORK="$(mktemp -d)"
+mkdir -p "$WORK/home"
 cleanup() {
-  XDG_STATE_HOME="$WORK/state" XDG_RUNTIME_DIR="$WORK/run" XDG_CONFIG_HOME="$WORK/cfg" \
+  HOME="$WORK/home" \
+    XDG_STATE_HOME="$WORK/state" XDG_RUNTIME_DIR="$WORK/run" XDG_CONFIG_HOME="$WORK/cfg" \
     WA_HUB_ADDR="$WORK/run/hub.addr" WA_SIDECAR_ADDR="$WORK/run/sidecar.addr" \
     WA_SESSION_DB="$WORK/state/session.db" "$BIN" daemon stop >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
+export HOME="$WORK/home"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_RUNTIME_DIR="$WORK/run"
 export XDG_CONFIG_HOME="$WORK/cfg"
