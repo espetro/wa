@@ -266,3 +266,63 @@ export async function windowsProcessCommand(pid: number): Promise<string | null>
   if (!query.ok || query.process === null) return null
   return query.process.commandLine
 }
+
+/**
+ * Lists all processes on Windows, returning their pid and command line.
+ *
+ * Uses PowerShell to query Win32_Process for all processes.
+ */
+export async function windowsListProcesses(): Promise<{ pid: number; command: string }[]> {
+  const out = join(tmpdir(), `wa-proc-list-${Date.now()}.txt`)
+  const outPath = out.replace(/'/g, "''")
+  const script = [
+    `$procs = Get-CimInstance Win32_Process | Select-Object ProcessId, Name, ExecutablePath, CommandLine`,
+    `$lines = @()`,
+    `foreach ($p in $procs) {`,
+    `  $cmd = $p.CommandLine ?? $p.Name ?? ""`,
+    `  $lines += "pid=$($p.ProcessId)"`,
+    `  $lines += "cmd=$($cmd)"`,
+    `}`,
+    `$lines += "done=1"`,
+    `[System.IO.File]::WriteAllText('${outPath}', ($lines -join [Environment]::NewLine))`,
+  ].join("; ")
+  try {
+    spawn(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", script], {
+      stdio: ["ignore", "ignore", "ignore"],
+    })
+  } catch {
+    return []
+  }
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    if (existsSync(out)) {
+      let raw = ""
+      try {
+        raw = readFileSync(out, "utf8")
+      } catch {
+        raw = ""
+      }
+      const fields = parseFields(raw)
+      if (fields.has("done")) {
+        rmSync(out, { force: true })
+        // Parse the output
+        const lines = raw.split("\n")
+        const processes: { pid: number; command: string }[] = []
+        let currentPid: number | null = null
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (trimmed.startsWith("pid=")) {
+            currentPid = Number(trimmed.slice(4))
+          } else if (trimmed.startsWith("cmd=") && currentPid !== null) {
+            processes.push({ pid: currentPid, command: trimmed.slice(4) })
+            currentPid = null
+          }
+        }
+        return processes
+      }
+    }
+    await sleep(100)
+  }
+  rmSync(out, { force: true })
+  return []
+}

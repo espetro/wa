@@ -32,6 +32,8 @@ import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import type { NetHealth } from "../health.ts"
 import { sidecarAddrPath, stateDir } from "./paths.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
+import { isWindows } from "../platform.ts"
+import { windowsListProcesses } from "./winproc.ts"
 
 // ---------- types ----------
 
@@ -158,7 +160,7 @@ function which(name: string): string | null {
 export function defaultSidecarEnv(): SidecarEnv {
   const processName = process.env.WA_SIDECAR_PROCESS_NAME || "wa-sidecar"
   return {
-    listProcesses: ps,
+    listProcesses: isWindows() ? windowsListProcesses : ps,
     probeHealth,
     endpointLive,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
