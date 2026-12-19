@@ -113,6 +113,24 @@ jobs:
         working-directory: sidecar
         run: go test ./...
 
+  # A step without a "shell:" key runs under the runner's default shell, and
+  # on Windows that is PowerShell. A step whose body is bash dies there on its
+  # first line, and it died on the v0.2.0 tag, where nothing had looked at
+  # the shape. This gate reads every workflow and fails when a step runs
+  # bash-only syntax under a shell that cannot run it, so the release
+  # workflow is examined on every pull request, before a tag exists.
+  workflow-shells:
+    name: workflow shells
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Every step runs under a shell that can run it
+        run: node scripts/check-workflow-shells.mjs
+
   # The installers are the public entry point of a release, so they get their
   # own gate on every push: both scripts run against a local release fixture
   # with real checksum verification. install.ps1 is exercised on its download
@@ -673,3 +691,39 @@ jobs:
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
+
+      # The release writes the version into the runner's environment file
+      # from a step that runs under PowerShell, because that is the runner's
+      # default shell here. This job runs that exact body on this runner, so
+      # the shape is proved before a tag exists instead of after one. The
+      # workflow shell gate holds the two bodies together: they have to be
+      # the same text, or the gate fails.
+      - name: Compute the release version, as the release job runs it
+        shell: pwsh
+        env:
+          GITHUB_REF_NAME: v9.9.9
+          GITHUB_ENV: ${{ runner.temp }}/release-version.env
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "GITHUB_REF_NAME is empty, so there is no release version to write"
+          }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`nWA_VERSION=$version`n")
+          Write-Host "the release version is $version"
+
+      - name: The release version step wrote both variables, without a BOM
+        shell: pwsh
+        env:
+          GITHUB_ENV: ${{ runner.temp }}/release-version.env
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bytes = [System.IO.File]::ReadAllBytes($env:GITHUB_ENV)
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            throw "the environment file starts with a BOM, so the version would arrive with a stray character"
+          }
+          $text = [System.IO.File]::ReadAllText($env:GITHUB_ENV)
+          if ($text -ne "VERSION=9.9.9`nWA_VERSION=9.9.9`n") {
+            throw "the environment file holds '$text'"
+          }
+          Write-Host "the release version step wrote VERSION and WA_VERSION, without a BOM"
