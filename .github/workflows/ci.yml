@@ -582,6 +582,38 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/windows-smoke.sh ./dist/wa.exe
 
+      # docs/WINDOWS-PLAN.md risk 6: the TUI had never run on a Windows
+      # console. This drives the compiled wa.exe inside a ConPTY against the
+      # same fake hub and the same Node oracle the POSIX release trace uses,
+      # at the same 120x30 size, and compares the character grid cell for
+      # cell, including Up and Down moving the message cursor. pywinpty is
+      # pinned; its wheel ships conpty.dll and OpenConsole.exe, so the child
+      # sees the virtual terminal Windows Terminal uses. The grids land in
+      # .release-evidence and are uploaded below.
+      - name: Install pywinpty for the ConPTY driver
+        shell: pwsh
+        timeout-minutes: 5
+        run: python -m pip install pywinpty==3.0.3
+      # Diagnostic: echo what stdin bytes a console application receives
+      # inside ConPTY for the same keys the trace sends. Its output is the
+      # evidence for how arrow keys and Enter arrive on Windows.
+      - name: Probe ConPTY key translation
+        shell: pwsh
+        timeout-minutes: 5
+        run: node scripts/release-diagnostics/conpty-input-probe.mjs
+      # The same probe against a scriptc-compiled binary: wa.exe's stdin is
+      # scriptc's piped-stdin slice, and this shows what it delivers for the
+      # trace's keys inside the same ConPTY.
+      - name: Build the scriptc stdin probe
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          SCRIPTC_TARGET: x86_64-windows-gnu
+        run: scriptc build scripts/release-diagnostics/stdin-raw-probe.ts -o "$env:RUNNER_TEMP\stdin-raw-probe.exe" --no-keep-llvm
+      - name: Probe scriptc stdin under ConPTY
+        shell: pwsh
+        timeout-minutes: 5
+        run: node scripts/release-diagnostics/conpty-input-probe.mjs "$env:RUNNER_TEMP\stdin-raw-probe.exe"
       # The installer is proven against a local fixture: the archive is built
       # from the binary that was just built and smoke-tested, served from a
       # local HTTP server, and installed. The installed binary has to run, and
@@ -725,3 +757,40 @@ jobs:
             throw "the environment file holds '$text'"
           }
           Write-Host "the release version step wrote VERSION and WA_VERSION, without a BOM"
+
+      # docs/WINDOWS-PLAN.md risk 6: the TUI had never run on a Windows
+      # console. This drives the compiled wa.exe inside a ConPTY against the
+      # same fake hub and the same Node oracle the POSIX release trace uses,
+      # at the same 120x30 size. pywinpty is pinned; its wheel ships
+      # conpty.dll and OpenConsole.exe, so the child sees the virtual
+      # terminal Windows Terminal uses. The grids land in .release-evidence
+      # and are uploaded below.
+      #
+      # Two steps, because the run proved a toolchain blocker: scriptc's
+      # Windows stdin reads fd 0 with ReadFile and its raw mode never sets
+      # ENABLE_VIRTUAL_TERMINAL_INPUT, so arrow keys (console key events
+      # with no character) cannot reach wa.exe. "render" is the strict grid
+      # comparison for what works today — the initial frame and open,
+      # cell for cell. "canary" asserts the limitation itself: Up must NOT
+      # move the message cursor, and the day scriptc grows the VT-input
+      # flag this step fails so `trace` can be promoted back to strict.
+      # The "Probe scriptc stdin under ConPTY" step above prints the raw
+      # evidence in every run's log.
+      - name: Compare the compiled TUI render on Windows
+        shell: pwsh
+        timeout-minutes: 10
+        run: node scripts/release-diagnostics/native-tui-windows.mjs render
+      - name: Canary the scriptc arrow-key limitation
+        shell: pwsh
+        timeout-minutes: 10
+        run: node scripts/release-diagnostics/native-tui-windows.mjs canary
+      - name: Upload the TUI grid evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-tui-grids
+          path: .release-evidence/
+          if-no-files-found: error
+          # .release-evidence is a dot-directory; without this the upload
+          # reports "no files found" even when the trace wrote its grids.
+          include-hidden-files: true

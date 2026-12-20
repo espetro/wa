@@ -1,12 +1,14 @@
 import { spawn, execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { clusterEnd, clusterWidth, scan } from "../../hub/node_modules/tui/dist/text/text.js"
 import { BINARY, FIXTURES, OUT, ROOT, isolatedEnv, processSnapshot, removeTree, sleep, tempDir, writeJson, writeText } from "./common.mjs"
 import { buildHost } from "./compiler.mjs"
 
 const COLUMNS = 120
 const ROWS = 30
-const ACTIONS = [
+export const ACTIONS = [
   { label: "open", bytes: "\r" },
   { label: "vim-k", bytes: "k" },
   { label: "vim-j", bytes: "j" },
@@ -20,12 +22,13 @@ function markerRow(screen) {
   return head >= 0 ? head : screen.findIndex((line) => line.includes("▌"))
 }
 
-async function nodeOracle() {
-  const { harness, settle } = await import(join(ROOT, "hub", "test", "tui", "harness.ts"))
-  const { fixtureOptions } = await import(join(ROOT, "hub", "test", "tui", "fixture.ts"))
+export async function nodeOracle() {
+  const { harness, settle } = await import(pathToFileURL(join(ROOT, "hub", "test", "tui", "harness.ts")).href)
+  const { fixtureOptions } = await import(pathToFileURL(join(ROOT, "hub", "test", "tui", "fixture.ts")).href)
   const h = await harness(fixtureOptions(1800000000000), COLUMNS, ROWS)
   const events = []
   try {
+    const initialScreen = h.screen()
     for (const action of ACTIONS) {
       if (action.nativeOnly) continue
       h.app.input(action.bytes)
@@ -43,30 +46,28 @@ async function nodeOracle() {
         screen,
       })
     }
-    const { layoutFor } = await import(join(ROOT, "hub", "src", "tui", "main.ts"))
-    const { transcriptRows } = await import(join(ROOT, "hub", "src", "tui", "view.ts"))
+    const { layoutFor } = await import(pathToFileURL(join(ROOT, "hub", "src", "tui", "main.ts")).href)
+    const { transcriptRows } = await import(pathToFileURL(join(ROOT, "hub", "src", "tui", "view.ts")).href)
     const layout = layoutFor(COLUMNS, ROWS, "thread")
     const main = layout.main
     const transcript = { x: main.x, y: main.y + 1, columns: main.columns, rows: main.rows - 3 }
     const state = h.controller.state
     const list = state.messages[state.selectedChat] ?? []
     const rows = transcriptRows(list, Math.max(4, transcript.columns - 1), state.now, state.i18n)
-    return { events, transcript, rows }
+    return { events, transcript, rows, initialScreen }
   } finally {
     await h.close()
   }
 }
 
-function wide(code) {
-  return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe6f) || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x1f300 && code <= 0x1faff) || (code >= 0x20000 && code <= 0x3fffd)
-}
-
-class AnsiScreen {
-  constructor(onFrame) {
-    this.grid = Array.from({ length: ROWS }, () => Array(COLUMNS).fill(" "))
+export class AnsiScreen {
+  constructor(columns, rows, onFrame) {
+    this.columns = columns
+    this.rows = rows
+    this.grid = Array.from({ length: rows }, () => Array(columns).fill(" "))
     this.x = 0
     this.y = 0
-    this.buffer = ""
+    this.raw = ""
     this.frames = []
     this.waiters = []
     this.onFrame = onFrame
@@ -99,17 +100,29 @@ class AnsiScreen {
     })
   }
 
+  // Bytes accumulate until a synchronized-output frame completes. Parsing only
+  // whole frames keeps a grapheme cluster that a PTY read split in two intact:
+  // the app wraps every frame in ?2026h/?2026l, so the marker is the boundary.
   feed(chunk) {
-    this.buffer += chunk
+    this.raw += chunk
+    const marker = "\x1b[?2026l"
+    const end = this.raw.lastIndexOf(marker)
+    if (end < 0) return
+    const text = this.raw.slice(0, end + marker.length)
+    this.raw = this.raw.slice(end + marker.length)
+    this.parse(text)
+  }
+
+  parse(text) {
     let index = 0
-    while (index < this.buffer.length) {
-      const char = this.buffer[index]
+    while (index < text.length) {
+      const char = text[index]
       if (char === "\x1b") {
-        const next = this.buffer[index + 1]
+        const next = text[index + 1]
         if (next === undefined) break
         if (next === "]") {
-          let end = this.buffer.indexOf("\x07", index + 2)
-          const st = this.buffer.indexOf("\x1b\\", index + 2)
+          let end = text.indexOf("\x07", index + 2)
+          const st = text.indexOf("\x1b\\", index + 2)
           if (st >= 0 && (end < 0 || st < end)) end = st + 1
           if (end < 0) break
           index = end + 1
@@ -117,10 +130,10 @@ class AnsiScreen {
         }
         if (next === "[") {
           let end = index + 2
-          while (end < this.buffer.length && !/[@-~]/.test(this.buffer[end])) end++
-          if (end >= this.buffer.length) break
-          const body = this.buffer.slice(index + 2, end)
-          const final = this.buffer[end]
+          while (end < text.length && !/[@-~]/.test(text[end])) end++
+          if (end >= text.length) break
+          const body = text.slice(index + 2, end)
+          const final = text[end]
           this.csi(body, final)
           index = end + 1
           continue
@@ -129,19 +142,22 @@ class AnsiScreen {
         continue
       }
       if (char === "\r") { this.x = 0; index++; continue }
-      if (char === "\n") { this.y = Math.min(ROWS - 1, this.y + 1); index++; continue }
+      if (char === "\n") { this.y = Math.min(this.rows - 1, this.y + 1); index++; continue }
       if (char === "\b") { this.x = Math.max(0, this.x - 1); index++; continue }
       if (char < " " || char === "\x7f") { index++; continue }
-      const point = char.codePointAt(0)
-      const text = String.fromCodePoint(point)
-      index += text.length
-      if ((point >= 0x300 && point <= 0x36f) || (point >= 0x200b && point <= 0x200f) || point === 0xfe0f) continue
-      const width = wide(point) ? 2 : 1
-      if (this.x < COLUMNS && this.y < ROWS) this.grid[this.y][this.x] = text
-      if (width === 2 && this.x + 1 < COLUMNS) this.grid[this.y][this.x + 1] = ""
-      this.x = Math.min(COLUMNS - 1, this.x + width)
+      // One grapheme cluster per step, measured by the same scanner the app
+      // lays out with: a ZWJ emoji sequence is one wide cell, a base plus its
+      // marks is one cell, a lone mark is zero width.
+      const packed = scan(text, index, 1)
+      const end = clusterEnd(packed)
+      const cluster = text.slice(index, end)
+      index = end
+      const width = clusterWidth(packed)
+      if (width === 0) continue
+      if (this.x < this.columns && this.y < this.rows) this.grid[this.y][this.x] = cluster
+      if (width === 2 && this.x + 1 < this.columns) this.grid[this.y][this.x + 1] = ""
+      this.x = Math.min(this.columns - 1, this.x + width)
     }
-    this.buffer = this.buffer.slice(index)
   }
 
   csi(body, final) {
@@ -149,19 +165,19 @@ class AnsiScreen {
     const values = clean.split(";").map((value) => Number.parseInt(value, 10))
     const n = (index, fallback = 1) => Number.isFinite(values[index]) ? values[index] : fallback
     if (final === "H" || final === "f") {
-      this.y = Math.max(0, Math.min(ROWS - 1, n(0) - 1))
-      this.x = Math.max(0, Math.min(COLUMNS - 1, n(1) - 1))
+      this.y = Math.max(0, Math.min(this.rows - 1, n(0) - 1))
+      this.x = Math.max(0, Math.min(this.columns - 1, n(1) - 1))
     } else if (final === "A") this.y = Math.max(0, this.y - n(0))
-    else if (final === "B") this.y = Math.min(ROWS - 1, this.y + n(0))
-    else if (final === "C") this.x = Math.min(COLUMNS - 1, this.x + n(0))
+    else if (final === "B") this.y = Math.min(this.rows - 1, this.y + n(0))
+    else if (final === "C") this.x = Math.min(this.columns - 1, this.x + n(0))
     else if (final === "D") this.x = Math.max(0, this.x - n(0))
-    else if (final === "G" || final === "`") this.x = Math.max(0, Math.min(COLUMNS - 1, n(0) - 1))
+    else if (final === "G" || final === "`") this.x = Math.max(0, Math.min(this.columns - 1, n(0) - 1))
     else if (final === "J" && n(0, 0) === 2) {
-      this.grid = Array.from({ length: ROWS }, () => Array(COLUMNS).fill(" "))
+      this.grid = Array.from({ length: this.rows }, () => Array(this.columns).fill(" "))
     } else if (final === "K") {
       const mode = n(0, 0)
       const start = mode === 0 ? this.x : 0
-      const end = mode === 1 ? this.x : COLUMNS - 1
+      const end = mode === 1 ? this.x : this.columns - 1
       for (let x = start; x <= end; x++) this.grid[this.y][x] = " "
     }
     if (body === "?2026" && final === "l") this.commit()
@@ -179,7 +195,7 @@ function rowMatches(actual, row) {
   return actual.includes(row.text)
 }
 
-function inferFrame(frame, model) {
+export function inferFrame(frame, model) {
   const { transcript, rows } = model
   const candidates = []
   const limit = Math.max(0, rows.length - transcript.rows)
@@ -216,7 +232,7 @@ function commandOf(pid) {
   try { return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return null }
 }
 
-async function terminate(child, expectedPart) {
+export async function terminate(child, expectedPart) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const command = commandOf(child.pid)
   if (!command?.includes(expectedPart)) throw new Error(`refusing to stop unexpected pid ${child.pid}: ${command}`)
@@ -272,7 +288,7 @@ export async function nativeTui() {
     let stderr = ""
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk) => { stderr += chunk; raw += chunk })
-    const screen = new AnsiScreen((frame) => {
+    const screen = new AnsiScreen(COLUMNS, ROWS, (frame) => {
       const summary = inferFrame(frame, model)
       events.push({ type: "frame", ...summary })
     })
