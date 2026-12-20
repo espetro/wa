@@ -128,6 +128,7 @@ export async function nativeTuiWindows() {
     // Wait for the initial refresh() and message load to finish before sending keys,
     // so an in-flight refresh cannot reset the pane focus after Enter.
     await screen.next(0, (candidate) => candidate.lines.some((line) => line.includes("no rush (40)")) && candidate.lines.some((line) => line.includes("enter open")), 15000)
+      .catch((error) => { throw new Error(`initial screen: ${error.message}`) })
     await sleep(400)
     const initialFrame = screen.frames.at(-1)
     const initialGrid = linesMatch(initialFrame?.lines, model.initialScreen)
@@ -137,11 +138,10 @@ export async function nativeTuiWindows() {
       events.push({ type: "key", action: action.label, bytes: JSON.stringify(action.bytes), frameBefore: before })
       child.stdin.write(action.bytes)
       let frame
-      if (action.label === "open") {
-        frame = await screen.next(before, (candidate) => candidate.lines.some((line) => line.includes("shift+down select")) && !candidate.lines.some((line) => line.includes("▶ chats")), 15000)
-      } else {
-        frame = await screen.next(before, () => true, 8000)
-      }
+      const wait = action.label === "open"
+        ? screen.next(before, (candidate) => candidate.lines.some((line) => line.includes("shift+down select")) && !candidate.lines.some((line) => line.includes("▶ chats")), 15000)
+        : screen.next(before, () => true, 8000)
+      frame = await wait.catch((error) => { throw new Error(`${action.label}: ${error.message}`) })
       await sleep(120)
       frame = screen.frames.at(-1) ?? frame
       const inferred = inferFrame(frame, model)

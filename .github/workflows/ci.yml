@@ -605,6 +605,9 @@ jobs:
           name: windows-tui-grids
           path: .release-evidence/
           if-no-files-found: error
+          # .release-evidence is a dot-directory; without this the upload
+          # reports "no files found" even when the trace wrote its grids.
+          include-hidden-files: true
 
       # The installer is proven against a local fixture: the archive is built
       # from the binary that was just built and smoke-tested, served from a
