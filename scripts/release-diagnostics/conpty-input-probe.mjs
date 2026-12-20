@@ -29,7 +29,18 @@ const KEYS = [
 
 if (process.argv.includes("--echo")) {
   // Echo mode: report every stdin chunk as JSON so the driver side can see
-  // exactly what a console application receives.
+  // exactly what a console application receives. WA_PROBE_RAW=1 asks for
+  // raw mode first, the way the TUI does.
+  const isTTY = process.stdin.isTTY === true
+  process.stdout.write(JSON.stringify({ event: "tty", isTTY, hasSetRawMode: typeof process.stdin.setRawMode === "function" }) + "\n")
+  if (process.env.WA_PROBE_RAW === "1" && isTTY) {
+    try {
+      process.stdin.setRawMode(true)
+      process.stdout.write(JSON.stringify({ event: "raw", isRaw: process.stdin.isRaw === true }) + "\n")
+    } catch (error) {
+      process.stdout.write(JSON.stringify({ event: "raw-error", error: String(error) }) + "\n")
+    }
+  }
   process.stdin.setEncoding("utf8")
   const started = Date.now()
   process.stdin.on("data", (chunk) => {
@@ -39,7 +50,7 @@ if (process.argv.includes("--echo")) {
   setInterval(() => {}, 1000)
 } else {
   const child = spawn(PYTHON, [DRIVER, process.execPath, SELF, "--echo"], {
-    env: { ...process.env, LINES: "30", COLUMNS: "120", TERM: "xterm-256color" },
+    env: { ...process.env, LINES: "30", COLUMNS: "120", TERM: "xterm-256color", WA_PROBE_RAW: process.env.WA_PROBE_RAW ?? "1" },
     stdio: ["pipe", "pipe", "pipe"],
   })
   let out = ""
