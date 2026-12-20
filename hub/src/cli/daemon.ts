@@ -540,7 +540,10 @@ export async function runDaemon(args: string[]): Promise<number> {
         // The adapter resolves the endpoint: the published loopback endpoint.
         network: async () => {
           await ensure()
-          return new WaSidecar()
+          // The adapter retries a missing endpoint forever inside its event
+          // loop, so this factory runs once: when the sidecar's endpoint
+          // file is gone, the hook is what brings a sidecar back.
+          return new WaSidecar({ onUnreachable: () => ensure() })
         },
         onStopRequest: shutdown,
       })

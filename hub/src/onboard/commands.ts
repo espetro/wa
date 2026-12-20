@@ -81,6 +81,19 @@ export async function pairCommand(flags: CommandFlags): Promise<number> {
     // refusal needs it, so a device that is linked right now is never
     // replaced without `--force`.
     linkProbe: () => probeLinkFact({}),
+    // A sidecar that was already running opened the session store before
+    // the pairing wrote the device into it: it holds no linked device in
+    // memory and never connects. Restart it on the new store so the link
+    // goes live and the history probe below reads the sidecar that can
+    // actually sync.
+    afterLink: async () => {
+      const repair = await repairSidecar()
+      process.stderr.write(
+        repair.ok
+          ? `wa pair: ${repair.message}\n`
+          : `wa pair: warning: the sidecar did not come back (${repair.message}); run \`wa doctor\`\n`,
+      )
+    },
   })
   if (res.ok) {
     process.stderr.write(`wa pair: ${res.message}${res.backupPath ? ` (session backup: ${res.backupPath})` : ""}\n`)
