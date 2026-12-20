@@ -594,6 +594,13 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: python -m pip install pywinpty==3.0.3
+      # Diagnostic: echo what stdin bytes a console application receives
+      # inside ConPTY for the same keys the trace sends. Its output is the
+      # evidence for how arrow keys and Enter arrive on Windows.
+      - name: Probe ConPTY key translation
+        shell: pwsh
+        timeout-minutes: 5
+        run: node scripts/release-diagnostics/conpty-input-probe.mjs
       - name: Compare the compiled TUI grid on Windows
         shell: pwsh
         timeout-minutes: 10

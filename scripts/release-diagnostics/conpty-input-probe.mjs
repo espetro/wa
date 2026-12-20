@@ -1,0 +1,67 @@
+// Probe: what byte stream does a Node process see on stdin inside a ConPTY?
+//
+//   node scripts/release-diagnostics/conpty-input-probe.mjs          drive the probe
+//   node scripts/release-diagnostics/conpty-input-probe.mjs --echo   run inside ConPTY
+//
+// The driver mode spawns conpty-driver.py around `node <this file> --echo`,
+// writes the same key bytes the TUI trace sends, and prints every stdin data
+// chunk the echo side receives, time-stamped. Run it on windows-latest (it
+// needs pywinpty and a console) to see how ConPTY translates keys for a
+// console application.
+
+import { spawn } from "node:child_process"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { FIXTURES } from "./common.mjs"
+
+const SELF = fileURLToPath(import.meta.url)
+const DRIVER = join(FIXTURES, "conpty-driver.py")
+const PYTHON = process.env.WA_TUI_PYTHON ?? "python"
+
+// The same keys the TUI trace sends, plus q so the echo can exit.
+const KEYS = [
+  ["enter", "\r"],
+  ["k", "k"],
+  ["j", "j"],
+  ["up", "\x1b[A"],
+  ["down", "\x1b[B"],
+]
+
+if (process.argv.includes("--echo")) {
+  // Echo mode: report every stdin chunk as JSON so the driver side can see
+  // exactly what a console application receives.
+  process.stdin.setEncoding("utf8")
+  const started = Date.now()
+  process.stdin.on("data", (chunk) => {
+    process.stdout.write(JSON.stringify({ t: Date.now() - started, chunk }) + "\n")
+  })
+  process.stdin.on("end", () => process.exit(0))
+  setInterval(() => {}, 1000)
+} else {
+  const child = spawn(PYTHON, [DRIVER, process.execPath, SELF, "--echo"], {
+    env: { ...process.env, LINES: "30", COLUMNS: "120", TERM: "xterm-256color" },
+    stdio: ["pipe", "pipe", "pipe"],
+  })
+  let out = ""
+  let err = ""
+  child.stdout.setEncoding("utf8")
+  child.stdout.on("data", (chunk) => { out += chunk })
+  child.stderr.setEncoding("utf8")
+  child.stderr.on("data", (chunk) => { err += chunk })
+  const done = new Promise((resolveExit) => child.once("close", (code) => resolveExit(code)))
+
+  // Give ConPTY and Node a moment to settle before the first key.
+  await new Promise((resolveWait) => setTimeout(resolveWait, 1500))
+  for (const [label, bytes] of KEYS) {
+    process.stderr.write(`sending ${label}: ${JSON.stringify(bytes)}\n`)
+    child.stdin.write(bytes)
+    await new Promise((resolveWait) => setTimeout(resolveWait, 400))
+  }
+  child.stdin.write("q")
+  child.stdin.end()
+  const code = await Promise.race([done, new Promise((resolveWait) => setTimeout(() => resolveWait(null), 8000))])
+  if (code === null) child.kill()
+  process.stdout.write(out)
+  if (err) process.stderr.write(`--- driver stderr ---\n${err}\n`)
+  process.stderr.write(`exit=${code}\n`)
+}
