@@ -601,6 +601,19 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: node scripts/release-diagnostics/conpty-input-probe.mjs
+      # The same probe against a scriptc-compiled binary: wa.exe's stdin is
+      # scriptc's piped-stdin slice, and this shows what it delivers for the
+      # trace's keys inside the same ConPTY.
+      - name: Build the scriptc stdin probe
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          SCRIPTC_TARGET: x86_64-windows-gnu
+        run: scriptc build scripts/release-diagnostics/stdin-raw-probe.ts -o "$env:RUNNER_TEMP\stdin-raw-probe.exe" --no-keep-llvm
+      - name: Probe scriptc stdin under ConPTY
+        shell: pwsh
+        timeout-minutes: 5
+        run: node scripts/release-diagnostics/conpty-input-probe.mjs "$env:RUNNER_TEMP\stdin-raw-probe.exe"
       - name: Compare the compiled TUI grid on Windows
         shell: pwsh
         timeout-minutes: 10

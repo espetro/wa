@@ -27,6 +27,10 @@ const KEYS = [
   ["down", "\x1b[B"],
 ]
 
+// Driver mode can probe any console application: with no --echo flag the
+// remaining arguments are the command to run inside ConPTY (default: this
+// file's Node echo). `node conpty-input-probe.mjs app.exe arg` probes app.exe.
+
 if (process.argv.includes("--echo")) {
   // Echo mode: report every stdin chunk as JSON so the driver side can see
   // exactly what a console application receives. WA_PROBE_RAW=1 asks for
@@ -49,7 +53,9 @@ if (process.argv.includes("--echo")) {
   process.stdin.on("end", () => process.exit(0))
   setInterval(() => {}, 1000)
 } else {
-  const child = spawn(PYTHON, [DRIVER, process.execPath, SELF, "--echo"], {
+  const target = process.argv.slice(2)
+  const argv = target.length > 0 ? target : [process.execPath, SELF, "--echo"]
+  const child = spawn(PYTHON, [DRIVER, ...argv], {
     env: { ...process.env, LINES: "30", COLUMNS: "120", TERM: "xterm-256color", WA_PROBE_RAW: process.env.WA_PROBE_RAW ?? "1" },
     stdio: ["pipe", "pipe", "pipe"],
   })
