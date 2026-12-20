@@ -164,6 +164,38 @@ func TestSidecarRefusesALiveEndpointHijack(t *testing.T) {
 	}
 }
 
+func TestCloseKeepsAnEndpointFileItDidNotPublish(t *testing.T) {
+	dir := shortTempDir(t)
+	addrFile := filepath.Join(dir, "sidecar.addr")
+
+	// The serving sidecar owns the endpoint file.
+	srv := New(Config{AddrFile: addrFile, SessionDB: filepath.Join(dir, "session.db")})
+	if err := srv.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer srv.Close()
+
+	// A pair run shares the default endpoint path but never publishes it.
+	// Its Close must not delete the serving sidecar's endpoint file.
+	pair := New(Config{AddrFile: addrFile, SessionDB: filepath.Join(dir, "pair.db")})
+	if err := pair.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	pair.Close()
+	if _, ok := ReadAddrFile(addrFile); !ok {
+		t.Fatal("the pair run removed the serving sidecar's endpoint file")
+	}
+
+	// And the serving sidecar's own Close still removes it.
+	srv.Close()
+	if _, ok := ReadAddrFile(addrFile); ok {
+		t.Fatal("the serving sidecar left its endpoint file behind")
+	}
+}
+
 func TestExtractMessageContent(t *testing.T) {
 	text, media := extractMessageContent(nil)
 	if text != "" || media != "" {

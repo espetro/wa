@@ -187,6 +187,16 @@ export interface PairRunOptions {
    * onboarding record.
    */
   linkProbe?: LinkProbe | null
+  /**
+   * Runs after the link check passes and before the history probe.
+   *
+   * A sidecar that was already running opened the session store before the
+   * pairing wrote the device into it, so it holds no linked device in
+   * memory and never connects. The hook is where the caller restarts it:
+   * the history probe then reads the new sidecar, which is the one that
+   * can actually sync.
+   */
+  afterLink?: () => Promise<void>
 }
 
 /**
@@ -425,6 +435,19 @@ export async function runPair(opts: PairRunOptions): Promise<PairRunResult> {
         ok: false,
         message: `pairing finished but the session store holds no linked device (${res.detail || "the sidecar reports no device"}); run \`wa doctor\` to see what the sidecar says`,
       }
+    }
+  }
+
+  // The pair is verified: the store holds a device. A sidecar that was
+  // already running still holds the old store in memory, so the caller
+  // gets the chance to bring it back on the new one before the history
+  // probe asks it for chats.
+  if (opts.afterLink) {
+    try {
+      await opts.afterLink()
+    } catch {
+      // The link is on disk either way; a failed restart is the doctor's
+      // problem, not the pair's.
     }
   }
 

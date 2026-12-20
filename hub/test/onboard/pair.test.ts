@@ -332,6 +332,42 @@ test("runPair reports history sync counts from the probe", async () => {
   }
 })
 
+test("runPair restarts the sidecar after the link check and before the history probe", async () => {
+  const dir = tmp()
+  const srcDir = tmp()
+  try {
+    const sessionDb = join(srcDir, "session.db")
+    writeFileSync(sessionDb, "fake")
+    const { spawn } = fakeSpawn({ out: ["success"] })
+    const order: string[] = []
+    const res = await runPair({
+      stateDir: dir,
+      sessionDb,
+      spawn,
+      force: true,
+      linkCheck: async () => {
+        order.push("linkCheck")
+        return { linked: true, detail: "linked" }
+      },
+      afterLink: async () => {
+        order.push("afterLink")
+      },
+      probe: async () => {
+        order.push("probe")
+        return { connected: true, chats: 3, syncing: false }
+      },
+      probeTimeoutMs: 5_000,
+    })
+    assert.equal(res.ok, true, res.message)
+    // The sidecar restart has to happen while the pair is still running:
+    // the history probe must read the sidecar that holds the new store.
+    assert.deepEqual(order.slice(0, 3), ["linkCheck", "afterLink", "probe"])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(srcDir, { recursive: true, force: true })
+  }
+})
+
 test("runPair binary missing surfaces a clean failure", async () => {
   const dir = tmp()
   try {

@@ -315,6 +315,7 @@ func (s *Server) Close() {
 	s.closed = true
 	s.stopping = true
 	ln := s.ln
+	token := s.token
 	client := s.client
 	container := s.container
 	meta := s.meta
@@ -324,8 +325,15 @@ func (s *Server) Close() {
 		_ = ln.Close()
 	}
 	// The published endpoint is gone with the listener: a client that reads
-	// it now finds a dead port.
-	RemoveAddrFile(s.cfg.AddrFile)
+	// it now finds a dead port. It is removed only when this process
+	// published it and the file still carries this server's token: `pair`
+	// shares the path but never publishes, and a newer sidecar may have
+	// written its own endpoint after ours died.
+	if token != "" {
+		if addr, ok := ReadAddrFile(s.cfg.AddrFile); ok && addr.Token == token {
+			RemoveAddrFile(s.cfg.AddrFile)
+		}
+	}
 	if client != nil {
 		client.Disconnect()
 	}
