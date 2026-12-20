@@ -2,6 +2,16 @@
 
 All notable changes to `wa` are recorded here.
 
+## Unreleased
+
+A patch release that makes `wa pair` leave a working link behind.
+
+### Fixed
+
+- `wa pair` no longer deletes the running sidecar's endpoint file when it exits. The pair process shares the `sidecar.addr` path but never publishes an endpoint, and its shutdown removed the file the live sidecar had published, so the doctor reported a sidecar that was alive with no endpoint and nothing could reach it.
+- `wa pair` restarts the sidecar after the link is verified. A sidecar that was already running opened the session store before the pairing wrote the device into it, so it held no linked device in memory and never connected, and the phone stalled at "keep app open on both devices". The history probe now reads the sidecar that holds the new device.
+- The hub brings a sidecar back when its endpoint file disappears. The adapter retries a missing endpoint inside its event loop, so the factory that ensures a sidecar was never re-invoked; the unreachable hook is wired to it now.
+
 ## 0.2.1 (2026-12-19)
 
 A patch release that makes every surface tell the truth about the device.
