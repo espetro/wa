@@ -2,7 +2,7 @@
 
 All notable changes to `wa` are recorded here.
 
-## Unreleased
+## 0.2.2 (2026-12-20)
 
 A patch release that makes `wa pair` leave a working link behind.
 

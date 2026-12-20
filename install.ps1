@@ -22,7 +22,7 @@ irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex
 #>
 [CmdletBinding()]
 param(
-  [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.2.1" }),
+  [string]$Version = $(if ($env:WA_VERSION) { $env:WA_VERSION } else { "0.2.2" }),
   [string]$InstallDir = $(if ($env:WA_INSTALL_DIR) { $env:WA_INSTALL_DIR } else { "" }),
   [string]$BaseUrl = $(if ($env:WA_BASE_URL) { $env:WA_BASE_URL } else { "" }),
   [string]$LatestApiUrl = $(if ($env:WA_LATEST_API_URL) { $env:WA_LATEST_API_URL } else { "" }),
