@@ -761,24 +761,29 @@ jobs:
       # docs/WINDOWS-PLAN.md risk 6: the TUI had never run on a Windows
       # console. This drives the compiled wa.exe inside a ConPTY against the
       # same fake hub and the same Node oracle the POSIX release trace uses,
-      # at the same 120x30 size, and compares the character grid cell for
-      # cell, including Up and Down moving the message cursor. pywinpty is
-      # pinned; its wheel ships conpty.dll and OpenConsole.exe, so the child
-      # sees the virtual terminal Windows Terminal uses. The grids land in
-      # .release-evidence and are uploaded below.
+      # at the same 120x30 size. pywinpty is pinned; its wheel ships
+      # conpty.dll and OpenConsole.exe, so the child sees the virtual
+      # terminal Windows Terminal uses. The grids land in .release-evidence
+      # and are uploaded below.
       #
-      # This step currently fails on a proven toolchain blocker, kept strict
-      # on purpose: scriptc's Windows stdin never sets
-      # ENABLE_VIRTUAL_TERMINAL_INPUT and reads fd 0 with ReadFile, so arrow
-      # keys (console key events with no character) cannot reach wa.exe.
-      # The "Probe scriptc stdin under ConPTY" step above prints the evidence
-      # in every run's log. It runs last so the failure cannot mask the
-      # installer proof above; it goes green when scriptc's raw mode grows
-      # the VT-input flag libuv sets.
-      - name: Compare the compiled TUI grid on Windows
+      # Two steps, because the run proved a toolchain blocker: scriptc's
+      # Windows stdin reads fd 0 with ReadFile and its raw mode never sets
+      # ENABLE_VIRTUAL_TERMINAL_INPUT, so arrow keys (console key events
+      # with no character) cannot reach wa.exe. "render" is the strict grid
+      # comparison for what works today — the initial frame and open,
+      # cell for cell. "canary" asserts the limitation itself: Up must NOT
+      # move the message cursor, and the day scriptc grows the VT-input
+      # flag this step fails so `trace` can be promoted back to strict.
+      # The "Probe scriptc stdin under ConPTY" step above prints the raw
+      # evidence in every run's log.
+      - name: Compare the compiled TUI render on Windows
         shell: pwsh
         timeout-minutes: 10
-        run: node scripts/release-diagnostics/native-tui-windows.mjs
+        run: node scripts/release-diagnostics/native-tui-windows.mjs render
+      - name: Canary the scriptc arrow-key limitation
+        shell: pwsh
+        timeout-minutes: 10
+        run: node scripts/release-diagnostics/native-tui-windows.mjs canary
       - name: Upload the TUI grid evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

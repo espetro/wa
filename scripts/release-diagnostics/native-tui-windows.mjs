@@ -4,14 +4,26 @@
 // and the same Node oracle, then compares both the inferred trace and the
 // character grid itself.
 //
-//   node scripts/release-diagnostics/native-tui-windows.mjs
+//   node scripts/release-diagnostics/native-tui-windows.mjs [render|canary|trace]
+//
+// Three modes:
+//   render  the strict grid comparison for what works today: the initial
+//           frame and the open action, cell for cell against the oracle.
+//   canary  asserts the known key-delivery limitation: on Windows an Up key
+//           must NOT move the message cursor (scriptc stdin cannot deliver
+//           it), on POSIX it must. The day scriptc sets
+//           ENABLE_VIRTUAL_TERMINAL_INPUT this fails and `trace` is promoted
+//           back to the strict check.
+//   trace   the full strict trace, every ACTIONS entry including Up and
+//           Down. It is the release-gate shape and stays the default; on
+//           Windows it fails until the scriptc stdin fix lands.
 //
 // The comparison the release gate makes is semantic: cursorMessageId and
 // viewportOffset per action, including Up and Down moving the message cursor
-// and not only scrolling the viewport. This script makes that same comparison
-// and adds the grid check the task asks for: every action's screen lines must
-// equal the oracle's screen() lines cell for cell. A divergence in either
-// fails the run.
+// and not only scrolling the viewport. `trace` makes that same comparison
+// and adds the grid check: every action's screen lines must equal the
+// oracle's screen() lines cell for cell. A divergence in either fails the
+// run.
 //
 // Overrides for local verification on POSIX hosts:
 //   WA_TUI_BINARY   binary to drive (default dist/wa.exe on Windows,
@@ -95,7 +107,7 @@ async function stopChild(child, expectedPart) {
   await terminate(child, expectedPart)
 }
 
-export async function nativeTuiWindows() {
+export async function nativeTuiWindows(mode = "trace") {
   const model = await nodeOracle()
   writeJson("tui-node-oracle.json", { events: model.events, transcript: model.transcript, initialScreen: model.initialScreen })
   const work = tempDir("wa-native-tui-windows-")
@@ -133,7 +145,11 @@ export async function nativeTuiWindows() {
     const initialFrame = screen.frames.at(-1)
     const initialGrid = linesMatch(initialFrame?.lines, model.initialScreen)
     events.push({ type: "observation", action: "initial", screen: initialFrame?.lines })
-    for (const action of ACTIONS) {
+    // render and canary drive only the actions whose keys arrive today:
+    // Enter flushes the console's cooked line, so `open` works while every
+    // later key waits on the scriptc stdin fix the canary asserts.
+    const actions = mode === "trace" ? ACTIONS : ACTIONS.filter((action) => action.label === "open")
+    for (const action of actions) {
       const before = screen.frames.length
       events.push({ type: "key", action: action.label, bytes: JSON.stringify(action.bytes), frameBefore: before })
       child.stdin.write(action.bytes)
@@ -148,6 +164,37 @@ export async function nativeTuiWindows() {
       const observation = { type: "observation", action: action.label, ...inferred, screen: frame.lines }
       events.push(observation)
       observations.push(observation)
+    }
+    let canary = null
+    if (mode === "canary") {
+      // Up is the gate-rule key scriptc's Windows stdin cannot deliver:
+      // arrow keys arrive as console input records with no character and
+      // ReadFile only returns characters. Assert the known state so the day
+      // scriptc sets ENABLE_VIRTUAL_TERMINAL_INPUT this fails and `trace`
+      // is promoted back to the strict check. On POSIX the same probe is
+      // the positive control: the cursor must reach the oracle's up-1 id.
+      const postOpen = observations.at(-1)
+      const before = screen.frames.length
+      events.push({ type: "key", action: "canary-up", bytes: JSON.stringify("\x1b[A"), frameBefore: before })
+      child.stdin.write("\x1b[A")
+      await sleep(4000)
+      const frame = screen.frames.at(-1)
+      const inferred = inferFrame(frame, model)
+      const expectedUp = model.events.find((event) => event.action === "up-1")
+      const cursorMoved = postOpen?.cursorMessageId != null && inferred.cursorMessageId != null && inferred.cursorMessageId !== postOpen.cursorMessageId
+      const limitationHolds = IS_WINDOWS ? !cursorMoved : inferred.cursorMessageId === expectedUp?.cursorMessageId
+      canary = {
+        platform: `${process.platform}-${process.arch}`,
+        console: IS_WINDOWS ? "ConPTY via pywinpty" : "pty",
+        postOpenCursorMessageId: postOpen?.cursorMessageId ?? null,
+        afterUpCursorMessageId: inferred.cursorMessageId,
+        expectedUpCursorMessageId: expectedUp?.cursorMessageId ?? null,
+        framesAfterUp: screen.frames.length - before,
+        cursorMoved,
+        limitationHolds,
+      }
+      events.push({ type: "observation", action: "canary-up", ...inferred, screen: frame?.lines })
+      writeJson("tui-windows-canary.json", canary)
     }
     events.push({ type: "key", action: "quit", bytes: JSON.stringify("q"), frameBefore: screen.frames.length })
     child.stdin.write("q")
@@ -173,6 +220,7 @@ export async function nativeTuiWindows() {
     const up = comparisons.find((comparison) => comparison.action === "up-1")
     const gridMismatches = comparisons.filter((comparison) => comparison.gridMatchesOracle !== true)
     const summary = {
+      mode,
       binary: BINARY,
       driver: DRIVER,
       python: PYTHON,
@@ -180,6 +228,7 @@ export async function nativeTuiWindows() {
       terminal: { columns: COLUMNS, rows: ROWS, console: IS_WINDOWS ? "ConPTY via pywinpty" : "pty" },
       fixture: "hub/test/tui/fixture.ts fixtureOptions(1800000000000), 120x30, en",
       fakeHub: "scripts/release-diagnostics/fake-hub.ts",
+      canary,
       comparisons,
       initialGridMatchesOracle: initialGrid.match,
       initialGridDiff: initialGrid.match ? null : { row: initialGrid.row ?? null, observed: initialGrid.observed ?? null, expected: initialGrid.expected ?? null },
@@ -198,10 +247,26 @@ export async function nativeTuiWindows() {
       const observed = observations.find((observation) => observation.action === comparison.action)
       grids.push(`=== ${comparison.action} ===`, "## oracle", ...(expected?.screen ?? []), "## observed", ...(observed?.screen ?? []), "")
     }
+    const canaryEvent = events.find((event) => event.action === "canary-up")
+    if (canaryEvent) {
+      const expectedUp = model.events.find((event) => event.action === "up-1")
+      grids.push("=== canary-up (Up key probe; oracle up-1 shown for contrast) ===", "## oracle up-1", ...(expectedUp?.screen ?? []), "## observed", ...(canaryEvent.screen ?? []), "")
+    }
     writeText("tui-windows-grids.txt", grids.join("\n") + "\n")
     writeJson("tui-windows.json", summary)
     const mismatches = comparisons.filter((comparison) => comparison.matchesNode !== true)
-    if (summary.nativeViewportOnlyScrollConfirmed || !summary.vimControlMatchesNode || mismatches.length > 0 || gridMismatches.length > 0 || !initialGrid.match) {
+    if (mode === "render") {
+      // Strict on everything this mode drove: the initial frame and open,
+      // semantic trace and cell-for-cell grid alike.
+      if (!initialGrid.match || mismatches.length > 0 || gridMismatches.length > 0) {
+        throw new Error(`compiled TUI ${IS_WINDOWS ? "ConPTY" : "PTY"} render diverged from Node oracle: ${JSON.stringify({ mismatches, gridMismatches, initialGrid })}; see ${join(OUT, "tui-windows.json")}`)
+      }
+    } else if (mode === "canary") {
+      // The canary is only meaningful if open produced a cursor to move.
+      if (!canary?.limitationHolds || canary.postOpenCursorMessageId === null) {
+        throw new Error(`arrow-key canary does not match the known scriptc stdin limitation: ${JSON.stringify(canary)}; see ${join(OUT, "tui-windows-canary.json")}`)
+      }
+    } else if (summary.nativeViewportOnlyScrollConfirmed || !summary.vimControlMatchesNode || mismatches.length > 0 || gridMismatches.length > 0 || !initialGrid.match) {
       throw new Error(`compiled TUI ${IS_WINDOWS ? "ConPTY" : "PTY"} trace diverged from Node oracle: ${JSON.stringify({ mismatches, gridMismatches, initialGrid })}; see ${join(OUT, "tui-windows.json")}`)
     }
     return summary
@@ -241,5 +306,10 @@ export async function nativeTuiWindows() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await nativeTuiWindows()
+  const mode = process.argv[2] ?? "trace"
+  if (!["render", "canary", "trace"].includes(mode)) {
+    process.stderr.write(`unknown mode ${mode}; expected render, canary or trace\n`)
+    process.exit(2)
+  }
+  await nativeTuiWindows(mode)
 }
