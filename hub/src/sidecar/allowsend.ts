@@ -14,7 +14,7 @@
 // `WA_SIDECAR_ALLOW_SEND=0` (or `false`, `no`, `off`) turns it off.
 // When unset, the device mode decides: `rw` sends, `r` does not.
 
-import { resolveModes, modeMaySend } from "../config.ts"
+import { readConfigFile, resolveModes, modeMaySend } from "../config.ts"
 
 /** Whether the sidecar may send, given an environment. */
 export function sidecarAllowSend(env: Record<string, string | undefined> = process.env): boolean {
@@ -24,8 +24,10 @@ export function sidecarAllowSend(env: Record<string, string | undefined> = proce
     if (value === "1" || value === "true" || value === "yes" || value === "on") return true
     if (value === "0" || value === "false" || value === "no" || value === "off") return false
   }
-  // No explicit override: the device mode decides.
-  const modes = resolveModes({}, env)
+  // No explicit override: the device mode decides. The mode comes from the
+  // config file as well as the environment, so a device configured `rw` in
+  // `~/.config/wa/config.json` may send without an environment variable.
+  const modes = resolveModes(readConfigFile(env), env)
   return modeMaySend(modes.device)
 }
 
