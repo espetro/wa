@@ -96,6 +96,8 @@ wa read 12345@g.us --limit 20          # read one chat by id or name
 wa search "release notes"              # search message text
 wa draft put 12345@g.us "On my way" --note "check before sending"
 wa draft list                          # drafts waiting for your review
+wa queue list                          # queued messages waiting to go out
+wa send 12345@g.us "On my way"          # sends in rw mode, queues in r mode
 wa daemon status                       # hub daemon state
 wa sidecar status                      # sidecar state: connected, up or unreachable
 wa sidecar restart                     # bring an unreachable sidecar back
@@ -150,9 +152,45 @@ wa tui   wa <cmd>   wa mcp
 
 The hub daemon owns the session, permissions, SendGuard, and the only store. The TUI, CLI, and MCP server are thin clients of the hub. State lives in `~/.local/state/wa` (or `$XDG_STATE_HOME/wa`), with the session database at `~/Library/Application Support/wa/session.db` on macOS and `~/.local/state/wa/session.db` on Linux. Run `wa migrate --dry-run` to preview copying a legacy `whatsapp-tui` session.
 
+## Interaction modes
+
+What a client may do is configuration, not a code path. The mode is `r` (read-only) or `rw` (read-write), and the default is `r`.
+
+Three levels narrow each other, and the effective mode of a client is the narrowest of them:
+
+- The **device mode**: what the linked device may do. It decides whether the sidecar may send at all.
+- The **surface mode**: what one interface may do. The TUI can be `rw` while the CLI is `r`, because they are different interfaces used by different people.
+- The **account mode**: what one identity may do. An agent account is `r` always, whatever the surface says.
+
+Set it in `~/.config/wa/config.json` (the same file the key overrides live in):
+
+```json
+{
+  "mode": {
+    "device": "rw",
+    "tui": "rw",
+    "cli": "r",
+    "mcp": "r"
+  }
+}
+```
+
+The environment overrides the file, per surface: `WA_MODE` sets every surface, `WA_MODE_TUI`, `WA_MODE_CLI`, `WA_MODE_MCP` and `WA_MODE_DEVICE` set one. `WA_MODE=r wa send ...` queues instead of sending.
+
+An `r` client may still write. It may draft, and it may queue a message for later, and the queue is durable: a person opening the TUI later finds the message waiting and sends it. That is the same shape as an email outbox, and it is what lets the CLI stay read-only without losing work.
+
+```sh
+wa queue list                          # what is waiting to go out
+wa queue cancel q1                     # drop a queued message
+wa queue send q1                       # send it now (rw surfaces only)
+wa send 12345@g.us "On my way"          # sends in rw mode, queues in r mode
+```
+
+Queued messages can be scheduled: `wa send <chat> <text> --send-after <seconds>` holds the message until then. The window matches WhatsApp's own scheduled messages: at least ten minutes out, at most fourteen days, and at most thirty scheduled messages per chat.
+
 ## Account safety
 
-`wa` uses an unofficial WhatsApp client, so ban risk cannot be removed. Sending is read-only for two days after pairing (`WA_WARMUP_DAYS`), requires `WA_SIDECAR_ALLOW_SEND=1` on the sidecar, and passes through SendGuard spacing, jitter, per-minute caps, quiet hours, and an optional allowlist. `wa` never re-pairs automatically. Unlink and re-pair manually if WhatsApp logs the device out.
+`wa` uses an unofficial WhatsApp client, so ban risk cannot be removed. Sending is read-only for two days after pairing (`WA_WARMUP_DAYS`) and passes through SendGuard spacing, jitter, per-minute caps, quiet hours, and an optional allowlist. See [docs/WARMUP.md](docs/WARMUP.md) for why the window exists and what the state of the art says. The interaction mode decides what a client may do; the warmup window and SendGuard decide whether a send is safe. `wa` never re-pairs automatically. Unlink and re-pair manually if WhatsApp logs the device out.
 
 ## Documentation
 
@@ -160,6 +198,7 @@ The hub daemon owns the session, permissions, SendGuard, and the only store. The
 - [docs/INSTALL.md](docs/INSTALL.md): installers, manual checksum verification, WSL2, upgrades, and source builds
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): hub, sidecar, and state layout
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): hub protocol
+- [docs/WARMUP.md](docs/WARMUP.md): why the post-pairing warmup window exists, with sources
 - [docs/SIDECAR.md](docs/SIDECAR.md): sidecar protocol
 - [docs/TRANSPORT.md](docs/TRANSPORT.md): the loopback transport, the endpoint file and the token
 - [docs/I18N.md](docs/I18N.md): TUI locales
