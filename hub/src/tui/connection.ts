@@ -42,7 +42,7 @@ export class HubConnection {
   }
 
   private makeClient(): HubClient {
-    const opts: HubClientOptions = {}
+    const opts: HubClientOptions = { surface: "tui" }
     if (this.opts.socket !== undefined) opts.socket = this.opts.socket
     if (this.opts.token !== undefined) opts.token = this.opts.token
     if (this.opts.profile !== undefined) opts.profile = this.opts.profile

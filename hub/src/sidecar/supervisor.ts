@@ -20,6 +20,7 @@ import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { stateDir } from "../cli/paths.ts"
 import { readSidecarAddr, sidecarAddrPath } from "./addr.ts"
+import { allowSendArg } from "./allowsend.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
 
 export interface SidecarHandle {
@@ -178,7 +179,7 @@ export async function spawnSidecar(opts: { logFd?: number } = {}): Promise<Sidec
   // endpoint file, on every platform.
   const addrFile = sidecarAddrPath()
   const args = ["serve", "--session-db", session, "--addr-file", addrFile]
-  if (process.env.WA_SIDECAR_ALLOW_SEND === "1") args.push("--allow-send")
+  args.push(...allowSendArg())
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
   const env: Record<string, string | undefined> = { ...process.env, WA_SESSION_DB: session }
   env.WA_SIDECAR_ADDR = addrFile

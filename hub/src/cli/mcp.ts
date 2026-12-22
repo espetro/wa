@@ -604,12 +604,12 @@ export async function handleRequest(
  */
 function sessionClient(profile: string): HubClient {
   try {
-    return new HubClient({ profile })
+    return new HubClient({ profile, surface: "mcp" })
   } catch {
     process.stderr.write(
       `wa mcp: no token for the account ${JSON.stringify(profile)}; the hub will refuse the calls\n`,
     )
-    return new HubClient({ profile, token: "" })
+    return new HubClient({ profile, token: "", surface: "mcp" })
   }
 }
 

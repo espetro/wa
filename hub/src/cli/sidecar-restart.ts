@@ -31,6 +31,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { WaSidecar } from "../adapters/wa-sidecar.ts"
 import type { NetHealth } from "../health.ts"
 import { sidecarAddrPath, stateDir } from "./paths.ts"
+import { allowSendArg } from "../sidecar/allowsend.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
 import { isWindows } from "../platform.ts"
 import { windowsListProcesses } from "./winproc.ts"
@@ -397,7 +398,7 @@ function startProcess(env: SidecarEnv, binary: string): { pid: number | null; ch
   // HOME never points a spawned sidecar at the owner's live database.
   const session = env.sessionDb ?? sessionDbPath()
   const args = ["serve", "--session-db", session, "--addr-file", env.endpointFile]
-  if (process.env.WA_SIDECAR_ALLOW_SEND === "1") args.push("--allow-send")
+  args.push(...allowSendArg())
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
   const child = spawn(binary, args, {
     detached: true,

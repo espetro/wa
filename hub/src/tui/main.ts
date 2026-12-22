@@ -29,12 +29,14 @@ import {
   type ChatView,
   type DraftView,
   type MessageView,
+  type QueueView,
   bool,
   filterChats,
   fmtTime,
   normalizeChat,
   normalizeDraft,
   normalizeMessage,
+  normalizeQueue,
   num,
   rows,
   sortChats,
@@ -172,6 +174,8 @@ export interface TuiState {
   accountsIndex: number
   /** Whether the account list came from the hub or from the configuration file. */
   accountsSource: "hub" | "config"
+  /** The queued messages (outbox). */
+  queue: QueueView[]
   canSend: boolean
   error: string
   notice: string
@@ -319,6 +323,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     accounts: [],
     accountsIndex: 0,
     accountsSource: "config",
+    queue: [],
     canSend: false,
     error: "",
     notice: "",
@@ -464,10 +469,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   async function refresh(): Promise<void> {
     try {
-      const [statusRaw, chatsRaw, draftsRaw] = await Promise.all([
+      const [statusRaw, chatsRaw, draftsRaw, queueRaw] = await Promise.all([
         conn.call("status"),
         conn.call("chats", { limit: 200 }),
         conn.call("draft.list"),
+        // The outbox. A hub without the queue method answers with an error,
+        // which is not a reason to lose the rest of the refresh.
+        conn.call("queue.list").catch(() => []),
       ])
       if (stopped) return
       const status = statusRaw && typeof statusRaw === "object" ? (statusRaw as Record<string, unknown>) : {}
@@ -486,6 +494,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         if (draft) drafts.push(draft)
       }
       state.drafts = drafts
+      const queue: QueueView[] = []
+      for (const raw of rows(queueRaw)) {
+        const item = normalizeQueue(raw)
+        if (item) queue.push(item)
+      }
+      state.queue = queue
       syncDraftMarkers()
       ensureHighlight()
       const list = visibleChats()
@@ -646,6 +660,24 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           }
       }
       syncDraftMarkers()
+      return
+    }
+    if (type.startsWith("queue.")) {
+      // The outbox changed. The queue is shared state, so the TUI follows it
+      // without a refresh: the CLI may have queued something.
+      const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
+      const item = normalizeQueue(data.item ?? data)
+      if (!item) return
+      if (type === "queue.put") {
+        const index = state.queue.findIndex((entry) => entry.id === item.id)
+        if (index >= 0) state.queue[index] = item
+        else state.queue = [...state.queue, item]
+      } else if (type === "queue.cancelled") {
+        state.queue = state.queue.filter((entry) => entry.id !== item.id)
+      } else {
+        const index = state.queue.findIndex((entry) => entry.id === item.id)
+        if (index >= 0) state.queue[index] = item
+      }
       return
     }
   }

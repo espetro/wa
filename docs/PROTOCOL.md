@@ -9,6 +9,8 @@ Framing: newline-delimited JSON.
 <- {"id":1,"result":[...]}            or {"id":1,"error":{"code":"denied","message":"..."}}
 ```
 
+Every request may carry `surface` (`"tui"`, `"cli"` or `"mcp"`). The daemon resolves the interaction mode per surface, so it has to know which one the client is. A request without it is treated as `cli`.
+
 Error codes: `denied` (profile forbids), `bad_request`, `unavailable` (sidecar down), `not_found`, `internal`.
 
 ## Auth
@@ -19,7 +21,9 @@ Every connection sends `auth` on its first request (a token). Tokens map to a pr
 
 Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 
-- `status` -> `{connected, send_allowed, profile, logged_out, sidecar, paired, link_state, reason, state, action}` (`state` is additive: the health state, see `health`)
+- `status` -> `{connected, send_allowed, profile, mode, logged_out, sidecar, paired, link_state, reason, state, action}` (`state` is additive: the health state, see `health`)
+
+`mode` is the resolved interaction mode for this client: `r` (read-only) or `rw` (read-write). `send_allowed` is `true` only when the mode is `rw` and the network can send. In `r` mode, `send` queues the message instead of sending it.
 
 `sidecar` says which of the three states the stack is in: `connected` (the sidecar answered and WhatsApp is linked), `up` (the sidecar answered but WhatsApp is not connected) or `unreachable` (nothing answered on the published endpoint). `reason` and, for the CLI and the MCP server, `action` say what to do about it.
 
@@ -46,8 +50,16 @@ Drafts (agent-safe writes):
 Human only:
 
 - `draft.approve {id, text?}` -> sends through SendGuard, returns the Draft
-- `send {chat, text, replyTo?}` -> SendGuard, then NetworkPort.send
+- `send {chat, text, replyTo?}` -> SendGuard, then NetworkPort.send. In `r` mode the message is queued instead of sent. In `rw` mode it is sent directly.
 - `mark_read {chat, read}`
+
+Queue (shared outbox):
+
+- `queue.put {chat, text, replyTo?, note?, sendAfter?, label?}` -> QueueItem. Queues a message for later send. In `r` mode this is the only way a message gets out; in `rw` mode it goes directly to the wire.
+- `queue.list {chat?, label?}` -> QueueItem[]. Lists pending messages, optionally filtered by chat or label.
+- `queue.cancel {id}` -> QueueItem. Cancels (removes) a queued message.
+- `queue.send {id}` -> sends a queued message immediately. Only an `rw` surface may do this.
+- `queue.mode {}` -> `{ surface, mode }`. Returns the resolved interaction mode for this client's surface: `r` or `rw`.
 
 Admin (human only): `token.create {profile}`, `token.revoke {id}`, `profiles.list`.
 

@@ -2,6 +2,24 @@
 
 All notable changes to `wa` are recorded here.
 
+## Unreleased
+
+### Added
+
+- The interaction mode is configuration, not a code path. `r` (read-only) and `rw` (read-write), set per device, per surface and per account in `~/.config/wa/config.json`, or with `WA_MODE`, `WA_MODE_DEVICE`, `WA_MODE_TUI`, `WA_MODE_CLI` and `WA_MODE_MCP`. The default is `r`. The effective mode of a client is the narrowest of the device, the surface and the account.
+- A durable message queue (the outbox). A read-only surface may still queue a message, and a person opening the TUI later finds it waiting and sends it. `wa queue list`, `wa queue cancel` and `wa queue send` are the CLI; `queue.put`, `queue.list`, `queue.cancel`, `queue.send` and `queue.mode` are the protocol methods.
+- Queued messages can be scheduled: `wa send <chat> <text> --send-after <seconds>`. The window matches WhatsApp's own scheduled messages, at least ten minutes out, at most fourteen days, and at most thirty scheduled messages per chat.
+- `docs/WARMUP.md`: why the post-pairing warmup window exists, with the state-of-the-art references behind it.
+
+### Changed
+
+- `wa send` queues the message instead of sending it when the surface's mode is `r`, and sends it when the mode is `rw`. The `status` reply carries the resolved `mode`.
+- The sidecar's send permission follows the resolved device mode: the default mode is `r`, so the sidecar is read-only until the config says `rw`. `WA_SIDECAR_ALLOW_SEND=1` and `=0` still override it.
+
+### Fixed
+
+- The stray merge marker in `docs/SIDECAR.md` is gone.
+
 ## 0.2.2 (2026-12-20)
 
 A patch release that makes `wa pair` leave a working link behind.

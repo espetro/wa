@@ -40,6 +40,22 @@ export interface DraftView {
   stale: boolean
 }
 
+/** A queued message from the hub's outbox. */
+export interface QueueView {
+  id: string
+  chatId: string
+  chatName: string
+  text: string
+  /** One of "queued", "sending", "sent", "failed", "cancelled". */
+  state: "queued" | "sending" | "sent" | "failed" | "cancelled"
+  /** Unix seconds; 0 means "as soon as possible". */
+  sendAfter: number
+  /** The queue label; the default label is "default". */
+  label: string
+  /** Unix seconds. When the message was queued. */
+  createdAt: number
+}
+
 export function str(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback
 }
@@ -133,6 +149,37 @@ export function normalizeDraft(raw: unknown): DraftView | null {
     text: str(r.text),
     state,
     stale: state === "stale",
+  }
+}
+
+/** A queued message, or null when the payload is not one. */
+export function normalizeQueue(raw: unknown): QueueView | null {
+  if (!raw || typeof raw !== "object") return null
+  const r = raw as Record<string, unknown>
+  const id = str(r.id)
+  if (!id) return null
+  const chat = r.chat
+  let chatId = ""
+  let chatName = ""
+  if (typeof chat === "string") {
+    chatId = chat
+  } else if (chat && typeof chat === "object") {
+    const c = chat as Record<string, unknown>
+    chatId = str(c.id)
+    chatName = str(c.name)
+  }
+  const state = str(r.state, "queued")
+  return {
+    id,
+    chatId,
+    chatName,
+    text: str(r.text),
+    state: state === "sending" || state === "sent" || state === "failed" || state === "cancelled"
+      ? state
+      : "queued",
+    sendAfter: num(r.sendAfter),
+    label: str(r.label, "default"),
+    createdAt: num(r.createdAt),
   }
 }
 

@@ -110,7 +110,7 @@ Layers, outermost first:
   cost is a restricted account. The window lets the link settle and lets the
   person read first. `WA_WARMUP_DAYS` changes how long it lasts, and 0
   turns it off.
-- The sidecar refuses to send unless `WA_SIDECAR_ALLOW_SEND=1` is set, and caps at 20 sends a minute.
+- The sidecar refuses to send unless the resolved device mode is `rw` (the default mode is `r`, so the sidecar is read-only until the config says otherwise). `WA_SIDECAR_ALLOW_SEND=1` turns it on explicitly. It caps at 20 sends a minute.
 - wa never auto re-pairs. When WhatsApp reports a logged-out device, the error says so and stops.
 
 Unofficial clients violate WhatsApp's terms and the account can still be restricted. These measures lower the risk; they do not remove it.
