@@ -54,6 +54,17 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   if (box.columns > rightWidth + 4) {
     text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
   }
+  // Queue badge: a small Q:n indicator when there are pending messages. The
+  // number is plain text, not a counted noun: the badge is a marker, not a
+  // sentence, so it does not pluralize.
+  const queueCount = state.queue.filter((item) => item.state === "queued" || item.state === "sending").length
+  if (queueCount > 0 && box.columns > rightWidth + 4 + 5) {
+    const badge = `${t("status.queueBadge")}:${queueCount}`
+    const badgeWidth = widthOf(badge)
+    if (box.columns > rightWidth + 4 + badgeWidth + 1) {
+      text(frame, box.x + box.columns - rightWidth - badgeWidth - 1, box.y, badge, theme.muted, rect)
+    }
+  }
 }
 
 /**
