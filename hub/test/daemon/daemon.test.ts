@@ -37,13 +37,14 @@ test("auth failure: missing and bad tokens are denied", async () => {
 })
 
 test("status and profiles.list work for human", async () => {
-  const rig = await setup()
+  const rig = await setup({ modes: { device: "rw", tui: "rw", cli: "rw", mcp: "rw" } })
   try {
     const c = await Client.connect(rig.addrFile)
     const st = (await c.request("status", {}, rig.humanToken)) as Record<string, unknown>
     assert.equal(st.connected, true)
     assert.equal(st.send_allowed, true)
     assert.equal(st.profile, "human")
+    assert.equal(st.mode, "rw")
     const profiles = (await c.request("profiles.list", {}, rig.humanToken)) as { name: string }[]
     assert.ok(profiles.some((p) => p.name === "human"))
     assert.ok(profiles.some((p) => p.name === "reader"))
@@ -197,7 +198,7 @@ test("sendguard rate limit rejects the second send inside the window", async () 
     localHour: () => 12,
     sleep: async () => {},
   })
-  const rig = await setup({ sendGuard: guard })
+  const rig = await setup({ sendGuard: guard, modes: { device: "rw", tui: "rw", cli: "rw", mcp: "rw" } })
   try {
     const c = await Client.connect(rig.addrFile)
     await c.request("send", { chat: FAMILY.id, text: "first" }, rig.humanToken)
@@ -212,7 +213,7 @@ test("sendguard rate limit rejects the second send inside the window", async () 
 
 test("human send and mark_read reach the port", async () => {
   const guard = new SendGuard({ policy: { minIntervalS: 0, jitterS: 0 }, sleep: async () => {} })
-  const rig = await setup({ sendGuard: guard })
+  const rig = await setup({ sendGuard: guard, modes: { device: "rw", tui: "rw", cli: "rw", mcp: "rw" } })
   try {
     const c = await Client.connect(rig.addrFile)
     const res = (await c.request("send", { chat: FAMILY.id, text: "hello there", replyTo: "m1" }, rig.humanToken)) as {

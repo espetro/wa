@@ -37,6 +37,14 @@ import {
 } from "../ports.ts"
 import { DraftDenied, DraftStore, type Draft, type DraftEvent } from "../drafts.ts"
 import {
+  QueueStore,
+  queuePath,
+  type QueueEvent,
+  type QueueItem,
+  QueueDenied,
+} from "../queue.ts"
+import { modeMaySend } from "../config.ts"
+import {
   SIDECAR_NOT_PAIRED_REASON,
   SIDECAR_RESTART_ACTION,
   SIDECAR_UNREACHABLE_REASON,
@@ -53,6 +61,14 @@ import {
 import { loadOnboard } from "../onboard/onboard.ts"
 import { AuditLog } from "./audit.ts"
 import { warmupStatus, WARMUP_WHY } from "../onboard/warmup.ts"
+import {
+  readConfigFile,
+  resolveModes,
+  effectiveMode,
+  type ResolvedModes,
+  type InteractionMode,
+  type ModeSurface,
+} from "../config.ts"
 import { SendDenied, SendGuard, type SendPolicy } from "./sendguard.ts"
 import { TokenStore } from "./tokens.ts"
 import type { Conn, Transport } from "./transport.ts"
@@ -75,6 +91,12 @@ export interface StatusReply {
   connected: boolean
   send_allowed: boolean
   profile: string
+  /**
+   * The interaction mode this client resolved to: `r` or `rw`.
+   *
+   * `r` means the client may read but not send: its sends go into the queue.
+   */
+  mode: InteractionMode
   /**
    * True when there is no linked session. It is the same fact as the health
    * state `logged_out` ("no linked session: pair first"), so the reply and
@@ -118,6 +140,11 @@ const KNOWN_EVENTS = [
   "draft.discarded",
   "draft.stale",
   "draft.expired",
+  "queue.put",
+  "queue.sending",
+  "queue.sent",
+  "queue.failed",
+  "queue.cancelled",
 ]
 
 interface ClientCtx {
@@ -127,6 +154,8 @@ interface ClientCtx {
   rawToken: string | null
   isHuman: boolean
   agentId: string
+  /** The surface the client is: the TUI, the CLI or the MCP server. */
+  surface: ModeSurface
   subscriptions: Set<string> | null
   closed: boolean
   queue: Promise<void>
@@ -144,6 +173,9 @@ export interface DaemonOptions {
   audit?: AuditPort
   sendGuard?: SendGuard
   drafts?: DraftStore
+  queue?: QueueStore
+  /** The resolved interaction modes; the daemon reads them from the config when absent. */
+  modes?: ResolvedModes
   sendPolicy?: Partial<SendPolicy>
   aliasSecret?: string
   reconnectMs?: number
@@ -201,7 +233,10 @@ export class Daemon {
   private audit!: AuditPort
   private sendGuard!: SendGuard
   private drafts!: DraftStore
+  private queue!: QueueStore
   private tokens!: TokenStore
+  /** The resolved interaction modes, read from the config file and the environment. */
+  private modes!: ResolvedModes
   private rawProfiles: Record<string, RawProfile>
   private profileCache = new Map<string, Profile>()
   private alias!: (v: string) => string
@@ -222,6 +257,7 @@ export class Daemon {
     this.stateDir = opts.stateDir
     this.clock = opts.clock ?? { now: () => Math.floor(Date.now() / 1000) }
     this.rawProfiles = { ...(opts.profiles ?? {}), human: HUMAN_RAW }
+    this.modes = opts.modes ?? resolveModes(readConfigFile())
     this.init()
   }
 
@@ -270,12 +306,41 @@ export class Daemon {
     this.drafts =
       this.opts.drafts ??
       new DraftStore({ now: () => this.clock.now(), emit: (e) => this.onDraftEvent(e) })
+    // The outbox: shared state, like the drafts. The CLI queues into it and
+    // the TUI reads it, so a read-only surface never loses work.
+    this.queue =
+      this.opts.queue ??
+      new QueueStore({
+        path: queuePath(this.stateDir),
+        now: () => this.clock.now(),
+        emit: (e) => this.onQueueEvent(e),
+      })
 
     this.transport.onConnection((conn) => this.onConn(conn))
   }
 
   get humanToken(): string {
     return this.tokens.ensureHuman()
+  }
+
+  /** Resolve the effective mode for a client, given its surface and whether it holds the human token. */
+  effectiveMode(surface: ModeSurface, accountIsHuman: boolean): InteractionMode {
+    return effectiveMode(this.modes, surface, accountIsHuman)
+  }
+
+  /** The modes this daemon resolved from the config file and the environment. */
+  get resolvedModes(): ResolvedModes {
+    return this.modes
+  }
+
+  /**
+   * Fan out a queue event.
+   *
+   * The queue is shared state: a person in the TUI has to see that the CLI
+   * queued something, so the event goes out the same way the draft events do.
+   */
+  private onQueueEvent(ev: QueueEvent): void {
+    this.fanout(ev.type, () => ({ type: ev.type, item: ev.item }))
   }
 
   async listen(): Promise<void> {
@@ -420,6 +485,7 @@ export class Daemon {
       rawToken: null,
       isHuman: false,
       agentId: "",
+      surface: "cli",
       subscriptions: null,
       closed: false,
       queue: Promise.resolve(),
@@ -473,7 +539,7 @@ export class Daemon {
   }
 
   private async dispatch(ctx: ClientCtx, line: string): Promise<void> {
-    let req: { id?: unknown; method?: unknown; params?: unknown; auth?: unknown }
+    let req: { id?: unknown; method?: unknown; params?: unknown; auth?: unknown; surface?: unknown }
     try {
       req = JSON.parse(line)
     } catch {
@@ -511,6 +577,10 @@ export class Daemon {
       ctx.rawToken = token
       ctx.isHuman = ctx.profile.name === "human"
     }
+    // Record the client's surface (tui/cli/mcp) from the request; default to cli.
+    ctx.surface = typeof req.surface === "string" && /^(tui|cli|mcp)$/.test(req.surface)
+      ? (req.surface as ModeSurface)
+      : "cli"
 
     if (req.auth !== undefined && req.auth !== ctx.rawToken) {
       this.auditReq(ctx, method || "auth", params, false, "token mismatch")
@@ -629,6 +699,16 @@ export class Daemon {
         return this.mDraftApprove(ctx, params)
       case "send":
         return this.mSend(ctx, params)
+      case "queue.put":
+        return this.mQueuePut(ctx, params)
+      case "queue.list":
+        return this.mQueueList(ctx, params)
+      case "queue.cancel":
+        return this.mQueueCancel(ctx, params)
+      case "queue.send":
+        return this.mQueueSend(ctx, params)
+      case "queue.mode":
+        return this.mQueueMode(ctx)
       case "mark_read":
         return this.mMarkRead(ctx, params)
       case "token.create":
@@ -682,6 +762,7 @@ export class Daemon {
         connected: false,
         send_allowed: false,
         profile: profile.name,
+        mode: this.effectiveMode(ctx.surface, ctx.isHuman),
         logged_out: false,
         sidecar: "unreachable",
         reason: SIDECAR_UNREACHABLE_REASON,
@@ -699,6 +780,7 @@ export class Daemon {
         connected: false,
         send_allowed: false,
         profile: profile.name,
+        mode: this.effectiveMode(ctx.surface, ctx.isHuman),
         logged_out: false,
         sidecar: "unreachable",
         reason: e instanceof Error ? e.message : String(e),
@@ -721,10 +803,18 @@ export class Daemon {
     } catch {
       // keep the coarse state
     }
+    // The effective mode of this client. The status says it, so a surface
+    // does not have to guess whether its send will go out or into the queue.
+    const mode = this.effectiveMode(ctx.surface, ctx.isHuman)
     const out: StatusReply = {
       connected: st.connected,
-      send_allowed: ctx.isHuman && st.capabilities.send,
+      // Sending is allowed only when the mode allows it and the network can
+      // send. A read-only surface gets false even though the device can send:
+      // its send goes into the queue instead.
+      send_allowed: ctx.isHuman && st.capabilities.send && modeMaySend(mode),
       profile: profile.name,
+      // The interaction mode this client resolved to.
+      mode,
       // There is no linked session. It is the same fact as the health state
       // `logged_out`, so the reply and the health state agree.
       logged_out: noLinkedSession(link),
@@ -1004,13 +1094,134 @@ export class Daemon {
       throw new HubError("bad_request", "text required")
     }
     const replyTo = typeof params.replyTo === "string" ? params.replyTo : undefined
+    const mode = this.effectiveMode(ctx.surface, ctx.isHuman)
+    if (!modeMaySend(mode)) {
+      // Read-only: the message goes to the queue instead of the wire. The
+      // queue is the outbox: a person in the TUI sends it later.
+      const note = typeof params.note === "string" ? params.note : undefined
+      const sendAfter = typeof params.sendAfter === "number" ? params.sendAfter : 0
+      const item = this.queue.put({ chat, text, author: ctx.agentId, replyTo, note, sendAfter })
+      return { ok: true, queued: true, id: item.id }
+    }
     const st = await this.netCall(() => this.requireNet().status())
     if (!st.capabilities.send) throw new HubError("denied", "network is read-only")
     await this.sendGuard.check(chat.id)
     await this.netCall(() => this.requireNet().send(chat.id, text, { replyTo }))
     this.sendGuard.record(this.alias(chat.id), "human", text.length)
-    return { ok: true }
+    return { ok: true, queued: false }
   }
+
+  /**
+   * Put a message in the queue.
+   *
+   * Any account that may draft may queue: the queue is the outbox, and an
+   * `r` surface uses it the way an email client uses its outbox. The message
+   * is not sent until a `rw` surface (the TUI, usually) sends it.
+   */
+  private async mQueuePut(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const chat = await this.resolveChat(ctx, params.chat)
+    const text = params.text
+    if (typeof text !== "string" || text.length === 0) {
+      throw new HubError("bad_request", "text required")
+    }
+    const replyTo = typeof params.replyTo === "string" ? params.replyTo : undefined
+    const note = typeof params.note === "string" ? params.note : undefined
+    const sendAfter = typeof params.sendAfter === "number" ? params.sendAfter : 0
+    const label = typeof params.label === "string" ? params.label : undefined
+    try {
+      const item = this.queue.put({ chat, text, author: ctx.agentId, replyTo, note, sendAfter, label })
+      return this.outQueueItem(ctx, item)
+    } catch (e) {
+      if (e instanceof QueueDenied) throw new HubError("bad_request", e.message)
+      throw e
+    }
+  }
+
+  /** List the queued messages, optionally filtered by chat or label. */
+  private async mQueueList(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    let chatId: string | undefined
+    if (params.chat !== undefined) {
+      chatId = (await this.resolveChat(ctx, params.chat)).id
+    }
+    const label = typeof params.label === "string" ? params.label : undefined
+    const out: unknown[] = []
+    for (const item of this.queue.pending(label)) {
+      if (chatId !== undefined && item.chat.id !== chatId) continue
+      out.push(this.outQueueItem(ctx, item))
+    }
+    return out
+  }
+
+  /** Cancel a queued message. Only the author or the human may cancel. */
+  private async mQueueCancel(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const id = params.id
+    if (typeof id !== "string") throw new HubError("bad_request", "id required")
+    const item = this.queue.byId(id)
+    if (!item) throw new HubError("not_found", `unknown message ${id}`)
+    if (!ctx.isHuman && item.author !== ctx.agentId) {
+      throw new HubError("denied", "not your message")
+    }
+    try {
+      const cancelled = this.queue.cancel(id)
+      return this.outQueueItem(ctx, cancelled)
+    } catch (e) {
+      if (e instanceof QueueDenied) throw new HubError("bad_request", e.message)
+      throw e
+    }
+  }
+
+  /** Send a queued message now. Only a `rw` surface may do this. */
+  private async mQueueSend(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const id = params.id
+    if (typeof id !== "string") throw new HubError("bad_request", "id required")
+    const item = this.queue.byId(id)
+    if (!item) throw new HubError("not_found", `unknown message ${id}`)
+    const mode = this.effectiveMode(ctx.surface, ctx.isHuman)
+    if (!modeMaySend(mode)) {
+      throw new HubError("denied", `surface ${ctx.surface} is ${mode}; only rw may send`)
+    }
+    const st = await this.netCall(() => this.requireNet().status())
+    if (!st.capabilities.send) throw new HubError("denied", "network is read-only")
+    this.queue.claim(id)
+    try {
+      await this.sendGuard.check(item.chat.id)
+      await this.netCall(() => this.requireNet().send(item.chat.id, item.text, { replyTo: item.replyTo }))
+      this.sendGuard.record(this.alias(item.chat.id), "human", item.text.length)
+      this.queue.sent(id)
+      return this.outQueueItem(ctx, this.queue.byId(id) as QueueItem)
+    } catch (e) {
+      this.queue.failed(id, e instanceof Error ? e.message : String(e))
+      throw e
+    }
+  }
+
+  /** The effective mode of this client's surface. */
+  private mQueueMode(ctx: ClientCtx): unknown {
+    const mode = this.effectiveMode(ctx.surface, ctx.isHuman)
+    return { surface: ctx.surface, mode }
+  }
+
+  /** Shape a queue item for the wire, aliasing the chat for agents. */
+  private outQueueItem(ctx: ClientCtx, item: QueueItem): unknown {
+    if (ctx.isHuman) return item
+    return {
+      id: item.id,
+      chat: { id: this.alias(item.chat.id), name: item.chat.name },
+      text: item.text,
+      replyTo: item.replyTo,
+      note: item.note,
+      author: item.author,
+      label: item.label,
+      sendAfter: item.sendAfter,
+      state: item.state,
+      attempts: item.attempts,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      error: item.error,
+    }
+  }
+
 
   private async mMarkRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
     this.requireHuman(ctx)

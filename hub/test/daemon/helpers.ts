@@ -267,9 +267,13 @@ export class Client {
       this.pending.set(id, { resolve, reject, timer })
       const msg: Record<string, unknown> = { id, method, params }
       if (token !== undefined) msg.auth = token
+      msg.surface = this.surface
       this.sock.write(JSON.stringify(msg) + "\n")
     })
   }
+
+  /** The surface this client claims: the daemon resolves the mode per surface. */
+  surface: "tui" | "cli" | "mcp" = "cli"
 
   /** Wait for the next server-pushed event line. */
   nextEvent(timeoutMs = 2000): Promise<Record<string, unknown>> {
