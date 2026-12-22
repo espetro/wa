@@ -2,7 +2,9 @@
 
 All notable changes to `wa` are recorded here.
 
-## Unreleased
+## 0.3.0 (2026-12-22)
+
+The release that makes sending a configuration, not a code path. A client may be read-only and still write: the work goes into a durable outbox, and a person opening the TUI later finds it waiting and sends it.
 
 ### Added
 

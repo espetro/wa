@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/espetro/wa/main/install.sh | sh
 The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, verifies its SHA-256 against the release `SHA256SUMS` manifest, checks that the binary runs, and installs it to `~/.local/bin/wa` without `sudo`. To pin a version or change the destination:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0 --install-dir ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.3.0/install.sh | sh -s -- --version 0.3.0 --install-dir ~/.local/bin
 ```
 
 Every release publishes exactly seven assets: the five `.tar.gz` archives for the macOS and Linux targets, one `windows-x64.zip` for Windows, and one `SHA256SUMS` manifest covering the six archives. The installers live in the repo and are linked here; they download the archives from the release.
@@ -56,7 +56,7 @@ This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM6
 ### mise
 
 ```sh
-mise use -g github:espetro/wa@0.2.0
+mise use -g github:espetro/wa@0.3.0
 ```
 
 mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH. The archive stores `wa` with the executable bit set, because mise extracts it exactly as it is stored.
