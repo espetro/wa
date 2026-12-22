@@ -118,6 +118,23 @@ export function renderDrafts(drafts: Record<string, unknown>[]): void {
   }
 }
 
+/** The queued messages, one per line: id, chat, when, state, text. */
+export function renderQueue(items: Record<string, unknown>[]): void {
+  if (items.length === 0) {
+    write("no queued messages")
+    return
+  }
+  for (const item of items) {
+    const chat = item.chat && typeof item.chat === "object" ? (item.chat as Record<string, unknown>) : {}
+    const name = field(chat, "name") || field(item, "chat")
+    const sendAfter = typeof item.sendAfter === "number" ? item.sendAfter : 0
+    const when = sendAfter > 0 ? new Date(sendAfter * 1000).toISOString().replace("T", " ").slice(0, 16) : "asap"
+    const state = field(item, "state")
+    const label = field(item, "label")
+    write(`${field(item, "id")}  ${name}  ${when}  ${state}  ${label}  ${field(item, "text")}`.trimEnd())
+  }
+}
+
 export function renderToken(result: Record<string, unknown>): void {
   write(`token: ${text(result.token)}`)
   write(`profile: ${text(result.profile)}`)

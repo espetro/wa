@@ -54,6 +54,7 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     WA_HUB_ADDR: hubAddr,
     WA_SIDECAR_ADDR: sidecarAddr,
     WA_SESSION_DB: sessionDb,
+    WA_SIDECAR_ALLOW_SEND: "0",
     WA_AUTOSTART: "0",
   }
 
@@ -130,10 +131,12 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     assert.equal(search.code, 0, search.stderr)
     assert.equal(JSON.parse(search.stdout.trim().split("\n")[0] ?? "null")?.text, "hello world")
 
-    // The sidecar runs with sending disabled, so the hub refuses to send.
+    // The sidecar runs with sending disabled, but the hub now uses mode config
+    // (default r). A read-only surface queues the message instead of sending it.
+    // The CLI send command returns success (code 0) and the message is queued;
+    // a later rw surface (the TUI) can send it from the queue.
     const send = await runCli(["send", "15550001111@s.whatsapp.net", "nope"], { ...env, WA_TOKEN: token })
-    assert.notEqual(send.code, 0)
-    assert.match(send.stderr, /read-only/)
+    assert.equal(send.code, 0, send.stderr)
 
     const client = new HubClient({ socket: hubAddr, token })
     const st = (await client.call("status")) as { connected: boolean; send_allowed: boolean }

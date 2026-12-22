@@ -67,6 +67,13 @@ export interface HubClientOptions {
   profile?: string
   timeoutMs?: number
   /**
+   * The surface this client is: `tui`, `cli` or `mcp`.
+   *
+   * The daemon resolves the interaction mode per surface, so a client has to
+   * say which one it is. The CLI is `cli` unless the caller says otherwise.
+   */
+  surface?: "tui" | "cli" | "mcp"
+  /**
    * The published endpoint, when the caller already read it.
    *
    * It is null when the daemon has published nothing yet, and undefined when
@@ -202,6 +209,8 @@ export function readToken(profile: string = DEFAULT_PROFILE): string {
 export class HubClient {
   /** The account this client acts as. */
   readonly profile: string
+  /** The surface this client is: the daemon resolves the mode per surface. */
+  readonly surface: "tui" | "cli" | "mcp"
   private endpointFile: string
   private token: string
   private timeoutMs: number
@@ -219,6 +228,7 @@ export class HubClient {
 
   constructor(opts: HubClientOptions = {}) {
     this.profile = opts.profile ?? DEFAULT_PROFILE
+    this.surface = opts.surface ?? "cli"
     this.endpointFile = opts.socket ?? hubAddrPath()
     this.token = opts.token ?? readToken(this.profile)
     this.timeoutMs = opts.timeoutMs ?? 15_000
@@ -376,7 +386,11 @@ export class HubClient {
             reject(new HubError("unavailable", `timeout calling ${method}`))
           }, this.timeoutMs)
           this.pending.set(id, { resolve, reject, timer })
-          this.sock?.write(JSON.stringify({ id, method, params, auth: this.token }) + "\n")
+          // The surface travels with the request: the daemon resolves the
+          // interaction mode per surface, so it has to know which one this is.
+          this.sock?.write(
+            JSON.stringify({ id, method, params, auth: this.token, surface: this.surface }) + "\n",
+          )
         }),
     )
   }

@@ -13,6 +13,7 @@ import {
   renderChats,
   renderDrafts,
   renderMessages,
+  renderQueue,
   renderStatus,
   renderToken,
 } from "./output.ts"
@@ -34,7 +35,12 @@ Commands:
   draft put <chat> <text> [--reply-to <id>] [--note <text>]
   draft list [--chat <chat>]    list pending drafts
   draft discard <id>            discard a draft
-  send <chat> <text> [--reply-to <id>]        human-only send
+  send <chat> <text> [--reply-to <id>] [--note <text>] [--send-after <unix>]
+                                send, or queue when the surface is read-only
+  queue list [--chat <chat>] [--label <label>]
+                                list queued messages
+  queue cancel <id>             cancel a queued message
+  queue send <id>               send a queued message now (rw surfaces only)
   token create [--profile <name>]             create an agent token
   token list                                   the tokens this machine has minted
   token revoke <id>                            revoke an agent token
@@ -59,7 +65,7 @@ Commands:
   tui                           interactive terminal UI
 `
 
-const HUB_COMMANDS: ReadonlySet<string> = new Set(["status", "chats", "read", "search", "watch", "draft", "send", "token"])
+const HUB_COMMANDS: ReadonlySet<string> = new Set(["status", "chats", "read", "search", "watch", "draft", "send", "queue", "token"])
 
 interface Flags {
   profile?: string
@@ -95,6 +101,10 @@ interface Flags {
   draftChat?: string[]
   /** The user answered that the account may send. */
   maySend: boolean
+  /** Send after a delay in seconds (for scheduling). */
+  sendAfter?: number
+  /** The queue label to filter by. */
+  label?: string
 }
 
 function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
@@ -142,6 +152,12 @@ function parseFlags(args: string[]): { flags: Flags; pos: string[] } {
     else if (a === "--read-field") flags.readField = [...(flags.readField ?? []), next()]
     else if (a === "--draft-chat") flags.draftChat = [...(flags.draftChat ?? []), next()]
     else if (a === "--may-send") flags.maySend = true
+    else if (a === "--label") flags.label = next()
+    else if (a === "--send-after") {
+      const n = Number(next())
+      if (!Number.isFinite(n) || n < 0) throw new HubError("bad_request", "--send-after must be a non-negative number of seconds")
+      flags.sendAfter = n
+    }
     else if (a.startsWith("--")) throw new HubError("bad_request", `unknown flag ${a}`)
     else pos.push(a)
   }
@@ -160,7 +176,7 @@ function clientFor(flags: Flags): HubClient {
   // One notion of the account a client acts as: the flag, then WA_PROFILE,
   // then the selected account, then the human one.
   const profile = resolveAccount(flags.profile)
-  return new HubClient({ profile })
+  return new HubClient({ profile, surface: "cli" })
 }
 
 /** The account flags, in the shape the account commands take them. */
@@ -437,16 +453,42 @@ export async function run(argv: string[]): Promise<number> {
       case "send": {
         const chat = pos[1]
         const text = pos[2]
-        if (!chat || !text) throw new HubError("bad_request", "usage: wa send <chat> <text> [--reply-to <id>]")
+        if (!chat || !text) throw new HubError("bad_request", "usage: wa send <chat> <text> [--reply-to <id>] [--note <text>] [--send-after <unix>]")
         const params: Record<string, unknown> = { chat, text }
         if (flags.replyTo !== undefined) params.replyTo = flags.replyTo
+        if (flags.note !== undefined) params.note = flags.note
+        if (flags.sendAfter !== undefined) params.sendAfter = flags.sendAfter
         const res = await client.call("send", params)
-        if (json) emitJson(res ?? { sent: true })
+        if (json) emitJson(res)
         else process.stdout.write("sent\n")
         break
       }
-      default:
-        throw new HubError("bad_request", `unknown command ${JSON.stringify(cmd)}\n${HELP}`)
+      if (cmd === "queue") {
+        const sub = pos[1]
+        if (sub === "list") {
+          const params: Record<string, unknown> = {}
+          if (flags.chat !== undefined) params.chat = flags.chat
+          if (flags.label !== undefined) params.label = flags.label
+          const res = rows(await client.call("queue.list", params))
+          if (json) emitJson(res)
+          else renderQueue(res)
+        } else if (sub === "cancel") {
+          const id = pos[2]
+          if (!id) throw new HubError("bad_request", "usage: wa queue cancel <id>")
+          const res = await client.call("queue.cancel", { id })
+          if (json) emitJson(res)
+          else process.stdout.write(`cancelled ${id}\n`)
+        } else if (sub === "send") {
+          const id = pos[2]
+          if (!id) throw new HubError("bad_request", "usage: wa queue send <id>")
+          const res = await client.call("queue.send", { id })
+          if (json) emitJson(res)
+          else process.stdout.write("sent\n")
+        } else {
+          throw new HubError("bad_request", "usage: wa queue list|send|cancel ...")
+        }
+        break
+      }
     }
     return process.exitCode ?? 0
   } finally {
