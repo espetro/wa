@@ -141,6 +141,66 @@ export function renderToken(result: Record<string, unknown>): void {
   if (result.id !== undefined) write(`id: ${text(result.id)}`)
 }
 
+export function renderGroups(groups: Record<string, unknown>[]): void {
+  if (groups.length === 0) {
+    write("no groups")
+    return
+  }
+  for (const g of groups) {
+    const name = field(g, "name") || field(g, "jid")
+    const topic = field(g, "topic")
+    const participants = num(g.participant_count)
+    write(`${name}  ${topic !== "" ? `(${topic})` : ""}  ${participants} participants`.trimEnd())
+  }
+}
+
+export function renderGroupInfo(info: Record<string, unknown>): void {
+  const g = (info.group ?? {}) as Record<string, unknown>
+  const name = field(g, "name") || field(g, "jid")
+  const topic = field(g, "topic")
+  const owner = field(g, "owner")
+  const created = typeof g.created_at === "number" ? new Date(g.created_at * 1000).toISOString().slice(0, 16) : ""
+  const updated = typeof g.updated_at === "number" ? new Date(g.updated_at * 1000).toISOString().slice(0, 16) : ""
+  write(`Group: ${name}`)
+  if (topic !== "") write(`Topic: ${topic}`)
+  if (owner !== "") write(`Owner: ${owner}`)
+  write(`Created: ${created}`)
+  write(`Updated: ${updated}`)
+  write(`Participants: ${field(info, "participants")?.length ?? 0}`)
+}
+
+export function renderParticipants(participants: Record<string, unknown>[]): void {
+  if (participants.length === 0) {
+    write("no participants")
+    return
+  }
+  for (const p of participants) {
+    const name = field(p, "name") || field(p, "contact")
+    const role = field(p, "role")
+    const added = typeof p.added_at === "number" ? new Date(p.added_at * 1000).toISOString().slice(0, 16) : ""
+    write(`${name}  ${role !== "" ? `(${role})` : ""}  ${added}`.trimEnd())
+  }
+}
+
+export function renderSnapshot(result: Record<string, unknown>): void {
+  if (result.out !== undefined) {
+    write(`exported to: ${result.out}`)
+    write(`conversations: ${result.conversations ?? 0}`)
+    write(`messages: ${result.messages ?? 0}`)
+  } else if (result.dir !== undefined) {
+    write(`imported from: ${result.dir}`)
+    write(`conversations imported: ${result.conversations ?? 0}`)
+    write(`messages imported: ${result.messages ?? 0}`)
+    write(`contacts imported: ${result.contacts ?? 0}`)
+    write(`groups imported: ${result.groups ?? 0}`)
+  } else {
+    write("snapshot result")
+    for (const key of Object.keys(result).sort()) {
+      write(`  ${key}: ${text(result[key])}`)
+    }
+  }
+}
+
 /** The accounts, one per line: who it is, what it may do, whether it has a token. */
 export function renderAccounts(accounts: AccountRow[]): void {
   if (accounts.length === 0) {

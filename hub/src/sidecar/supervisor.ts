@@ -181,6 +181,9 @@ export async function spawnSidecar(opts: { logFd?: number } = {}): Promise<Sidec
   const args = ["serve", "--session-db", session, "--addr-file", addrFile]
   args.push(...allowSendArg())
   if (process.env.WA_SIDECAR_DEBUG === "1") args.push("--debug")
+  // Offline: the sidecar serves the metadata store and never contacts
+  // WhatsApp. It is a reader over a snapshot, not a client.
+  if (process.env.WA_SIDECAR_OFFLINE === "1") args.push("--offline")
   const env: Record<string, string | undefined> = { ...process.env, WA_SESSION_DB: session }
   env.WA_SIDECAR_ADDR = addrFile
   delete env.WA_SIDECAR_SOCKET

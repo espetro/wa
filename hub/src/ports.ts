@@ -49,6 +49,34 @@ export interface NetworkStatus {
   paired?: boolean
 }
 
+/** One group in the directory, as the network knows it. */
+export interface NetGroup {
+  jid: string
+  name: string
+  topic: string
+  owner: string
+  createdAt: number
+  updatedAt: number
+  participantCount: number
+  communityJid: string
+  isCommunity: boolean
+}
+
+/** One member of a group, as the network knows it. */
+export interface NetParticipant {
+  group: string
+  contact: string
+  role: string
+  addedAt: number
+  name: string
+}
+
+/** One group and its members. */
+export interface NetGroupInfo {
+  group: NetGroup
+  participants: NetParticipant[]
+}
+
 /** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */
 export interface NetworkPort {
   readonly id: string // "wa"
@@ -60,6 +88,21 @@ export interface NetworkPort {
   search(query: string, opts?: { chat?: string; limit?: number }): Promise<NetMessage[]>
   send(chat: string, text: string, opts?: { replyTo?: string }): Promise<void>
   markRead(chat: string, read: boolean): Promise<void>
+  /**
+   * The group directory.
+   *
+   * Optional: an adapter without it has no groups to show, and the hub says
+   * so instead of pretending the list is empty.
+   */
+  groups?(opts?: { limit?: number }): Promise<NetGroup[]>
+  /** One group and its members. Optional, like `groups`. */
+  groupInfo?(chat: string): Promise<NetGroupInfo>
+  /** The members of one group. Optional, like `groups`. */
+  groupParticipants?(chat: string): Promise<NetParticipant[]>
+  /** Writes the metadata store to a directory. Optional. */
+  snapshotExport?(opts: { out?: string }): Promise<unknown>
+  /** Reads a snapshot directory into the metadata store. Optional. */
+  snapshotImport?(opts: { dir?: string }): Promise<unknown>
   /** Async iterable of events; ends when the connection to the sidecar drops. */
   events(): AsyncIterable<NetEvent>
   close(): Promise<void>
