@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@chttp/mcp':
+        specifier: 0.6.0
+        version: 0.6.0(@chttp/router@0.6.0)
+      '@cutils/cli':
+        specifier: 0.10.0
+        version: 0.10.0
       tui:
         specifier: 0.4.1
         version: 0.4.1
@@ -23,6 +29,20 @@ importers:
         version: 12.2.1
 
 packages:
+
+  '@chttp/mcp@0.6.0':
+    resolution: {integrity: sha512-RrNkc2CchOOj14PetnRBZdlcLvKvrQhTJBLpjBP3qGi3Cph+VIy83pm+tmXaZ2WCuIdebnIs+PseCdfbkgxhSA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@chttp/router': ^0.6.0
+
+  '@chttp/router@0.6.0':
+    resolution: {integrity: sha512-LJN0URLLjqA1/7l7C5qGAvsSISck8Fun+oQlsqz/iG0O/bjP0qc7GF01/KE9bd5bf02UKhRD/5j3Ar1GdvaRaQ==}
+    engines: {node: '>=22'}
+
+  '@cutils/cli@0.10.0':
+    resolution: {integrity: sha512-UMqLRCSaSzfAi+m1QD8XbwdMGDWT0LUD5ZH+yrMEEjJuuQ7sMXzrY1KuKk80tIv548F9OFvvGpFetM9YojwNBA==}
+    engines: {node: '>=22'}
 
   '@formatjs/fast-memoize@3.1.8':
     resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
@@ -51,6 +71,14 @@ packages:
     resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
 
 snapshots:
+
+  '@chttp/mcp@0.6.0(@chttp/router@0.6.0)':
+    dependencies:
+      '@chttp/router': 0.6.0
+
+  '@chttp/router@0.6.0': {}
+
+  '@cutils/cli@0.10.0': {}
 
   '@formatjs/fast-memoize@3.1.8': {}
 
