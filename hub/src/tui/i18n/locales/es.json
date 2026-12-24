@@ -33,7 +33,9 @@
     "top": "inicio",
     "up": "arriba",
     "health": "salud del cliente y diagn\u00f3stico",
-    "accounts": "las cuentas y la que usas"
+    "accounts": "las cuentas y la que usas",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "redactar",
@@ -228,5 +230,14 @@
     "switchHint": "enter cambiar \u00b7 esc cerrar",
     "switched": "la cuenta predeterminada ahora es {account}",
     "token": "token"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }
