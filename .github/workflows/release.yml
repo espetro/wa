@@ -11,7 +11,7 @@ env:
   NODE_VERSION: "24"
   PNPM_VERSION: "12.16.1"
   GO_VERSION: "1.26.0"
-  SCRIPTC_VERSION: "0.5.2"
+  SCRIPTC_VERSION: "0.6.0"
 
 jobs:
   # Defense in depth: the tag must resolve on main before anything is built,
@@ -104,7 +104,7 @@ jobs:
           tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
           curl -fsSL -o "$tarball" \
             "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
-          echo "649b35f3f9213b9249847832678d87b2e61ad9925668b9a7fe73c84fb3cda637  $tarball" | sha256sum -c -
+          echo "cc136a803a89bbec52a2816666a0bf0cdbe25cda1676ca89c7161b61fbc9458d  $tarball" | sha256sum -c -
           tar -xzf "$tarball"
           sudo mkdir -p /opt/scriptc
           sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
@@ -352,7 +352,7 @@ jobs:
           $url = "https://github.com/vercel-labs/scriptc/releases/download/v$env:SCRIPTC_VERSION/$tarball"
           Invoke-WebRequest -Uri $url -OutFile $tarball
           $hash = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne "88e8b15e6113299f081078a3b5fcb717c03bea02212e0c5866b20aceb3de67b1") {
+          if ($hash -ne "f9cb1ea955658061569d7222c92c8ecaf8d0322a982618054d8c44f7ba94f902") {
             throw "scriptc checksum mismatch: $hash"
           }
           $dest = Join-Path $env:RUNNER_TEMP "scriptc"

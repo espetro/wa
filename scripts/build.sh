@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 SCRIPTC="${SCRIPTC:-scriptc}"
-SCRIPTC_VERSION="${SCRIPTC_VERSION:-0.5.2}"
+SCRIPTC_VERSION="${SCRIPTC_VERSION:-0.6.0}"
 OUT="dist/wa"
 TARGET=""
 STATIC=0

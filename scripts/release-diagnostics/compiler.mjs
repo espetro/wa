@@ -47,7 +47,7 @@ export async function buildHost() {
   const result = await execute(FLOCK, ["/tmp/tsc.lock", join(ROOT, "scripts", "build.sh"), "-o", BINARY], {
     timeoutMs: COMPILE_TIMEOUT_MS,
     allowFailure: true,
-    env: { ...process.env, SCRIPTC, SCRIPTC_VERSION: "0.5.2", WA_VERSION: "0.1.0-observability" },
+    env: { ...process.env, SCRIPTC, SCRIPTC_VERSION: "0.6.0", WA_VERSION: "0.1.0-observability" },
   })
   writeText("build.raw.log", result.combined)
   const artifact = {

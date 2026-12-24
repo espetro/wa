@@ -1,6 +1,6 @@
 # Release diagnostics
 
-Run from the repository root with Node 24 or newer, Go, scriptc 0.5.2, and Python 3 on macOS:
+Run from the repository root with Node 24 or newer, Go, scriptc 0.6.0, and Python 3 on macOS:
 
 ```sh
 node scripts/release-diagnostics.mjs
