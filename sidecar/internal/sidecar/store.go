@@ -55,6 +55,74 @@ CREATE TABLE IF NOT EXISTS reactions (
 );
 `
 
+// The directory tables: who exists, and who is in which group.
+//
+// The group metadata lives in the whatsmeow app state, not in a table, so
+// the sidecar writes what it learns about a group here: the group itself,
+// the people in it, and the community a group belongs to. A store written by
+// either implementation stays readable by the other, so the names follow
+// whatsapp-tui's convention (jid, contact_id, ...) rather than ours.
+const directorySchema = `
+CREATE TABLE IF NOT EXISTS contacts (
+	id TEXT PRIMARY KEY,
+	name TEXT DEFAULT '',
+	short_name TEXT DEFAULT '',
+	phone TEXT DEFAULT '',
+	profile TEXT DEFAULT '',
+	status TEXT DEFAULT '',
+	status_expires INTEGER DEFAULT 0,
+	avatar TEXT DEFAULT '',
+	is_my_contact BOOLEAN DEFAULT 0,
+	is_blocked BOOLEAN DEFAULT 0,
+	updated_at INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(name);
+CREATE TABLE IF NOT EXISTS groups (
+	jid TEXT PRIMARY KEY,
+	name TEXT DEFAULT '',
+	topic TEXT DEFAULT '',
+	owner TEXT DEFAULT '',
+	created_at INTEGER DEFAULT 0,
+	updated_at INTEGER DEFAULT 0,
+	participant_count INTEGER DEFAULT 0,
+	community_jid TEXT DEFAULT '',
+	is_community BOOLEAN DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_groups_name ON groups(name);
+CREATE TABLE IF NOT EXISTS participants (
+	group_jid TEXT,
+	contact_id TEXT,
+	role TEXT DEFAULT '',
+	added_at INTEGER DEFAULT 0,
+	PRIMARY KEY (group_jid, contact_id)
+);
+CREATE INDEX IF NOT EXISTS idx_participants_contact ON participants(contact_id);
+CREATE TABLE IF NOT EXISTS communities (
+	jid TEXT PRIMARY KEY,
+	name TEXT DEFAULT '',
+	owner TEXT DEFAULT '',
+	created_at INTEGER DEFAULT 0,
+	group_count INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS community_members (
+	community_jid TEXT,
+	group_jid TEXT,
+	PRIMARY KEY (community_jid, group_jid)
+);
+`
+
+// initDirectorySchema creates the directory tables.
+//
+// It is separate from the message schema so an older store, which has the
+// message tables but not these, gains them on the next start instead of
+// failing to open.
+func initDirectorySchema(db *sql.DB) error {
+	if _, err := db.Exec(directorySchema); err != nil {
+		return fmt.Errorf("init directory schema: %w", err)
+	}
+	return nil
+}
+
 func initMetaSchema(db *sql.DB) error {
 	if _, err := db.Exec(metaSchema); err != nil {
 		return fmt.Errorf("init metadata schema: %w", err)

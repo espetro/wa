@@ -69,6 +69,12 @@ type Config struct {
 	// AddrFile is the file the server publishes its loopback endpoint in.
 	// It holds the host, the port and the transport token.
 	AddrFile string
+	// Offline serves the metadata store without connecting to WhatsApp.
+	//
+	// The sidecar then answers the read methods from the store it has and
+	// refuses the write methods: it is a reader over a snapshot, not a
+	// client. Nothing is sent, so nothing can leak.
+	Offline bool
 }
 
 // Server is the NDJSON sidecar.
@@ -186,6 +192,11 @@ func (s *Server) Open(ctx context.Context) error {
 		_ = container.Close()
 		return err
 	}
+	if err := initDirectorySchema(meta); err != nil {
+		_ = meta.Close()
+		_ = container.Close()
+		return err
+	}
 
 	store.DeviceProps.Os = proto.String("Mac OS")
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
@@ -255,6 +266,11 @@ func (s *Server) startTCP(ctx context.Context) error {
 	s.token = token
 	s.mu.Unlock()
 	go s.accept()
+	if s.cfg.Offline {
+		// Offline: the store is served, WhatsApp is not contacted. The
+		// sidecar is a reader over what it already has.
+		return nil
+	}
 	s.connectIfPaired(ctx)
 	return nil
 }
@@ -513,11 +529,33 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		chat, _ := p["chat"].(string)
 		return s.search(q, chat, intParam(p, "limit"))
 	case "send", "reply":
+		if s.cfg.Offline {
+			return nil, errors.New("offline: sending is disabled")
+		}
 		return s.send(p, method == "reply")
 	case "mark_read":
 		return s.markRead(p, true)
 	case "mark_unread":
 		return s.markRead(p, false)
+	case "contacts":
+		return s.contacts(intParam(p, "limit"))
+	case "groups":
+		return s.groups(intParam(p, "limit"))
+	case "group.info":
+		group, _ := p["group"].(string)
+		return s.groupInfo(group)
+	case "group.participants":
+		group, _ := p["group"].(string)
+		return s.participants(group)
+	case "communities":
+		return s.communities(intParam(p, "limit"))
+	case "community.info":
+		community, _ := p["community"].(string)
+		return s.communityInfo(community)
+	case "snapshot.export":
+		return s.snapshotExport(p)
+	case "snapshot.import":
+		return s.snapshotImport(p)
 	case "pair":
 		return nil, errors.New("use `wa-sidecar pair` for pairing")
 	case "shutdown":
@@ -560,6 +598,9 @@ func (s *Server) status() map[string]any {
 		"logged_out":   loggedOut,
 		"paired":       paired,
 		"version":      Version,
+		// Offline is a mode, not a fault: the store is served and
+		// WhatsApp is not contacted.
+		"offline": s.cfg.Offline,
 	}
 }
 
