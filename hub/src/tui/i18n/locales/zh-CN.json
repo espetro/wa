@@ -33,7 +33,9 @@
     "top": "\u9876\u90e8",
     "up": "\u5411\u4e0a",
     "health": "\u5ba2\u6237\u7aef\u5065\u5eb7\u72b6\u6001\u4e0e\u8bca\u65ad",
-    "accounts": "\u8d26\u53f7\u4ee5\u53ca\u4f60\u6b63\u5728\u4f7f\u7528\u7684\u8d26\u53f7"
+    "accounts": "\u8d26\u53f7\u4ee5\u53ca\u4f60\u6b63\u5728\u4f7f\u7528\u7684\u8d26\u53f7",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "\u64b0\u5199",
@@ -228,5 +230,14 @@
     "switchHint": "enter \u5207\u6362 \u00b7 esc \u5173\u95ed",
     "switched": "\u9ed8\u8ba4\u8d26\u53f7\u73b0\u5728\u662f {account}",
     "token": "\u4ee4\u724c"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }

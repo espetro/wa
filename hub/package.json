@@ -14,6 +14,8 @@
     "i18n:fill": "intl-ai fill"
   },
   "dependencies": {
+    "@chttp/mcp": "0.6.0",
+    "@cutils/cli": "0.10.0",
     "tui": "0.4.1",
     "uqr": "0.1.3"
   },

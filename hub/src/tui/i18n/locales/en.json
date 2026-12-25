@@ -52,7 +52,9 @@
     "toggle_archived": "active / archived chats",
     "toggle_help": "help",
     "top": "top",
-    "up": "up"
+    "up": "up",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "compose",
@@ -228,5 +230,14 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "you": "you"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }

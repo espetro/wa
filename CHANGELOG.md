@@ -2,6 +2,31 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.6.0 (2026-12-24)
+
+The release that makes the directory a surface. Contacts, groups and communities are readable without a live session, and the tool surface an agent sees is twelve tools instead of fifteen.
+
+### Added
+
+- The directory: contacts, groups, participants and communities. `wa groups`, `wa group info <group>`, `wa group participants <group>` are the CLI, `groups`, `group.info` and `group.participants` are the protocol methods, and the TUI gains a directory pane (`ctrl+d`) with tabs for contacts, groups and communities.
+- Snapshots: `wa snapshot export --out <dir>` writes the metadata store to a directory and `wa snapshot import <dir>` reads it back. The sidecar serves that store in offline mode (`--offline`, `WA_SIDECAR_OFFLINE=1`), so a snapshot is readable without contacting WhatsApp.
+- The MCP tools carry annotations: `readOnlyHint`, `destructiveHint` and `idempotentHint`, a title, and an `outputSchema` on the tools that return structured data. `wa_account_status` and `wa_account_create` / `wa_account_update` are kept as aliases of `wa_account_list` and `wa_account_upsert`, so an older client keeps working.
+- The help is generated from the command table, with unknown-command suggestions and per-command options.
+
+### Changed
+
+- The CLI is built on `@cutils/cli`: a declarative command table, typed options, generated help. The exit code contract is unchanged (0 ok, 1 error, 2 usage, 3 the thing is not there).
+- The MCP server is built on `@chttp/mcp`.
+- The native binary is built with scriptc 0.6.0.
+
+### Fixed
+
+- `--profile` is honored by every command that acts as an account, not only the ones that named it.
+- `wa daemon run` runs the daemon in the foreground instead of reporting its status.
+- `wa account create` and `wa account update` accumulate every `--read-chat`, `--read-field` and `--draft-chat` instead of keeping only the last one.
+- The sidecar commands answer in JSON when stdout is a pipe, like every other command.
+- `wa account update --may-send` is refused for an agent account with the reason, instead of being silently ignored.
+
 ## 0.3.0 (2026-12-22)
 
 The release that makes sending a configuration, not a code path. A client may be read-only and still write: the work goes into a durable outbox, and a person opening the TUI later finds it waiting and sends it.

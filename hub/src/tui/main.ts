@@ -42,6 +42,16 @@ import {
   sortChats,
   str,
 } from "./model.ts"
+import {
+  type CommunityView,
+  type ContactView,
+  type GroupView,
+  type ParticipantView,
+  normalizeCommunities,
+  normalizeContacts,
+  normalizeGroups,
+  normalizeParticipants,
+} from "./directory.ts"
 import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme.ts"
 import {
   chatLabel,
@@ -83,6 +93,9 @@ export interface RunTuiOptions {
 
 /** The focus: the chat list, the transcript, or the composer. */
 export type Pane = "list" | "thread" | "composer"
+
+/** The directory pane: contacts, groups and communities. */
+export type DirectoryTab = "contacts" | "groups" | "communities"
 
 /** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
 export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
@@ -180,6 +193,10 @@ export interface TuiState {
   error: string
   notice: string
   now: number
+  /** The directory: contacts, groups and communities. */
+  directory: { tab: DirectoryTab; contacts: ContactView[]; groups: GroupView[]; communities: CommunityView[]; participants: ParticipantView[]; highlighted: string; loading: boolean }
+  /** The directory pane is open instead of the chat list. */
+  directoryTabOpen: boolean
 }
 
 export interface TuiController {
@@ -328,6 +345,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     error: "",
     notice: "",
     now: nowSeconds(),
+    directory: { tab: "groups", contacts: [], groups: [], communities: [], participants: [], highlighted: "", loading: false },
+    directoryTabOpen: false,
   }
 
   const conn = new HubConnection({
@@ -514,6 +533,52 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       } else {
         await loadMessages(state.selectedChat)
       }
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    // The directory is a separate concern: a hub that has no group directory
+    // must not cost the chat list its refresh.
+    void refreshDirectory()
+    redraw()
+  }
+
+  /**
+   * The directory: the contacts, the groups and the communities.
+   *
+   * Every call is caught on its own: an older hub answers with an error for
+   * the methods it does not have, and the directory is then empty rather
+   * than the whole TUI broken.
+   */
+  async function refreshDirectory(): Promise<void> {
+    state.directory.loading = true
+    const [groupsRaw, contactsRaw, communitiesRaw] = await Promise.all([
+      conn.call("groups", { limit: 100 }).catch(() => []),
+      conn.call("contacts", { limit: 200 }).catch(() => []),
+      conn.call("communities", { limit: 100 }).catch(() => []),
+    ])
+    if (stopped) return
+    state.directory.contacts = normalizeContacts(contactsRaw)
+    state.directory.groups = normalizeGroups(groupsRaw)
+    state.directory.communities = normalizeCommunities(communitiesRaw)
+    state.directory.loading = false
+    redraw()
+  }
+
+  /**
+   * The members of one group.
+   *
+   * The hub resolves the group by JID or by name, the same way a chat is
+   * resolved, so the TUI passes the name it shows.
+   */
+  async function loadParticipants(group: string): Promise<void> {
+    if (!group) {
+      state.directory.participants = []
+      return
+    }
+    try {
+      const raw = await conn.call("group.participants", { group })
+      if (stopped) return
+      state.directory.participants = normalizeParticipants(raw)
     } catch (err) {
       if (!stopped) state.error = describeError(err)
     }
@@ -1235,6 +1300,18 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "accounts":
         void openAccounts()
         return true
+      case "directory":
+        state.directoryTabOpen = !state.directoryTabOpen
+        if (state.directoryTabOpen) void refreshDirectory()
+        return true
+      case "directory_tab":
+        if (state.directoryTabOpen) {
+          const tabs: DirectoryTab[] = ["contacts", "groups", "communities"]
+          const at = tabs.indexOf(state.directory.tab)
+          state.directory.tab = tabs[(at + 1) % tabs.length] ?? "groups"
+          state.directory.highlighted = ""
+        }
+        return true
       case "toggle_archived":
         toggleArchived()
         return true
@@ -1457,6 +1534,82 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
       (root) => Listbox.Content(root, body),
     )
+  }
+
+  /**
+   * The directory pane: the contacts, the groups and the communities.
+   *
+   * It replaces the chat list when the user asks for it, so the layout is
+   * the same two-pane split as the chat list. The tab key cycles the three
+   * tabs; the group tab shows the participant count next to the name.
+   */
+  function drawDirectoryPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
+    const [titleRect, body] = split(rect, "rows", [1, -1])
+    if (!titleRect || !body) return
+    const tab = state.directory.tab
+    const title = t(tab === "contacts" ? "directory.titleContacts" : tab === "groups" ? "directory.titleGroups" : "directory.titleCommunities")
+    drawTitle(frame, titleRect, title, state.directory.loading ? t("directory.loading") : "", false)
+    const items = directoryItems()
+    if (items.length === 0) {
+      text(frame, body.x + 1, body.y, state.directory.loading ? t("directory.loading") : t("directory.empty"), frame.theme.muted, body)
+      return
+    }
+    const labelWidth = Math.max(8, body.columns - 5)
+    Listbox.Root(
+      frame,
+      {
+        id: "directory",
+        label: title,
+        items: items.map((item) => ({ value: item.id, label: item.label })),
+        value: state.directory.highlighted,
+        highlighted: state.directory.highlighted,
+        activation: "manual",
+        loop: false,
+        typeahead: false,
+        spaceSelects: false,
+        onHighlight: (value) => {
+          state.directory.highlighted = value
+          if (tab === "groups") void loadParticipants(value)
+        },
+        onFocus: focused("list"),
+      },
+      (root) => Listbox.Content(root, body),
+    )
+  }
+
+  /** The rows of the directory pane, for the current tab. */
+  function directoryItems(): { id: string; label: string }[] {
+    const tab = state.directory.tab
+    if (tab === "contacts") {
+      return state.directory.contacts.map((c) => ({ id: c.id, label: contactLabel(c, Math.max(8, (currentLayout.list?.columns ?? 30) - 5)) }))
+    }
+    if (tab === "groups") {
+      return state.directory.groups.map((g) => ({ id: g.id, label: groupLabel(g, Math.max(8, (currentLayout.list?.columns ?? 30) - 5)) }))
+    }
+    return state.directory.communities.map((c) => ({ id: c.id, label: communityLabel(c, Math.max(8, (currentLayout.list?.columns ?? 30) - 5)) }))
+  }
+
+  function contactLabel(contact: ContactView, columns: number): string {
+    const name = contact.name || contact.id
+    const status = contact.status !== "" ? `(${contact.status})` : ""
+    const blocked = contact.isBlocked ? "[blocked]" : ""
+    const line = `${name} ${status} ${blocked}`.trimEnd()
+    return truncate(line, Math.max(1, columns))
+  }
+
+  function groupLabel(group: GroupView, columns: number): string {
+    const name = group.name || group.id
+    const topic = group.topic !== "" ? `(${group.topic})` : ""
+    const count = group.participantCount > 0 ? `${group.participantCount}p` : ""
+    const line = `${name} ${topic} ${count}`.trimEnd()
+    return truncate(line, Math.max(1, columns))
+  }
+
+  function communityLabel(community: CommunityView, columns: number): string {
+    const name = community.name || community.id
+    const count = community.groupCount > 0 ? `${community.groupCount}g` : ""
+    const line = `${name} ${count}`.trimEnd()
+    return truncate(line, Math.max(1, columns))
   }
 
   function drawMainPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
@@ -1894,7 +2047,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const layout = layoutFor(frame.rect.columns, frame.rect.rows, state.pane)
     currentLayout = layout
     if (layout.status.rows > 0) drawStatusBar(frame, layout.status, state)
-    if (layout.list) drawListPane(frame, layout.list)
+    if (state.directoryTabOpen) {
+      if (layout.list) drawDirectoryPane(frame, layout.list)
+    } else {
+      if (layout.list) drawListPane(frame, layout.list)
+    }
     if (layout.separator) drawSeparator(frame, layout.separator)
     if (layout.main) drawMainPane(frame, layout.main)
     state.emojiOpen = emojiChoices().length > 0

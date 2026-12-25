@@ -15,7 +15,10 @@ import { healthFromStatus, parseSidecarHealth, type NetHealth } from "../health.
 import type {
   ChatSummary,
   NetEvent,
+  NetGroup,
+  NetGroupInfo,
   NetMessage,
+  NetParticipant,
   NetworkCapabilities,
   NetworkPort,
   NetworkStatus,
@@ -120,6 +123,26 @@ interface WireMessage {
   text?: string
   media?: string
   reply_to?: string
+}
+
+interface WireGroup {
+  jid?: string
+  name?: string
+  topic?: string
+  owner?: string
+  created_at?: number
+  updated_at?: number
+  participant_count?: number
+  community_jid?: string
+  is_community?: boolean
+}
+
+interface WireParticipant {
+  group?: string
+  contact?: string
+  role?: string
+  added_at?: number
+  name?: string
 }
 
 interface WireReaction {
@@ -403,6 +426,33 @@ function toNetEvent(msg: Record<string, unknown>): NetEvent | null {
   return null // reminder and anything unknown: no NetEvent equivalent
 }
 
+function toNetGroup(g: WireGroup): NetGroup {
+  // Every property of the literal is set in one piece, in the order the
+  // NetGroup interface lists, so the key order is the same under Node and
+  // native.
+  return {
+    jid: g.jid ?? "",
+    name: g.name ?? "",
+    topic: g.topic ?? "",
+    owner: g.owner ?? "",
+    createdAt: g.created_at ?? 0,
+    updatedAt: g.updated_at ?? 0,
+    participantCount: g.participant_count ?? 0,
+    communityJid: g.community_jid ?? "",
+    isCommunity: g.is_community === true,
+  }
+}
+
+function toNetParticipant(p: WireParticipant): NetParticipant {
+  return {
+    group: p.group ?? "",
+    contact: p.contact ?? "",
+    role: p.role ?? "",
+    addedAt: p.added_at ?? 0,
+    name: p.name ?? "",
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -603,6 +653,45 @@ export class WaSidecar implements NetworkPort {
 
   async markRead(chat: string, read: boolean): Promise<void> {
     await this.request(read ? "mark_read" : "mark_unread", { chat })
+  }
+
+  async groups(opts: { limit?: number } = {}): Promise<NetGroup[]> {
+    const params: Record<string, unknown> = {}
+    if (opts.limit !== undefined) {
+      params.limit = opts.limit
+    }
+    const rows = (await this.request("groups", params)) as WireGroup[] | null
+    return (rows ?? []).map(toNetGroup)
+  }
+
+  async groupInfo(chat: string): Promise<NetGroupInfo> {
+    const raw = (await this.request("group.info", { group: chat })) as {
+      group?: WireGroup
+      participants?: WireParticipant[]
+    } | null
+    const g = raw?.group ?? {}
+    const parts = raw?.participants ?? []
+    return {
+      group: toNetGroup(g),
+      participants: parts.map(toNetParticipant),
+    }
+  }
+
+  async groupParticipants(chat: string): Promise<NetParticipant[]> {
+    const rows = (await this.request("group.participants", { group: chat })) as WireParticipant[] | null
+    return (rows ?? []).map(toNetParticipant)
+  }
+
+  async snapshotExport(opts: { out?: string } = {}): Promise<unknown> {
+    const params: Record<string, unknown> = {}
+    if (opts.out !== undefined) params.out = opts.out
+    return this.request("snapshot.export", params)
+  }
+
+  async snapshotImport(opts: { dir?: string } = {}): Promise<unknown> {
+    const params: Record<string, unknown> = {}
+    if (opts.dir !== undefined) params.dir = opts.dir
+    return this.request("snapshot.import", params)
   }
 
   private interruptibleSleep(ms: number): Promise<void> {

@@ -1,9 +1,11 @@
 {
-  "version": "0.5.2",
-  "statementsAnalyzed": 13930,
-  "compileStatically": 13930,
-  "dynamicTier": 895,
+  "version": "0.6.0",
+  "statementsAnalyzed": 16848,
+  "compileStatically": 16848,
+  "dynamicTier": 2023,
   "npmPackages": [
-    "uqr  static"
+    "@cutils/cli  static",
+    "@chttp/mcp   static",
+    "uqr          static"
   ]
 }

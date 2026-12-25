@@ -33,7 +33,9 @@
     "top": "in\u00edcio",
     "up": "acima",
     "health": "sa\u00fade do cliente e diagn\u00f3stico",
-    "accounts": "as contas e a que voc\u00ea usa"
+    "accounts": "as contas e a que voc\u00ea usa",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "escrever",
@@ -228,5 +230,14 @@
     "switchHint": "enter trocar \u00b7 esc fechar",
     "switched": "a conta padr\u00e3o agora \u00e9 {account}",
     "token": "token"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }

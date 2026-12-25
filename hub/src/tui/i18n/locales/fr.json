@@ -33,7 +33,9 @@
     "top": "d\u00e9but",
     "up": "haut",
     "health": "sant\u00e9 du client et diagnostic",
-    "accounts": "les comptes et celui que tu utilises"
+    "accounts": "les comptes et celui que tu utilises",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "r\u00e9diger",
@@ -228,5 +230,14 @@
     "switchHint": "enter changer \u00b7 esc fermer",
     "switched": "le compte par d\u00e9faut est maintenant {account}",
     "token": "jeton"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }

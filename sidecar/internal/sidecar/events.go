@@ -452,6 +452,18 @@ func (s *Server) handleMessage(evt *events.Message) {
 				Unread:    unread,
 				Mentioned: mentioned,
 			})
+			_ = s.upsertGroup(tx, Group{
+				JID:       chatJID,
+				Name:      chatName,
+				UpdatedAt: ts,
+			})
+			if !evt.Info.IsFromMe && senderStr != "" {
+				_ = s.upsertContact(tx, Contact{
+					ID:        senderStr,
+					Name:      senderName,
+					UpdatedAt: ts,
+				})
+			}
 			_ = tx.Commit()
 		}
 	}

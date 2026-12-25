@@ -8,7 +8,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..")
 export const FIXTURES = join(ROOT, "scripts", "release-diagnostics")
 export const OUT = resolve(process.env.WA_RELEASE_EVIDENCE ?? join(ROOT, ".release-evidence"))
 export const BINARY = resolve(process.env.WA_RELEASE_BINARY ?? join(ROOT, "dist", "wa-observability"))
-export const SCRIPTC = process.env.SCRIPTC ?? (existsSync("/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.5.2/bin/scriptc") ? "/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.5.2/bin/scriptc" : "scriptc")
+export const SCRIPTC = process.env.SCRIPTC ?? (existsSync("/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.6.0/bin/scriptc") ? "/Users/josocjoq/.local/share/mise/installs/github-vercel-labs-scriptc/0.6.0/bin/scriptc" : "scriptc")
 export const FLOCK = process.env.FLOCK ?? (existsSync("/opt/homebrew/bin/flock") ? "/opt/homebrew/bin/flock" : "flock")
 export const COMPILE_TIMEOUT_MS = Number(process.env.WA_RELEASE_COMPILE_TIMEOUT_MS ?? 600000)
 

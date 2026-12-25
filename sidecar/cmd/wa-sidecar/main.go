@@ -52,7 +52,7 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `wa-sidecar: wa's WhatsApp backend (whatsmeow)
 
-  wa-sidecar serve   [--addr-file path] [--session-db path] [--allow-send] [--debug]
+  wa-sidecar serve   [--addr-file path] [--session-db path] [--allow-send] [--debug] [--offline]
   wa-sidecar pair    --phone +15550000001 [--session-db path] [--qr]
   wa-sidecar linked  [--session-db path]
   wa-sidecar version
@@ -88,6 +88,7 @@ func serve(args []string) int {
 	sessionDB := fs.String("session-db", sidecar.DefaultSessionDB(), "whatsmeow session.db path")
 	allowSend := fs.Bool("allow-send", envBool("WA_SIDECAR_ALLOW_SEND"), "allow send/reply")
 	debug := fs.Bool("debug", envBool("WA_SIDECAR_DEBUG"), "verbose logging to stderr")
+	offline := fs.Bool("offline", envBool("WA_SIDECAR_OFFLINE"), "serve the metadata store without connecting to WhatsApp")
 	_ = fs.Parse(args)
 
 	srv := sidecar.New(sidecar.Config{
@@ -95,6 +96,7 @@ func serve(args []string) int {
 		SessionDB: *sessionDB,
 		AllowSend: *allowSend,
 		Debug:     *debug,
+		Offline:   *offline,
 		LogOut:    os.Stderr,
 	})
 	ctx, cancel := context.WithCancel(context.Background())

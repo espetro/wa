@@ -1,11 +1,12 @@
-// `wa mcp` — a stdio MCP server (JSON-RPC 2.0, protocol 2025-03-26) written
-// by hand, no dependencies.
+// `wa mcp` — a stdio MCP server (JSON-RPC 2.0, protocol 2025-03-26) built on
+// @chttp/mcp.
 //
 // It exposes ONLY read and draft tools. There is deliberately no send or
 // approve tool: agents may prepare a draft, a human reviews and sends it.
 
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { createInterface } from "node:readline"
 
 import { asHealth, fetchStatus } from "./status.ts"
 import { HubClient, HubError, isHubError } from "./hubclient.ts"
@@ -30,49 +31,133 @@ import {
 } from "./account.ts"
 import type { Field, RawProfile } from "../profile.ts"
 
-const PROTOCOL_VERSION = "2025-03-26"
+import {
+  Server,
+  StdioTransport,
+  type StandardSchemaV1,
+  type ToolContext,
+  type JsonSchemaObject,
+  type JsonRpcRequest,
+  type JsonRpcResponse,
+  parseBody,
+  errorFor,
+  isNotification,
+  requestId,
+} from "@chttp/mcp"
+
+// The protocol version the server speaks. The tool annotations (readOnlyHint,
+// destructiveHint, idempotentHint) and the tool titles are the 2025-11-25
+// additions, so a client that asks for that version gets it.
+const PROTOCOL_VERSION = "2025-11-25"
+// The oldest version wa still answers: a client that names 2025-03-26 is
+// answered with 2025-03-26, because the version the client asks for is the
+// one it gets.
+const OLDEST_PROTOCOL_VERSION = "2025-03-26"
+// The version the library speaks. It is used when the client names none.
+const LIBRARY_PROTOCOL_VERSION = "2025-06-18"
 // The version is the one baked into this binary, not a hardcoded string.
 const SERVER_INFO = { name: "wa", version: waVersion() }
 
-export interface JsonRpcRequest {
-  jsonrpc?: string
-  id?: number | string | null
-  method?: string
-  params?: unknown
+/** The versions wa knows, oldest first. */
+const KNOWN_PROTOCOL_VERSIONS: string[] = [
+  OLDEST_PROTOCOL_VERSION,
+  LIBRARY_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
+]
+
+/**
+ * The protocol version to answer an initialize with.
+ *
+ * The client names the version it speaks and the server answers with that
+ * one when it knows it, and with its own newest otherwise. An old client
+ * that names 2025-03-26 keeps getting 2025-03-26, so nothing it relies on
+ * changes under it.
+ */
+export function negotiateProtocolVersion(requested: unknown): string {
+  if (typeof requested !== "string" || requested.length === 0) return PROTOCOL_VERSION
+  if (KNOWN_PROTOCOL_VERSIONS.includes(requested)) return requested
+  return PROTOCOL_VERSION
 }
 
-/** One property of a tool input schema. */
+const INSTRUCTIONS =
+  "Read WhatsApp chats and prepare drafts. Drafts are reviewed and sent by the human; " +
+  "there is no send or approve tool. The account and token tools are the human's tools: an " +
+  "agent session is refused when it calls them, and an agent account never sends."
+
 export interface ToolProperty {
   type: "string" | "number" | "boolean" | "array"
   description: string
   items?: { type: "string" }
 }
 
-/** The input schema of a tool: an object with named properties. */
 export interface ToolInputSchema {
   type: "object"
   properties: Record<string, ToolProperty>
   required?: string[]
 }
 
+/**
+ * The MCP tool annotations (2025-06-18 and later).
+ *
+ * They are hints for the client, not enforcement: `readOnlyHint` says the
+ * tool changes nothing, `destructiveHint` says it may undo something by
+ * itself, `idempotentHint` says calling it twice is the same as calling it
+ * once. A hint that lies is worse than no hint, so every one of them is
+ * checked against what the tool really does.
+ */
+export interface ToolAnnotations {
+  readOnlyHint?: boolean
+  destructiveHint?: boolean
+  idempotentHint?: boolean
+  openWorldHint?: boolean
+}
+
+/** The JSON Schema of a tool's result, advertised next to its input. */
+export interface ToolOutputSchema {
+  type: "object" | "array"
+  properties?: Record<string, unknown>
+  items?: unknown
+  required?: string[]
+  additionalProperties?: boolean
+}
+
 export interface ToolDefinition {
   name: string
+  /** The short human name of the tool, shown next to the name in a client. */
+  title: string
   description: string
   inputSchema: ToolInputSchema
+  annotations?: ToolAnnotations
+  outputSchema?: ToolOutputSchema
 }
 
 export const TOOLS: ToolDefinition[] = [
   {
     name: "wa_status",
+    title: "Client status",
     description:
       "Client health, read-only. Returns state (logged_out, connecting, reconnecting, syncing, ready, error, sidecar_down, disconnected), connected, logged_in, since, last_error, reconnect and sync detail, a one-line summary, an actionable hint, diagnostics (socket and log paths) and whether this profile may send. Call it first when anything fails or looks empty. " +
       "Against an older hub the `sidecar` field says which of the three states the stack is in: connected, " +
       "up (the sidecar answers but WhatsApp is not linked) or unreachable (nothing answers " +
       "on the socket). `reason` and `action` say what to do about it.",
     inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    outputSchema: {
+      type: "object",
+      additionalProperties: true,
+      properties: {
+        state: { type: "string" },
+        connected: { type: "boolean" },
+        logged_in: { type: "boolean" },
+        send_allowed: { type: "boolean" },
+        summary: { type: "string" },
+        hint: { type: "string" },
+      },
+    },
   },
   {
     name: "wa_chats",
+    title: "List chats",
     description: "List the WhatsApp chats visible to this profile, pinned first.",
     inputSchema: {
       type: "object",
@@ -80,9 +165,23 @@ export const TOOLS: ToolDefinition[] = [
         limit: { type: "number", description: "how many chats to return (default 20)" },
       },
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    outputSchema: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          pinned: { type: "boolean" },
+        },
+      },
+    },
   },
   {
     name: "wa_read",
+    title: "Read messages",
     description: "Read the messages of one chat, oldest first. `before` pages older messages.",
     inputSchema: {
       type: "object",
@@ -93,9 +192,24 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["chat"],
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    outputSchema: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          id: { type: "string" },
+          text: { type: "string" },
+          sender: { type: "string" },
+          time: { type: "string" },
+        },
+      },
+    },
   },
   {
     name: "wa_search",
+    title: "Search messages",
     description: "Full-text search across the messages visible to this profile.",
     inputSchema: {
       type: "object",
@@ -106,9 +220,11 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["query"],
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_draft_put",
+    title: "Save a draft",
     description:
       "Create or replace your pending draft in a chat. This NEVER sends anything: the draft is " +
       "reviewed and sent by the human, who may edit or discard it.",
@@ -122,9 +238,11 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["chat", "text"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_draft_list",
+    title: "List drafts",
     description: "List the pending drafts of this profile. Drafts are reviewed and sent by the human.",
     inputSchema: {
       type: "object",
@@ -132,9 +250,11 @@ export const TOOLS: ToolDefinition[] = [
         chat: { type: "string", description: "restrict to one chat" },
       },
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_draft_discard",
+    title: "Discard a draft",
     description: "Discard one of your pending drafts. Drafts are reviewed and sent by the human.",
     inputSchema: {
       type: "object",
@@ -143,29 +263,44 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["id"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_account_list",
+    title: "List accounts",
     description:
       "List the accounts on this machine: the human account, which may send, and every agent account, " +
       "which may read and draft and never sends. Each row carries the role, the state of the device, the " +
-      "health of the connection and whether the account has a token.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "wa_account_status",
-    description:
-      "The state of one account, or of every account: unpaired, pairing, linked, warming-up or logged-out, " +
-      "next to the health of the connection. The state comes from the hub.",
+      "health of the connection and whether the account has a token. " +
+      "Name one account and only that one is reported: this tool then answers the same question " +
+      "`wa_account_status` answered, and the two are the same tool.",
     inputSchema: {
       type: "object",
       properties: {
         account: { type: "string", description: "the account to report on; every account when it is missing" },
       },
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "wa_account_status",
+    title: "Account status",
+    description:
+      "The state of one account, or of every account: unpaired, pairing, linked, warming-up or logged-out, " +
+      "next to the health of the connection. The state comes from the hub. " +
+      "This is `wa_account_list` with an account named, kept under its old name for the clients " +
+      "that already call it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "the account to report on; every account when it is missing" },
+      },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_account_select",
+    title: "Select account",
     description:
       "Choose the account clients act as by default. The choice is the same one wa account select makes, " +
       "so the terminal and the agents act as the same account.",
@@ -176,13 +311,17 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["account"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_account_create",
+    title: "Create account",
     description:
       "Create an agent account: a named set of capabilities in the profiles file the hub reads. An agent " +
       "account may read and draft and never sends; there is no way to make one send. Only the human " +
-      "session may do this.",
+      "session may do this. " +
+      "This is the create half of `wa_account_upsert`, kept under its old name for the clients " +
+      "that already call it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -194,12 +333,16 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["account"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_account_update",
+    title: "Update account",
     description:
       "Change what an agent account may do. The capabilities that are not named stay as they were. Only the " +
-      "human session may do this.",
+      "human session may do this. " +
+      "This is the update half of `wa_account_upsert`, kept under its old name for the clients " +
+      "that already call it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -211,9 +354,11 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["account"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_account_delete",
+    title: "Delete account",
     description:
       "Remove an agent account and revoke the tokens that were minted for it, so no token outlives the " +
       "account it belongs to. The account in use cannot be removed. Only the human session may do this.",
@@ -224,16 +369,20 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["account"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_token_list",
+    title: "List tokens",
     description:
       "The agent tokens this machine has minted, without their secrets: the id, the account, when it was " +
       "created and whether it is still active.",
     inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "wa_token_revoke",
+    title: "Revoke token",
     description:
       "Revoke an agent token. A client presenting it is refused from that moment on, even while it is in " +
       "use. The human token cannot be revoked. Only the human session may do this.",
@@ -244,6 +393,7 @@ export const TOOLS: ToolDefinition[] = [
       },
       required: ["id"],
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
 ]
 
@@ -261,55 +411,89 @@ function strArg(value: unknown): string | undefined {
   return value.length > 0 ? value : undefined
 }
 
-export interface McpOptions {
-  profile?: string
-  client?: HubClient
-  write?: (line: string) => void
+function strList(value: unknown): string[] {
+  const out: string[] = []
+  if (!Array.isArray(value)) return out
+  const items = value as unknown[]
+  for (const item of items) {
+    if (typeof item === "string" && item.length > 0) out.push(item)
+  }
+  return out
 }
 
-interface McpAccountSelection {
-  account: string
-  previous: string | null
-  path: string
+/** The known field names, so an unknown one is not a capability. */
+const FIELDS: string[] = ["text", "time", "sender", "media", "raw_ids"]
+
+function toFields(values: string[]): Field[] {
+  const out: Field[] = []
+  for (const value of values) {
+    if (FIELDS.includes(value)) out.push(value as Field)
+  }
+  return out
 }
 
-interface McpAccountCreated {
-  account: string
-  role: string
-  maySend: boolean
-  profile: RawProfile
+/** The capabilities a tool call asked for. */
+function capabilitiesFromArgs(args: Record<string, unknown>): Capabilities {
+  const caps: Capabilities = {}
+  const readChats = strList(args.readChats)
+  if (readChats.length > 0) caps.readChats = readChats
+  const readFields = strList(args.readFields)
+  if (readFields.length > 0) caps.readFields = toFields(readFields)
+  const draftChats = strList(args.draftChats)
+  if (draftChats.length > 0) caps.draftChats = draftChats
+  const readWindow = strArg(args.readWindow)
+  if (readWindow !== undefined) caps.readWindow = readWindow
+  return caps
 }
 
-interface McpAccountUpdated {
-  account: string
-  updated: boolean
-  profile: RawProfile
+/**
+ * Whether this MCP session acts as the human at the keyboard.
+ *
+ * The hub decides what a token may do, and an agent token can never send. The
+ * account and token tools are the human's tools, so the session that calls
+ * them has to be the human one, and the client checks it before it touches
+ * the configuration.
+ */
+export function isHumanSession(client: HubClient): boolean {
+  let human = ""
+  try {
+    human = readFileSync(join(stateDir(), "human.token"), "utf8").trim()
+  } catch {
+    return false
+  }
+  return human !== "" && human === client.bearer
 }
 
-interface McpAccountDeleted {
-  account: string
-  deleted: boolean
-  revokedTokens: string[]
-}
-
-interface McpTokenRevoked {
-  id: string
-  revoked: boolean
-  profile: string
+/**
+ * Require that the session is the human one.
+ *
+ * The session has to be the human one twice over: it acts as the human
+ * account, and it presents the human credential. The profile says who the
+ * session claims to be, the bearer says what it holds, and both have to say
+ * human before an account or a token may be touched.
+ */
+export function requireHumanSession(client: HubClient): void {
+  if (client.profile !== HUMAN_ACCOUNT) {
+    throw new HubError(
+      "denied",
+      `only the human session may manage accounts and tokens; this session acts as the account ${JSON.stringify(client.profile)}, and an agent account reads and drafts`,
+    )
+  }
+  if (isHumanSession(client)) return
+  throw new HubError(
+    "denied",
+    "only the human session may manage accounts and tokens; an agent reads and drafts",
+  )
 }
 
 /** The tool call dispatch: a tool name plus its arguments to a hub method. */
 export async function callTool(
   client: HubClient,
-  name: string,
+  tool: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  switch (name) {
+  switch (tool) {
     case "wa_status": {
-      // The hub's structured health when it has it. Against an older hub the
-      // legacy status is shaped the way the CLI shapes it, so agents get the
-      // device state and the action a logged-out device needs: wa never
-      // re-pairs on its own.
       const raw = await fetchStatus(client)
       if (asHealth(raw)) return raw
       return shapeStatus(readRawStatus(raw))
@@ -357,13 +541,10 @@ export async function callTool(
       if (!id) throw new HubError("bad_request", "wa_draft_discard needs a draft id")
       return client.call("draft.discard", { id })
     }
-    case "wa_account_list": {
-      // The session's own account is the current one, not the selected one:
-      // a session that acts as an account is not the selection.
-      const collected = await collectAccounts(client, { current: client.profile })
-      return collected.accounts
-    }
+    case "wa_account_list":
     case "wa_account_status": {
+      // One tool, two names: `wa_account_list` with an account named answers
+      // the same question `wa_account_status` answered.
       const collected = await collectAccounts(client, { current: client.profile })
       const only = strArg(args.account)
       if (!only) return collected.accounts
@@ -380,28 +561,26 @@ export async function callTool(
       assertMayActAs(name)
       const previous = resolveAccount(undefined)
       const path = writeDefaultAccount(name)
-      const selected: McpAccountSelection = { account: name, previous, path }
-      return selected
+      return { account: name, previous, path }
     }
-    case "wa_account_create": {
-      const name = strArg(args.account)
-      if (!name) throw new HubError("bad_request", "wa_account_create needs an account")
-      requireHumanSession(client)
-      assertAgentAccount(name)
-      if (args.maySend === true) assertMaySend(name)
-      const profile = createAccountProfile(name, capabilitiesFromArgs(args))
-      const created: McpAccountCreated = { account: name, role: "agent", maySend: false, profile }
-      return created
-    }
+    case "wa_account_create":
     case "wa_account_update": {
-      const name = strArg(args.account)
-      if (!name) throw new HubError("bad_request", "wa_account_update needs an account")
+      // One tool, two names: the create half and the update half of the same
+      // upsert. Which one it is says what the capabilities mean: named
+      // capabilities are the whole profile on a create, and only a change on
+      // an update.
+      const account = strArg(args.account)
+      if (!account) throw new HubError("bad_request", `${tool} needs an account`)
       requireHumanSession(client)
-      assertAgentAccount(name)
-      if (args.maySend === true) assertMaySend(name)
-      const profile = updateAccountProfile(name, capabilitiesFromArgs(args))
-      const updated: McpAccountUpdated = { account: name, updated: true, profile }
-      return updated
+      assertAgentAccount(account)
+      if (args.maySend === true) assertMaySend(account)
+      const caps = capabilitiesFromArgs(args)
+      if (tool === "wa_account_create") {
+        const profile = createAccountProfile(account, caps)
+        return { account, role: "agent", maySend: false, profile }
+      }
+      const profile = updateAccountProfile(account, caps)
+      return { account, updated: true, profile }
     }
     case "wa_account_delete": {
       const name = strArg(args.account)
@@ -417,8 +596,7 @@ export async function callTool(
         await client.call("token.revoke", { id: token.id })
       }
       removeAccountProfile(name)
-      const deleted: McpAccountDeleted = { account: name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
-      return deleted
+      return { account: name, deleted: true, revokedTokens: tokens.map((t) => t.id) }
     }
     case "wa_token_list": {
       return readAgentTokens()
@@ -433,176 +611,102 @@ export async function callTool(
       const known = readAgentTokens().find((t) => t.id === id)
       if (!known) throw new HubError("not_found", `no such token: ${id}`)
       await client.call("token.revoke", { id })
-      const revoked: McpTokenRevoked = { id, revoked: true, profile: known.profile }
-      return revoked
+      return { id, revoked: true, profile: known.profile }
     }
     default:
-      throw new HubError("not_found", `unknown tool ${JSON.stringify(name)}`)
+      throw new HubError("not_found", `unknown tool ${JSON.stringify(tool)}`)
   }
-}
-
-/** The known field names, so an unknown one is not a capability. */
-const FIELDS: string[] = ["text", "time", "sender", "media", "raw_ids"]
-
-function toFields(values: string[]): Field[] {
-  const out: Field[] = []
-  for (const value of values) {
-    if (FIELDS.includes(value)) out.push(value as Field)
-  }
-  return out
-}
-
-/** The capabilities a tool call asked for. */
-function capabilitiesFromArgs(args: Record<string, unknown>): Capabilities {
-  const caps: Capabilities = {}
-  const readChats = strList(args.readChats)
-  if (readChats.length > 0) caps.readChats = readChats
-  const readFields = strList(args.readFields)
-  if (readFields.length > 0) caps.readFields = toFields(readFields)
-  const draftChats = strList(args.draftChats)
-  if (draftChats.length > 0) caps.draftChats = draftChats
-  const readWindow = strArg(args.readWindow)
-  if (readWindow !== undefined) caps.readWindow = readWindow
-  return caps
-}
-
-function strList(value: unknown): string[] {
-  const out: string[] = []
-  if (!Array.isArray(value)) return out
-  const items = value as unknown[]
-  for (const item of items) {
-    if (typeof item === "string" && item.length > 0) out.push(item)
-  }
-  return out
 }
 
 /**
- * Whether this MCP session acts as the human at the keyboard.
+ * A line that was not a JSON-RPC request at all.
  *
- * The hub decides what a token may do, and an agent token can never send. The
- * account and token tools are the human's tools, so the session that calls
- * them has to be the human one, and the client checks it before it touches
- * the configuration.
+ * The envelope goes on the wire (JSON-RPC answers a parse error on id null),
+ * and the session reports the failure in its exit code.
  */
-function isHumanSession(client: HubClient): boolean {
-  let human = ""
-  try {
-    human = readFileSync(join(stateDir(), "human.token"), "utf8").trim()
-  } catch {
-    return false
+class MalformedLine extends Error {
+  envelope: Record<string, unknown>
+
+  constructor(envelope: Record<string, unknown>) {
+    super("malformed request line")
+    this.name = "MalformedLine"
+    this.envelope = envelope
   }
-  return human !== "" && human === client.bearer
 }
 
-function requireHumanSession(client: HubClient): void {
-  // The session has to be the human one twice over: it acts as the human
-  // account, and it presents the human credential. The profile says who the
-  // session claims to be, the bearer says what it holds, and both have to say
-  // human before an account or a token may be touched.
-  if (client.profile !== HUMAN_ACCOUNT) {
-    throw new HubError(
-      "denied",
-      `only the human session may manage accounts and tokens; this session acts as the account ${JSON.stringify(client.profile)}, and an agent account reads and drafts`,
-    )
+/** A pass-through Standard Schema v1: lets every argument through for our own validation. */
+function passthroughSchema(): StandardSchemaV1 {
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "wa",
+      validate: (value: unknown) => ({ value }),
+    },
   }
-  if (isHumanSession(client)) return
-  throw new HubError(
-    "denied",
-    "only the human session may manage accounts and tokens; an agent reads and drafts",
-  )
 }
 
-/** Handle one JSON-RPC request; returns the response object, or null for a notification. */
-export async function handleRequest(
-  client: HubClient,
-  req: JsonRpcRequest,
-): Promise<Record<string, unknown> | null> {
-  const id = req.id
-  if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
-    if (id === undefined || id === null) return null
-    return { jsonrpc: "2.0", id, error: { code: -32600, message: "invalid request" } }
-  }
-  const method = req.method
-  try {
-    if (method === "initialize") {
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          protocolVersion: PROTOCOL_VERSION,
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: SERVER_INFO,
-          instructions:
-            "Read WhatsApp chats and prepare drafts. Drafts are reviewed and sent by the human; " +
-            "there is no send or approve tool. The account and token tools are the human's tools: an " +
-            "agent session is refused when it calls them, and an agent account never sends.",
-        },
-      }
-    }
-    if (method === "notifications/initialized" || method === "notifications/cancelled") {
-      return null
-    }
-    if (method === "ping") {
-      return { jsonrpc: "2.0", id, result: {} }
-    }
-    if (method === "tools/list") {
-      return { jsonrpc: "2.0", id, result: { tools: TOOLS } }
-    }
-    if (method === "tools/call") {
-      const params = (req.params ?? {}) as Record<string, unknown>
-      const name = typeof params.name === "string" ? params.name : ""
-      const args = (params.arguments ?? {}) as Record<string, unknown>
-      if (!name) throw new HubError("bad_request", "tools/call needs a tool name")
-      if (!toolNames().includes(name)) {
-        return {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: true,
-            content: [{ type: "text", text: `unknown tool ${JSON.stringify(name)}` }],
-          },
-        }
-      }
-      try {
-        const value = await callTool(client, name, args)
-        return {
-          jsonrpc: "2.0",
-          id,
-          result: {
+/** Decorate a tools/list result with title, annotations and outputSchema from TOOLS. */
+function decorateToolsList(res: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!res || typeof res !== "object") return res
+  const result = res["result"] as Record<string, unknown> | undefined
+  if (!result || !Array.isArray(result["tools"])) return res
+  const byName = new Map(TOOLS.map((t) => [t.name, t]))
+  const tools = (result["tools"] as Record<string, unknown>[]).map((entry) => {
+    const def = byName.get(entry["name"] as string)
+    if (!def) return entry
+    const out: Record<string, unknown> = { ...entry }
+    out["title"] = def.title
+    if (def.annotations) out["annotations"] = def.annotations
+    if (def.outputSchema) out["outputSchema"] = def.outputSchema
+    return out
+  })
+  return { ...res, result: { ...result, tools } }
+}
+
+/** Build the MCP server with all tools registered. */
+function createServer(client: HubClient): Server {
+  const server = new Server({
+    name: SERVER_INFO.name,
+    version: SERVER_INFO.version,
+    instructions: INSTRUCTIONS,
+    capabilities: { tools: { listChanged: false } },
+  })
+
+  for (const tool of TOOLS) {
+    const name = tool.name
+    server.tool(
+      name,
+      passthroughSchema(),
+      async (input: unknown): Promise<unknown> => {
+        const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
+        try {
+          const value = await callTool(client, name, args)
+          // Return explicit CallToolResult for exact parity with old behavior:
+          // pretty-printed JSON, structuredContent, isError:false
+          return {
             content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
             structuredContent: value,
             isError: false,
-          },
+          }
+        } catch (e) {
+          const err = isHubError(e) ? e : new HubError("internal", e instanceof Error ? e.message : String(e))
+          // Preserve the "code: message" format the old server returned
+          throw new Error(`${err.code}: ${err.message}`)
         }
-      } catch (e) {
-        const err = isHubError(e) ? e : new HubError("internal", e instanceof Error ? e.message : String(e))
-        return {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: true,
-            content: [{ type: "text", text: `${err.code}: ${err.message}` }],
-          },
-        }
-      }
-    }
-    if (id === undefined || id === null) return null
-    return { jsonrpc: "2.0", id, error: { code: -32601, message: `unknown method ${JSON.stringify(method)}` } }
-  } catch (e) {
-    const err = isHubError(e) ? e : new HubError("internal", e instanceof Error ? e.message : String(e))
-    if (id === undefined || id === null) return null
-    return { jsonrpc: "2.0", id, error: { code: -32603, message: err.message } }
+      },
+      {
+        description: tool.description,
+        // Emitter per tool: returns the exact JSON Schema from TOOLS
+        emit: (): JsonSchemaObject => tool.inputSchema as unknown as JsonSchemaObject,
+      },
+    )
   }
+
+  return server
 }
 
-/**
- * The client for the account the session acts as.
- *
- * A session whose account has no credential yet still starts: the hub
- * refuses the calls and the account tools are refused by the profile anyway.
- * Failing to start would hide the reason behind a dead server.
- */
-function sessionClient(profile: string): HubClient {
+/** The client for the account the session acts as. */
+export function sessionClient(profile: string): HubClient {
   try {
     return new HubClient({ profile, surface: "mcp" })
   } catch {
@@ -613,70 +717,156 @@ function sessionClient(profile: string): HubClient {
   }
 }
 
+/** Handle one JSON-RPC request; returns the response object, or null for a notification. */
+export async function handleRequest(
+  client: HubClient,
+  req: { jsonrpc?: string; id?: number | string | null; method?: string; params?: unknown },
+): Promise<Record<string, unknown> | null> {
+  const server = createServer(client)
+
+  const method = typeof req.method === "string" ? req.method : ""
+  const id = req.id ?? null
+
+  // Intercept initialize: wa negotiates the version, the library has one of its own.
+  if (method === "initialize") {
+    const params = (req.params ?? {}) as Record<string, unknown>
+    return {
+      jsonrpc: "2.0",
+      id: id === undefined ? null : id,
+      result: {
+        protocolVersion: negotiateProtocolVersion(params.protocolVersion),
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      },
+    }
+  }
+
+  // Intercept tools/call for unknown names — produce legacy isError result.
+  if (method === "tools/call") {
+    const params = (req.params ?? {}) as Record<string, unknown>
+    const name = typeof params.name === "string" ? params.name : ""
+    if (name && !toolNames().includes(name)) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [{ type: "text", text: `unknown tool ${JSON.stringify(name)}` }],
+        },
+      }
+    }
+  }
+
+  // Delegate to @chttp/mcp Server for everything else.
+  // Our req may have optional jsonrpc/method; the library validates shape.
+  const libReq = req as unknown as JsonRpcRequest
+  const res = await server.handleRequest(libReq)
+  if (method === "tools/list") return decorateToolsList(res as Record<string, unknown> | null)
+  return res as Record<string, unknown> | null
+}
+
 /** Read NDJSON requests from stdin and answer on stdout, until stdin ends. */
-export async function serveStdio(opts: McpOptions = {}): Promise<number> {
-  // The session acts as the account every other path resolves: the flag, then
-  // WA_PROFILE, then the selected account, then the human one. An agent
-  // session therefore never gets the human's powers over the accounts.
+export async function serveStdio(opts: { profile?: string; client?: HubClient; write?: (line: string) => void } = {}): Promise<number> {
   const client = opts.client ?? sessionClient(resolveAccount(opts.profile))
   const write = opts.write ?? ((line: string) => process.stdout.write(line + "\n"))
-  let buffer = ""
+  const server = createServer(client)
+
   let exitCode = 0
-  const decoder = new TextDecoder()
   let inflight = 0
   let stdinEnded = false
   let done: () => void = () => {}
-  const finished = new Promise<void>((resolve) => {
-    done = resolve
-  })
-  const checkDone = () => {
-    if (stdinEnded && inflight === 0) done()
-  }
-  const respond = (res: Record<string, unknown> | null) => {
-    if (res) write(JSON.stringify(res))
-  }
-  const handleLine = (line: string) => {
+  const finished = new Promise<void>((resolve) => { done = resolve })
+
+  const settle = () => { if (stdinEnded && inflight === 0) done() }
+
+  const rl = createInterface({ input: process.stdin, terminal: false })
+
+  rl.on("line", (line: string) => {
     const trimmed = line.trim()
     if (!trimmed) return
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }))
-      return
-    }
-    if (!parsed || typeof parsed !== "object") return
     inflight++
-    void handleRequest(client, parsed as JsonRpcRequest)
-      .then(respond)
-      .catch(() => {})
-      .finally(() => {
-        inflight--
-        checkDone()
+    void dispatchLine(server, trimmed)
+      .then((res) => {
+        if (res) write(JSON.stringify(res))
       })
-  }
-  process.stdin.on("data", (chunk: Uint8Array) => {
-    buffer += decoder.decode(chunk, { stream: true })
-    let nl = buffer.indexOf("\n")
-    while (nl >= 0) {
-      const line = buffer.slice(0, nl)
-      buffer = buffer.slice(nl + 1)
-      handleLine(line)
-      nl = buffer.indexOf("\n")
-    }
+      .catch((e) => {
+        if (e instanceof MalformedLine) {
+          // The envelope answers the malformed line; the exit code says the
+          // exchange failed.
+          write(JSON.stringify(e.envelope))
+          exitCode = 1
+          return
+        }
+        exitCode = 1
+        process.stderr.write(`wa mcp: internal error: ${e instanceof Error ? e.message : String(e)}\n`)
+      })
+      .finally(() => { inflight--; settle() })
   })
-  process.stdin.on("end", () => {
-    if (buffer.trim()) handleLine(buffer)
+
+  rl.on("close", () => {
     stdinEnded = true
-    checkDone()
+    settle()
   })
-  process.stdin.on("error", () => {
-    stdinEnded = true
-    checkDone()
-  })
+
   await finished
   client.close()
   return exitCode
+}
+
+/** Parse and dispatch a single line; returns the JSON-RPC response or null. */
+async function dispatchLine(
+  server: Server,
+  line: string,
+): Promise<Record<string, unknown> | null> {
+  let req: JsonRpcRequest
+  try {
+    req = parseBody(line)
+  } catch (e) {
+    // A malformed line is answered on id null (JSON-RPC 5) and it is a
+    // failure of the exchange, not of one tool: the session reports it in
+    // its exit code.
+    throw new MalformedLine(errorFor(null, e) as unknown as Record<string, unknown>)
+  }
+
+  // Notifications are never answered.
+  if (isNotification(req)) return null
+
+  // Intercept initialize for wa's protocol version.
+  if (req.method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id: requestId(req),
+      result: {
+        protocolVersion: negotiateProtocolVersion(
+          (req.params ?? {})["protocolVersion"] as string | undefined
+        ),
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      },
+    }
+  }
+
+  // Intercept tools/call for unknown names — produce legacy isError result.
+  if (req.method === "tools/call") {
+    const params = (req.params ?? {}) as Record<string, unknown>
+    const name = typeof params.name === "string" ? params.name : ""
+    if (name && !toolNames().includes(name)) {
+      return {
+        jsonrpc: "2.0",
+        id: requestId(req),
+        result: {
+          isError: true,
+          content: [{ type: "text", text: `unknown tool ${JSON.stringify(name)}` }],
+        },
+      }
+    }
+  }
+
+  const res = await server.handleRequest(req)
+  if (req.method === "tools/list") return decorateToolsList(res as Record<string, unknown> | null)
+  return res as Record<string, unknown> | null
 }
 
 /** The `wa mcp` entry point. */

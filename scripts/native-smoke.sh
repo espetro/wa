@@ -28,7 +28,9 @@ export WA_SESSION_DB="$WORK/state/session.db"
 export WA_AUTOSTART="0"
 
 echo "==> help"
-"$BIN" --help | grep -q "wa — WhatsApp hub client"
+# The help is generated from the command table, so the assertion is on the
+# description it carries, not on a hand-written header line.
+"$BIN" --help | grep -q "WhatsApp hub client"
 
 echo "==> sidecar stopped"
 if "$BIN" sidecar status >/dev/null 2>&1; then

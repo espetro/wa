@@ -115,6 +115,8 @@ export interface StatusReply {
   paired?: boolean
   /** The link state: linked, was_linked, never_linked or unknown. */
   link_state: LinkStateKind
+  /** The number of groups in the directory, when the sidecar has one. */
+  groupCount?: number
 }
 
 export class HubError extends Error {
@@ -683,6 +685,16 @@ export class Daemon {
         return this.mHealth(ctx)
       case "chats":
         return this.mChats(ctx, params)
+      case "groups":
+        return this.mGroups(ctx, params)
+      case "group.info":
+        return this.mGroupInfo(ctx, params)
+      case "group.participants":
+        return this.mGroupParticipants(ctx, params)
+      case "snapshot.export":
+        return this.mSnapshotExport(ctx, params)
+      case "snapshot.import":
+        return this.mSnapshotImport(ctx, params)
       case "read":
         return this.mRead(ctx, params)
       case "search":
@@ -838,6 +850,18 @@ export class Daemon {
       paired,
       link_state: link.kind,
     }
+    // The directory counts, read from the new store tables, so a surface
+    // that only asks for the status learns how much the directory holds.
+    // A sidecar without a directory simply has none.
+    const net = this.requireNet()
+    if (net.groups) {
+      try {
+        const groups = await this.netCall(() => net.groups!({ limit: 1000 }))
+        out.groupCount = groups.length
+      } catch {
+        // The directory is not readable: the status stays without the count.
+      }
+    }
     return out
   }
 
@@ -942,6 +966,90 @@ export class Daemon {
       }
     }
     return out
+  }
+
+  /**
+   * The groups the account may see.
+   *
+   * The group directory is metadata about who is in which group, not
+   * message content, so an agent account that may read no chat at all
+   * still gets the group list: the list says which groups exist, not what
+   * was said in them. The group id is aliased for an agent account, so the
+   * same aliasing as the chat list applies.
+   */
+  private async mGroups(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.groups) throw new HubError("unavailable", "the network adapter has no group directory")
+    const limit = typeof params.limit === "number" ? params.limit : undefined
+    const groups = await this.netCall(() => net.groups!(limit !== undefined ? { limit } : undefined))
+    if (ctx.isHuman) return groups
+    return groups.map((g) => ({
+      jid: this.alias(g.jid),
+      name: g.name,
+      topic: g.topic,
+      owner: g.owner,
+      createdAt: g.createdAt,
+      updatedAt: g.updatedAt,
+      participantCount: g.participantCount,
+      communityJid: g.communityJid,
+      isCommunity: g.isCommunity,
+    }))
+  }
+
+  /**
+   * One group and its members.
+   *
+   * The group is resolved by its JID or by its name, the same way a chat
+   * is, so `wa group info "Book Club"` works like `wa read "Book Club"`.
+   */
+  private async mGroupInfo(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.groupInfo) throw new HubError("unavailable", "the network adapter has no group info")
+    const group = await this.resolveChat(ctx, params.group)
+    const info = await this.netCall(() => net.groupInfo!(group.id))
+    if (ctx.isHuman) return info
+    return {
+      group: {
+        jid: this.alias(info.group.jid),
+        name: info.group.name,
+        topic: info.group.topic,
+        owner: info.group.owner,
+        createdAt: info.group.createdAt,
+        updatedAt: info.group.updatedAt,
+        participantCount: info.group.participantCount,
+        communityJid: info.group.communityJid,
+        isCommunity: info.group.isCommunity,
+      },
+      participants: info.participants.map((p) => ({
+        group: p.group,
+        contact: this.alias(p.contact),
+        role: p.role,
+        addedAt: p.addedAt,
+        name: p.name,
+      })),
+    }
+  }
+
+  /**
+   * The members of one group.
+   *
+   * The membership is metadata about the people in a group, not the
+   * messages they sent, so it is not gated on the read capabilities the way
+   * the messages are.
+   */
+  private async mGroupParticipants(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.groupParticipants) throw new HubError("unavailable", "the network adapter has no group participants")
+    const group = await this.resolveChat(ctx, params.group)
+    const parts = await this.netCall(() => net.groupParticipants!(group.id))
+    if (ctx.isHuman) return parts
+    return parts.map((p) => ({
+      group: p.group,
+      contact: this.alias(p.contact),
+      role: p.role,
+      addedAt: p.addedAt,
+      name: p.name,
+    }))
   }
 
   private async mRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
@@ -1202,6 +1310,33 @@ export class Daemon {
     return { surface: ctx.surface, mode }
   }
 
+  /**
+   * The snapshot export.
+   *
+   * Only the human may export: the snapshot carries every conversation,
+   * not only the ones an agent may read.
+   */
+  private async mSnapshotExport(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const net = this.requireNet()
+    if (!net.snapshotExport) throw new HubError("unavailable", "the network adapter has no snapshot export")
+    const out = typeof params.out === "string" ? params.out : undefined
+    return this.netCall(() => net.snapshotExport!({ out }))
+  }
+
+  /**
+   * The snapshot import.
+   *
+   * Only the human may import: the snapshot overwrites the store.
+   */
+  private async mSnapshotImport(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const net = this.requireNet()
+    if (!net.snapshotImport) throw new HubError("unavailable", "the network adapter has no snapshot import")
+    const dir = typeof params.dir === "string" ? params.dir : undefined
+    return this.netCall(() => net.snapshotImport!({ dir }))
+  }
+
   /** Shape a queue item for the wire, aliasing the chat for agents. */
   private outQueueItem(ctx: ClientCtx, item: QueueItem): unknown {
     if (ctx.isHuman) return item
@@ -1254,9 +1389,25 @@ export class Daemon {
     return { ok: true }
   }
 
-  private mProfilesList(_ctx: ClientCtx): unknown {
-    this.requireHuman(_ctx)
+  /**
+   * The profiles, with what each of them may see.
+   *
+   * The read capabilities come from the profile configuration. The group
+   * count comes from the directory store tables, so a surface that lists the
+   * accounts also learns how much of the directory each account can reach.
+   */
+  private async mProfilesList(ctx: ClientCtx): Promise<unknown> {
+    this.requireHuman(ctx)
     const out: unknown[] = []
+    const net = this.net
+    let groups: unknown[] | null = null
+    if (net?.groups) {
+      try {
+        groups = await this.netCall(() => net.groups!({ limit: 1000 }))
+      } catch {
+        // The directory is not readable: the profiles list stays without it.
+      }
+    }
     for (const name of Object.keys(this.rawProfiles)) {
       const p = this.profileFor(name)
       out.push({
@@ -1265,6 +1416,13 @@ export class Daemon {
         readWindowDays: p.readWindowDays,
         readFields: p.readFields,
         draftChats: p.draftChats,
+        // The number of groups this profile may reach. A profile that reads
+        // no chat reaches no group; one that reads everything reaches them
+        // all.
+        groupCount: groups === null ? undefined : groups.filter((g) => {
+          const group = g as { jid?: string; name?: string }
+          return canRead(p, { id: group.jid ?? "", name: group.name ?? "" })
+        }).length,
       })
     }
     return out

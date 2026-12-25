@@ -167,7 +167,9 @@ export async function runAccountCommand(args: string[], flags: AccountFlags): Pr
     case "delete":
       return deleteAccount(args[1], flags)
     case "status":
-      return listAccounts(flags, args.slice(1), true)
+      // The account name is optional: without one the status of every
+      // account is reported.
+      return listAccounts(flags, args.slice(1).filter((a): a is string => typeof a === "string" && a.length > 0), true)
     default:
       process.stderr.write(USAGE)
       return 2

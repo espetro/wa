@@ -33,7 +33,9 @@
     "top": "Anfang",
     "up": "nach oben",
     "health": "Client-Zustand und Diagnose",
-    "accounts": "die Konten und die, als der du handelst"
+    "accounts": "die Konten und die, als der du handelst",
+    "directory": "the directory: contacts, groups, communities",
+    "directory_tab": "next directory tab"
   },
   "composer": {
     "compose": "schreiben",
@@ -228,5 +230,14 @@
     "switchHint": "enter wechseln \u00b7 esc schlie\u00dfen",
     "switched": "das Standardkonto ist jetzt {account}",
     "token": "Token"
+  },
+  "directory": {
+    "title": "directory",
+    "titleContacts": "contacts",
+    "titleGroups": "groups",
+    "titleCommunities": "communities",
+    "loading": "loading",
+    "empty": "no entries",
+    "participants": "participants"
   }
 }
