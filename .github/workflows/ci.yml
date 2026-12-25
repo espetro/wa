@@ -613,6 +613,23 @@ jobs:
           # and the npm tree is islanded again.
           export SCRIPTC_RUNTIME_PACK="$(pwd -W)/packs/win32-x64-msvc/package"
           scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
+
+      # The build above fails with SC1090 at the @chttp/mcp import sites on
+      # the Windows host: the npm packages are islanded instead of compiled
+      # statically, and the island's bindings have no lowering. The same tree
+      # compiles them statically on macOS and Linux. This step asks the
+      # compiler WHY each package is refused on this host, so the upstream
+      # issue carries the reason instead of a guess. The report names the
+      # refusal for every package it judges.
+      - name: Report why the npm packages are islanded on Windows
+        shell: bash
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cd hub
+          scriptc coverage src/cli/main.ts 2>&1 || true
+
       - name: Run the smoke test against wa.exe
         shell: bash
         timeout-minutes: 10
