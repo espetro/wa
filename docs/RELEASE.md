@@ -25,14 +25,14 @@ git push origin v0.1.0
    - `linux-arm64-gnu`
    The `linux-x64-gnu` and `linux-x64-musl` binaries run `scripts/native-smoke.sh` on the build runner; `linux-arm64-gnu` is format-checked with `file`.
 3. `darwin-binaries`: builds `darwin-arm64` natively on a `macos-15` (Apple Silicon) runner and runs `scripts/native-smoke.sh` against it, then cross-compiles `darwin-x64` (Intel) from the same runner with a `file` format check. The `darwin-arm64` asset attached to the release is the exact native binary that passed the smoke battery.
-4. `windows-binaries`: builds `wa.exe` natively on `windows-latest` with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.5.2 and zig 0.16.0, runs `scripts/windows-smoke.sh` against it, and packages it into `wa-<version>-windows-x64.zip`, which has to hold exactly `wa.exe` and nothing else.
-5. `release`: runs once all build jobs pass:
+4. `windows-binaries`: builds `wa.exe` natively on `windows-latest` with pinned Node 24, pnpm 12.16.1, Go 1.26.0, scriptc 0.6.0 and zig 0.16.0, runs `scripts/windows-smoke.sh` against it, and packages it into `wa-<version>-windows-x64.zip`, which has to hold exactly `wa.exe` and nothing else. This job is best-effort: a failure here does not gate a release. The Windows binary is not the artifact most people run, and the blocker is a scriptc lowering limitation on the Windows target, not a defect in this tree.
+5. `release`: runs once the Linux and macOS build jobs pass. It does not wait for the Windows job, which is best-effort:
    - Confirms exactly five `wa-<version>-<target>` binaries were produced.
    - Packages each binary into `wa-<version>-<target>.tar.gz` containing a single `wa` file stored with mode `0755` (`scripts/package-release-assets.sh`). The raw binaries stay in `dist/` and are never attached.
-   - Stages exactly seven published assets in `release/`: the five tarballs, the Windows zip, and a `SHA256SUMS` manifest that covers exactly those six archives. The installers live in the repo and are not published assets, so they are not staged. The job asserts the staged set is exactly those seven files and verifies `SHA256SUMS` with `sha256sum -c`.
+   - Stages the published assets in `release/`: the five tarballs, the Windows zip when the Windows job produced one, and a `SHA256SUMS` manifest that covers exactly those archives. The installers live in the repo and are not published assets, so they are not staged. The job asserts the staged set is exactly those files and verifies `SHA256SUMS` with `sha256sum -c`.
    - Asserts every tarball stores an executable `wa` (`scripts/verify-release-tarball.sh`), and extracts and runs the two `linux-x64` tarballs on the runner. The `darwin-arm64` tarball is packaged and run on the `macos-15` runner, because that is the only place the darwin binary can execute.
    - Validates the repo's own `install.sh` with `sh -n`, `shellcheck`, and a local HTTP fixture served from `release/` (`--download-only`, re-verification of the downloaded archive against `SHA256SUMS`, plus rejection of an invalid `--libc`). The installer is not attached to the release, so the fixture is what proves the published bytes are the reviewed ones.
-   - Attaches `SHA256SUMS`, the five `wa-*.tar.gz` tarballs and `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary, no per-asset `.sha256` file and no installer is published.
+   - Attaches `SHA256SUMS`, the five `wa-*.tar.gz` tarballs and, when it exists, `wa-<version>-windows-x64.zip` to the GitHub Release using `GITHUB_TOKEN`. No raw binary, no per-asset `.sha256` file and no installer is published.
 
 The `ci` workflow also runs a `baked version matches the declared version` job on every pull request and on every push to the release branches. It builds the linux-x64 binary the way a developer builds it, without `WA_VERSION`, so the version comes from the `VERSION` file at the root, and it asserts that `wa version` prints exactly `wa <that version>`. The release workflow asserts the same thing with the same script (`scripts/assert-baked-version.sh`), against the tag. One script, one comparison, in both places.
 
@@ -74,3 +74,9 @@ To test `install.sh` against staged artifacts without publishing, serve the stag
 ## What is not shipped
 
 Only x64 is built for Windows. Windows on ARM runs the x64 binary through emulation, and that path is not tested. The Windows TUI has not been run on a Windows console, and no test pairs a phone on Windows.
+
+## The platform builds are best-effort
+
+The Linux and macOS builds gate a release: a binary that fails its native smoke battery never reaches the GitHub Release. The Windows build does not. It runs on every tag and its log names the blocker, but a failure there does not stop a release, and a release can be cut without the Windows archive.
+
+The reason is the state of the port rather than a defect in the tree. Windows on ARM is not built at all, and the x64 build is blocked by a scriptc lowering limitation on the Windows target.
