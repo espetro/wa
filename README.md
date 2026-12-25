@@ -34,7 +34,7 @@ The script detects your OS, CPU, and libc, downloads the `.tar.gz` archive, veri
 curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.1/install.sh | sh -s -- --version 0.6.1 --install-dir ~/.local/bin
 ```
 
-Every release publishes exactly seven assets: the five `.tar.gz` archives for the macOS and Linux targets, one `windows-x64.zip` for Windows, and one `SHA256SUMS` manifest covering the six archives. The installers live in the repo and are linked here; they download the archives from the release.
+Every release publishes the four `.tar.gz` archives for the macOS and Linux targets and one `SHA256SUMS` manifest covering them. The Windows build is best-effort: when the Windows job succeeds, its `windows-x64.zip` is added to the set and to the manifest. The installers live in the repo and are linked here; they download the archives from the release.
 
 ### Windows (`install.ps1`)
 

@@ -100,7 +100,7 @@ The script checks that `wsl.exe` and a ready Linux distribution exist, maps the 
 
 ## Manual install and checksum verification
 
-Every release carries one `SHA256SUMS` manifest covering the five published tarballs and the Windows zip. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
+Every release carries one `SHA256SUMS` manifest covering the published archives: the four tarballs, and the Windows zip when the best-effort Windows job produced one. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
 
 ```sh
 curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.1/wa-0.6.1-linux-x64-musl.tar.gz

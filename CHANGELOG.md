@@ -4,15 +4,15 @@ All notable changes to `wa` are recorded here.
 
 ## 0.6.1 (2026-12-25)
 
-The release that ships the Windows binary and drops the Intel Mac build.
-
-### Added
-
-- The Windows x64 binary is built and shipped on every release. The release workflow fetches the scriptc runtime pack for the Windows target from npm, so the build compiles the whole tree statically and the Windows job gates the release the way the Linux and macOS jobs do.
+The release that drops the Intel Mac build and keeps the Windows build best-effort.
 
 ### Changed
 
 - macOS is arm64 only. The `darwin-x64` asset is gone: an Intel Mac runs the `darwin-arm64` binary under Rosetta 2, so a separate Intel build is no longer shipped. `install.sh` picks the arm64 archive on an Intel Mac automatically.
+
+### Windows
+
+- The release workflow fetches the scriptc runtime pack for the Windows target from npm (`@scriptc/runtime-win32-x64-msvc`), so the build has the pack it needs to link. The Windows job is best-effort and does not gate the release: a scriptc frontend limitation on the Windows host islands `@chttp/mcp`, `@cutils/cli` and `uqr` and the build fails with SC1090 at the import sites, which is a compiler diagnostic and not a defect in this tree. A release can publish without the Windows archive, and the published set is the assets that exist.
 
 ## 0.6.0 (2026-12-24)
 
