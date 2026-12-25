@@ -2,6 +2,18 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.6.1 (2026-12-25)
+
+The release that ships the Windows binary and drops the Intel Mac build.
+
+### Added
+
+- The Windows x64 binary is built and shipped on every release. The release workflow fetches the scriptc runtime pack for the Windows target from npm, so the build compiles the whole tree statically and the Windows job gates the release the way the Linux and macOS jobs do.
+
+### Changed
+
+- macOS is arm64 only. The `darwin-x64` asset is gone: an Intel Mac runs the `darwin-arm64` binary under Rosetta 2, so a separate Intel build is no longer shipped. `install.sh` picks the arm64 archive on an Intel Mac automatically.
+
 ## 0.6.0 (2026-12-24)
 
 The release that makes the directory a surface. Contacts, groups and communities are readable without a live session, and the tool surface an agent sees is twelve tools instead of fifteen.

@@ -311,7 +311,7 @@ jobs:
           dist="$RUNNER_TEMP/dist"
           release="$RUNNER_TEMP/release"
           mkdir -p "$dist"
-          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+          for target in darwin-arm64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             printf '#!/bin/sh\necho "wa - WhatsApp hub client"\n' > "$dist/wa-$version-$target"
             # the staged binary arrives without an executable bit, exactly
             # like the artifact the release job downloads
@@ -332,22 +332,22 @@ jobs:
           version=0.1.0
           release="$RUNNER_TEMP/release"
           expected="SHA256SUMS"
-          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+          for target in darwin-arm64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-$version-$target.tar.gz"
           done
           expected="$expected wa-$version-windows-x64.zip"
           actual="$(cd "$release" && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
-            echo "::error::the staged release set is not the expected seven assets"
+            echo "::error::the staged release set is not the expected six assets"
             echo "expected: $want"
             echo "actual:   $actual"
             exit 1
           fi
           # the manifest covers exactly the archives and nothing else
           lines="$(wc -l < "$release/SHA256SUMS" | tr -d ' ')"
-          if [ "$lines" -ne 6 ]; then
-            echo "::error::SHA256SUMS has $lines entries, expected 6"
+          if [ "$lines" -ne 5 ]; then
+            echo "::error::SHA256SUMS has $lines entries, expected 5"
             cat "$release/SHA256SUMS"
             exit 1
           fi
@@ -357,7 +357,7 @@ jobs:
         run: |
           set -euo pipefail
           version=0.1.0
-          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+          for target in darwin-arm64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             scripts/verify-release-tarball.sh "$RUNNER_TEMP/release/wa-$version-$target.tar.gz"
           done
 
@@ -573,6 +573,21 @@ jobs:
       - name: Install dependencies
         working-directory: hub
         run: pnpm install --frozen-lockfile
+      # The scriptc runtime pack for the Windows target is not shipped with
+      # the compiler: scriptc only carries the pack for its own platform. The
+      # pack is the precompiled runtime that the hub links against, so
+      # without it scriptc treats every npm package as an opaque Node
+      # island and reports SC1090 at the import sites in the consumer.
+      - name: Fetch the scriptc runtime pack for win32-x64-msvc
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          mkdir -p packs
+          curl -fsSL -o "packs/win32-x64-msvc.tgz" \
+            "https://registry.npmjs.org/@scriptc/runtime-win32-x64-msvc/-/runtime-win32-x64-msvc-${SCRIPTC_VERSION}.tgz"
+          mkdir -p "packs/win32-x64-msvc"
+          tar -xzf "packs/win32-x64-msvc.tgz" -C "packs/win32-x64-msvc"
       - name: Vet the Go sidecar on Windows
         working-directory: sidecar
         timeout-minutes: 10
@@ -585,7 +600,8 @@ jobs:
         shell: bash
         timeout-minutes: 20
         env:
-          SCRIPTC_TARGET: x86_64-windows-gnu
+          SCRIPTC_RUNTIME_PACK: "$PWD/packs/win32-x64-msvc/package"
+          SCRIPTC_TARGET: x86_64-pc-windows-msvc
         run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
       - name: Run the smoke test against wa.exe
         shell: bash

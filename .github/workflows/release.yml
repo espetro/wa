@@ -181,7 +181,7 @@ jobs:
 
   # macOS binaries are built on an Apple Silicon runner. The darwin-arm64
   # binary that ships is the exact native binary that passes native-smoke.sh;
-  # darwin-x64 is cross-compiled from the same runner and format-checked.
+  # darwin-arm64 is the only macOS target; arm64 native on Apple Silicon, and the only macOS asset shipped in releases.
   darwin-binaries:
     name: build and smoke darwin binaries
     needs: gate
@@ -231,14 +231,6 @@ jobs:
           sudo ln -sf /opt/scriptc/bin/scriptc /usr/local/bin/scriptc
           scriptc --version
 
-      - name: Fetch the scriptc runtime pack for darwin-x64
-        run: |
-          set -euo pipefail
-          mkdir -p packs/darwin-x64
-          curl -fsSL -o packs/darwin-x64.tgz \
-            "https://registry.npmjs.org/@scriptc/runtime-darwin-x64/-/runtime-darwin-x64-${SCRIPTC_VERSION}.tgz"
-          tar -xzf packs/darwin-x64.tgz -C packs/darwin-x64
-
       - name: Install dependencies
         working-directory: hub
         run: pnpm install --frozen-lockfile
@@ -257,20 +249,11 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           bash scripts/native-smoke.sh "./dist/wa-${VERSION}-darwin-arm64"
 
-      - name: Build darwin-x64 (cross-compiled)
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          SCRIPTC_RUNTIME_PACK="$PWD/packs/darwin-x64/package" \
-            scripts/build.sh --target x86_64-apple-macosx14.0.0 --goos darwin --goarch amd64 \
-            -o "dist/wa-${VERSION}-darwin-x64"
-
       - name: Verify the binary formats
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           file "dist/wa-${VERSION}-darwin-arm64" > /tmp/f3
-          file "dist/wa-${VERSION}-darwin-x64" > /tmp/f4
           grep -q "Mach-O.*arm64" /tmp/f3
-          grep -q "Mach-O.*x86_64" /tmp/f4
 
       # The tarball is what mise and the manual install consume, so the
       # stored mode and the extracted binary are checked on the platform the
@@ -280,7 +263,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          for target in darwin-arm64 darwin-x64; do
+          for target in darwin-arm64; do
             tarball="$RUNNER_TEMP/wa-${VERSION}-${target}.tar.gz"
             scripts/package-tarball.sh "dist/wa-${VERSION}-${target}" "$tarball"
             scripts/verify-release-tarball.sh "$tarball"
@@ -303,18 +286,19 @@ jobs:
   # The archive that ships is a zip with exactly wa.exe in it, and the binary
   # inside it is the exact one that passes the Windows smoke battery.
   #
-  # The job is best-effort: it does not gate the release, and a release that
-  # ships without the Windows archive still publishes. The Windows port is a
-  # port in progress, and its blocker is a scriptc lowering limitation on the
-  # Windows target, not a defect in this tree. The job still runs, and its
-  # log still names the blocker, so the port is tracked without holding a
-  # release hostage.
+  # The job gates the release: the archive that ships is the exact binary the
+  # Windows smoke battery proved on windows-latest.
+  #
+  # The scriptc runtime pack for the Windows target is not shipped with the
+  # compiler: scriptc only carries the pack for its own platform. Without the
+  # pack the whole npm tree is islanded and the build fails with SC1090 at
+  # the import sites in the consumer, which is a compiler diagnostic about a
+  # missing pack and not a defect in this tree.
   windows-binaries:
     name: build and smoke windows binaries
     needs: gate
     runs-on: windows-latest
     timeout-minutes: 40
-    continue-on-error: true
     env:
       # The scriptc runtime pack for Windows is built with zig 0.16.0 (clang
       # 21.1.0), and the pack's objects are linked by the local zig. A zig with
@@ -387,11 +371,22 @@ jobs:
         working-directory: hub
         run: pnpm install --frozen-lockfile
 
+      - name: Fetch the scriptc runtime pack for win32-x64-msvc
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packs
+          curl -fsSL -o "packs/win32-x64-msvc.tgz" \
+            "https://registry.npmjs.org/@scriptc/runtime-win32-x64-msvc/-/runtime-win32-x64-msvc-${SCRIPTC_VERSION}.tgz"
+          mkdir -p "packs/win32-x64-msvc"
+          tar -xzf "packs/win32-x64-msvc.tgz" -C "packs/win32-x64-msvc"
+
       - name: Build wa.exe
         shell: bash
         timeout-minutes: 20
         env:
-          SCRIPTC_TARGET: x86_64-windows-gnu
+          SCRIPTC_RUNTIME_PACK: "$PWD/packs/win32-x64-msvc/package"
+          SCRIPTC_TARGET: x86_64-pc-windows-msvc
         run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
 
       - name: Smoke-test wa.exe
@@ -427,15 +422,14 @@ jobs:
           path: dist/wa-${{ env.VERSION }}-windows-x64.zip
           if-no-files-found: error
 
-  # The Linux and macOS build jobs gate the release: a binary that fails its
-  # native smoke battery never reaches the GitHub Release. The Windows job is
-  # best-effort and does not gate, so the release step has to cope with the
-  # Windows archive being absent: the published set is the assets that exist,
-  # and the Windows installer reports the missing archive when it is asked for
-  # one.
+  # The Linux, macOS and Windows build jobs gate the release: a binary that
+  # fails its native smoke battery never reaches the GitHub Release. The
+  # Windows job builds natively on windows-latest and runs the same smoke
+  # script the CI workflow runs on every push, so the archive the release
+  # ships is the exact binary the smoke battery proved.
   release:
     name: attach to the GitHub Release
-    needs: [gate, linux-binaries, darwin-binaries]
+    needs: [gate, linux-binaries, darwin-binaries, windows-binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -458,7 +452,7 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           # The script stores every tarball with a single `wa` at mode 0755
-          # and stages exactly the seven published assets in release/. The
+          # and stages exactly the six published assets in release/. The
           # staged binaries come out of download-artifact without an
           # executable bit, and mise extracts the stored mode as it is, so
           # the mode has to be set before tarring. The raw binaries stay in
@@ -470,16 +464,14 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          # The Windows archive is optional: the Windows build job is
-          # best-effort and may not have produced it. The published set is the
-          # five tarballs, the manifest, and the Windows zip when there is one.
+          # The Windows job gates this job, so the Windows archive is always
+          # there. The published set is the four tarballs, the manifest and
+          # the Windows zip: six assets.
           expected="SHA256SUMS"
-          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+          for target in darwin-arm64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             expected="$expected wa-${VERSION}-${target}.tar.gz"
           done
-          if [ -f "release/wa-${VERSION}-windows-x64.zip" ]; then
-            expected="$expected wa-${VERSION}-windows-x64.zip"
-          fi
+          expected="$expected wa-${VERSION}-windows-x64.zip"
           actual="$(cd release && ls -1 | sort | tr '\n' ' ')"
           want="$(printf '%s\n' $expected | sort | tr '\n' ' ')"
           if [ "$actual" != "$want" ]; then
@@ -494,7 +486,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          for target in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
+          for target in darwin-arm64 linux-arm64-gnu linux-x64-gnu linux-x64-musl; do
             scripts/verify-release-tarball.sh "release/wa-${VERSION}-${target}.tar.gz"
           done
 
@@ -614,7 +606,6 @@ jobs:
             release/SHA256SUMS
             release/wa-${{ env.VERSION }}-windows-x64.zip
             release/wa-${{ env.VERSION }}-darwin-arm64.tar.gz
-            release/wa-${{ env.VERSION }}-darwin-x64.tar.gz
             release/wa-${{ env.VERSION }}-linux-arm64-gnu.tar.gz
             release/wa-${{ env.VERSION }}-linux-x64-gnu.tar.gz
             release/wa-${{ env.VERSION }}-linux-x64-musl.tar.gz

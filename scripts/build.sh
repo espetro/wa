@@ -51,6 +51,11 @@ if [ -z "$TARGET" ]; then
     darwin-amd64) TARGET="x86_64-apple-macosx14.0.0" ;;
     linux-amd64) TARGET="x86_64-unknown-linux-gnu" ;;
     linux-arm64) TARGET="aarch64-unknown-linux-gnu" ;;
+    # The Windows runtime pack is built for the MSVC triple, and scriptc
+    # picks the pack by the triple it is asked for. A gnu triple has no
+    # pack, so the whole npm tree is islanded and the build fails with
+    # SC1090 at the import sites.
+    windows-amd64) TARGET="x86_64-pc-windows-msvc" ;;
   esac
 fi
 

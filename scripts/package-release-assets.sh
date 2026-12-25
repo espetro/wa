@@ -7,9 +7,13 @@
 # installer downloads the archive. The installers live in the repo and are
 # linked from the README; they are not published as release assets.
 #
+# The published set is four tarballs (linux-x64-gnu, linux-x64-musl,
+# linux-arm64-gnu, darwin-arm64), the Windows zip and the manifest. macOS is
+# arm64 only: an Intel Mac runs the arm64 binary under Rosetta 2.
+#
 # The Windows archive is optional. The Windows build job is best-effort: it
 # does not gate the release, so a release can be cut without it. When the
-# archive is absent the published set is the five tarballs and the manifest,
+# archive is absent the published set is the four tarballs and the manifest,
 # and the installers that want the Windows archive report that it is missing.
 #
 # Every tarball holds a single `wa` at its root with mode 0755. The mode
@@ -59,8 +63,8 @@ for f in "wa-${version}-"*; do
   [ "$f" = "$windows_zip" ] && continue
   assets+=("$f")
 done
-if [ "${#assets[@]}" -ne 5 ]; then
-  echo "::error::expected 5 release binaries, found ${#assets[@]}" >&2
+if [ "${#assets[@]}" -ne 4 ]; then
+  echo "::error::expected 4 release binaries, found ${#assets[@]}" >&2
   printf '%s\n' "${assets[@]}" >&2
   exit 1
 fi
@@ -107,14 +111,14 @@ else
 fi
 
 tarballs=(wa-*.tar.gz)
-if [ "${#tarballs[@]}" -ne 5 ]; then
-  echo "::error::expected 5 release tarballs, found ${#tarballs[@]}" >&2
+if [ "${#tarballs[@]}" -ne 4 ]; then
+  echo "::error::expected 4 release tarballs, found ${#tarballs[@]}" >&2
   printf '%s\n' "${tarballs[@]}" >&2
   exit 1
 fi
 manifest_lines="$(wc -l < SHA256SUMS | tr -d ' ')"
-expected_lines=5
-[ "$have_windows" -eq 1 ] && expected_lines=6
+expected_lines=4
+[ "$have_windows" -eq 1 ] && expected_lines=5
 if [ "$manifest_lines" -ne "$expected_lines" ]; then
   echo "::error::expected SHA256SUMS to list $expected_lines archives, found $manifest_lines" >&2
   exit 1
@@ -133,20 +137,20 @@ if [ "$have_windows" -eq 1 ]; then
     exit 1
   }
 fi
-# The published set is the five tarballs, the Windows zip when there is one,
+# The published set is the four tarballs, the Windows zip when there is one,
 # and the manifest. The attach step uploads this directory, so a leftover file
 # here would ship an extra asset.
 all=(*)
-expected_assets=6
-[ "$have_windows" -eq 1 ] && expected_assets=7
+expected_assets=5
+[ "$have_windows" -eq 1 ] && expected_assets=6
 if [ "${#all[@]}" -ne "$expected_assets" ]; then
-  echo "::error::expected $expected_assets release assets (5 tarballs, the windows zip, SHA256SUMS), found ${#all[@]}" >&2
+  echo "::error::expected $expected_assets release assets (4 tarballs, the windows zip, SHA256SUMS), found ${#all[@]}" >&2
   printf '%s\n' "${all[@]}" >&2
   exit 1
 fi
 wa_files=(wa-*)
-expected_wa=5
-[ "$have_windows" -eq 1 ] && expected_wa=6
+expected_wa=4
+[ "$have_windows" -eq 1 ] && expected_wa=5
 if [ "${#wa_files[@]}" -ne "$expected_wa" ]; then
   echo "::error::expected $expected_wa wa-* assets, found ${#wa_files[@]}" >&2
   printf '%s\n' "${wa_files[@]}" >&2

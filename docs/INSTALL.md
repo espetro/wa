@@ -6,8 +6,7 @@ Each release publishes one native executable per platform with the Go `whatsmeow
 
 | Platform | Asset | Notes |
 |---|---|---|
-| macOS arm64 | `wa-<version>-darwin-arm64.tar.gz` | Apple Silicon. Built and smoke-tested on `macos-15`. |
-| macOS x64 | `wa-<version>-darwin-x64.tar.gz` | Intel Macs. Cross-compiled and format-checked. |
+| macOS arm64 | `wa-<version>-darwin-arm64.tar.gz` | Apple Silicon. Built and smoke-tested on `macos-15`. Intel Macs run this binary under Rosetta 2. |
 | Linux x64 | `wa-<version>-linux-x64-gnu.tar.gz` | Needs glibc 2.34 or newer. Smoke-tested on Ubuntu. |
 | Linux x64 | `wa-<version>-linux-x64-musl.tar.gz` | Statically linked. Runs on Alpine and WSL2. Smoke-tested on Ubuntu. |
 | Linux arm64 | `wa-<version>-linux-arm64-gnu.tar.gz` | Needs glibc 2.34 or newer. Cross-compiled and format-checked. |
@@ -27,7 +26,7 @@ Options:
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `-v`, `--version <ver>` | `0.2.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
+| `-v`, `--version <ver>` | `0.6.1` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
 | `-d`, `--install-dir <dir>` | `~/.local/bin` (or `WA_INSTALL_DIR`) | Where to write the `wa` binary. Must be writable by you; `sudo` is never used. |
 | `--base-url <url>` | `https://github.com/espetro/wa/releases/download/v<ver>` (or `WA_BASE_URL`) | Mirror or local fixture URL. |
 | `--libc gnu\|musl` | Auto-detected (or `WA_LIBC`) | Linux libc selection. `linux-arm64` has no musl build. |
@@ -39,7 +38,7 @@ Options:
 To install a pinned version non-interactively:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.1/install.sh | sh -s -- --version 0.6.1
 ```
 
 The installer downloads the release `SHA256SUMS` manifest and verifies the archive against it using `sha256sum`, `shasum`, or `openssl`, extracts `wa`, runs `WA_AUTOSTART=0 wa --help` to confirm the binary executes on the host, and atomically moves it into place. If `~/.local/bin` is not on your `PATH`, the script prints the `export PATH=...` line to add to your shell profile.
@@ -47,7 +46,7 @@ The installer downloads the release `SHA256SUMS` manifest and verifies the archi
 ## Install with mise
 
 ```sh
-mise use -g github:espetro/wa@0.2.0
+mise use -g github:espetro/wa@0.6.1
 ```
 
 mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
@@ -64,7 +63,7 @@ Parameters:
 
 | Parameter | Default | Purpose |
 |---|---|---|
-| `-Version <ver>` | `0.2.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
+| `-Version <ver>` | `0.6.1` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
 | `-InstallDir <dir>` | `%LOCALAPPDATA%\Programs\wa` (or `WA_INSTALL_DIR`) | Where `wa.exe` is written. |
 | `-BaseUrl <url>` | GitHub release URL (or `WA_BASE_URL`) | Mirror or local fixture URL. |
 | `-LatestApiUrl <url>` | `https://api.github.com/repos/espetro/wa/releases/latest` (or `WA_LATEST_API_URL`) | Where the latest release is looked up when the version is `latest`. |
@@ -88,7 +87,7 @@ Parameters:
 
 | Parameter | Default | Purpose |
 |---|---|---|
-| `-Version <ver>` | `0.2.0` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
+| `-Version <ver>` | `0.6.1` (or `WA_VERSION`) | Release version without the leading `v`, or `latest`. |
 | `-InstallDir <dir>` | `$HOME/.local/bin` inside WSL2 (or `WA_INSTALL_DIR`) | Linux destination directory inside WSL2. |
 | `-Distro <name>` | Default WSL distribution | Which WSL2 distribution to install into. |
 | `-BaseUrl <url>` | GitHub release URL (or `WA_BASE_URL`) | Mirror or local fixture URL. |
@@ -104,14 +103,14 @@ The script checks that `wsl.exe` and a ready Linux distribution exist, maps the 
 Every release carries one `SHA256SUMS` manifest covering the five published tarballs and the Windows zip. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
 
 ```sh
-curl -fsSLO https://github.com/espetro/wa/releases/download/v0.2.0/wa-0.2.0-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/espetro/wa/releases/download/v0.2.0/SHA256SUMS
+curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.1/wa-0.6.1-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.1/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf wa-0.2.0-linux-x64-musl.tar.gz
+tar -xzf wa-0.6.1-linux-x64-musl.tar.gz
 install -m 0755 wa ~/.local/bin/wa
 ```
 
-On macOS, use `shasum -a 256 -c --ignore-missing SHA256SUMS` in place of `sha256sum --check --ignore-missing SHA256SUMS`, and replace the asset name with `wa-0.2.0-darwin-arm64.tar.gz` (or `darwin-x64`). Make sure `~/.local/bin` is on your `PATH`.
+On macOS, use `shasum -a 256 -c --ignore-missing SHA256SUMS` in place of `sha256sum --check --ignore-missing SHA256SUMS`, and replace the asset name with `wa-0.6.1-darwin-arm64.tar.gz`. Make sure `~/.local/bin` is on your `PATH`.
 
 `install -m 0755` sets the mode itself, so a manual install works even if the extracted file lost its executable bit.
 
@@ -205,7 +204,7 @@ The session database carries over. The extracted sidecar is keyed by its own SHA
 
 ```sh
 wa daemon stop
-curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.2.0/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.1/install.sh | sh -s -- --version 0.6.1
 wa daemon start
 ```
 
