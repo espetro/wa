@@ -384,10 +384,15 @@ jobs:
       - name: Build wa.exe
         shell: bash
         timeout-minutes: 20
-        env:
-          SCRIPTC_RUNTIME_PACK: "$PWD/packs/win32-x64-msvc/package"
-          SCRIPTC_TARGET: x86_64-pc-windows-msvc
-        run: scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
+        run: |
+          set -euo pipefail
+          # The pack path is set here and not in an env block: the env block
+          # does not expand $PWD, so the compiler would be pointed at a
+          # directory named "$PWD" that does not exist and would island the
+          # whole npm tree. The triple comes from scripts/build.sh, which
+          # maps windows/amd64 to the MSVC triple the pack is built for.
+          export SCRIPTC_RUNTIME_PACK="$PWD/packs/win32-x64-msvc/package"
+          scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
 
       - name: Smoke-test wa.exe
         shell: bash
