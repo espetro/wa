@@ -224,7 +224,7 @@ jobs:
           tarball="scriptc-${SCRIPTC_VERSION}-darwin-arm64.tar.gz"
           curl -fsSL -o "$tarball" \
             "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
-          echo "f43f68038ea10c735f2a18f801cb0e06c2bdf07068819607e7a7eb717ffae2a2  $tarball" | shasum -a 256 -c -
+          echo "f3bb075e96f1f181caddd1d0139ceb0c6dd698080697a61a3e6c5ab059ccad7a  $tarball" | shasum -a 256 -c -
           tar -xzf "$tarball"
           sudo mkdir -p /opt/scriptc
           sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
