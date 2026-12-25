@@ -624,6 +624,9 @@ jobs:
       - name: Report why the npm packages are islanded on Windows
         shell: bash
         timeout-minutes: 15
+        # The step runs even when the build above failed: the build's failure
+        # is the reason this step exists, and a skipped step answers nothing.
+        if: always()
         continue-on-error: true
         run: |
           set -euo pipefail
