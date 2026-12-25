@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Package the release binaries into the assets the GitHub Release publishes.
 #
-# A release ships seven files: one tarball per Linux and macOS target, one zip
-# for Windows, and a SHA256SUMS manifest that covers exactly those archives.
-# The raw binaries stay internal: the archive holds the same bytes, and every
+# A release ships one tarball per Linux and macOS target, one zip for
+# Windows, and a SHA256SUMS manifest that covers exactly those archives. The
+# raw binaries stay internal: the archive holds the same bytes, and every
 # installer downloads the archive. The installers live in the repo and are
 # linked from the README; they are not published as release assets.
+#
+# The Windows archive is optional. The Windows build job is best-effort: it
+# does not gate the release, so a release can be cut without it. When the
+# archive is absent the published set is the five tarballs and the manifest,
+# and the installers that want the Windows archive report that it is missing.
 #
 # Every tarball holds a single `wa` at its root with mode 0755. The mode
 # matters: `mise` extracts the archive without adding the executable bit, so
@@ -65,19 +70,19 @@ for f in "${assets[@]}"; do
 done
 
 # The Windows archive is built by the Windows job and shipped as it is: the
-# zip holds the binary the Windows smoke test ran.
-if [ ! -f "$windows_zip" ]; then
-  echo "::error::the Windows archive $windows_zip is missing" >&2
-  exit 1
-fi
-cp "$windows_zip" "$out_dir/$windows_zip"
+# zip holds the binary the Windows smoke test ran. The job is best-effort, so
+# the archive may be absent and the release goes out without it.
+have_windows=0
+if [ -f "$windows_zip" ]; then
+  have_windows=1
+  cp "$windows_zip" "$out_dir/$windows_zip"
 
-# The archive has to hold exactly wa.exe and nothing else.
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "::error::python3 is required to check the Windows archive" >&2
-  exit 1
-fi
-if ! python3 - "$out_dir/$windows_zip" <<'PY'
+  # The archive has to hold exactly wa.exe and nothing else.
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "::error::python3 is required to check the Windows archive" >&2
+    exit 1
+  fi
+  if ! python3 - "$out_dir/$windows_zip" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names = z.namelist()
@@ -85,14 +90,21 @@ if names != ["wa.exe"]:
     print(f"::error::the Windows archive holds {names}, expected exactly wa.exe")
     sys.exit(1)
 PY
-then
-  exit 1
+  then
+    exit 1
+  fi
+else
+  echo "::notice::the Windows archive is missing; the release ships without it"
 fi
 
 cd "$out_dir"
 # The manifest covers exactly the archives, and nothing else: the installers
 # look the asset they downloaded up in it.
-sha256sum -- wa-*.tar.gz "$windows_zip" > SHA256SUMS
+if [ "$have_windows" -eq 1 ]; then
+  sha256sum -- wa-*.tar.gz "$windows_zip" > SHA256SUMS
+else
+  sha256sum -- wa-*.tar.gz > SHA256SUMS
+fi
 
 tarballs=(wa-*.tar.gz)
 if [ "${#tarballs[@]}" -ne 5 ]; then
@@ -101,28 +113,42 @@ if [ "${#tarballs[@]}" -ne 5 ]; then
   exit 1
 fi
 manifest_lines="$(wc -l < SHA256SUMS | tr -d ' ')"
-if [ "$manifest_lines" -ne 6 ]; then
-  echo "::error::expected SHA256SUMS to list 6 archives, found $manifest_lines" >&2
+expected_lines=5
+[ "$have_windows" -eq 1 ] && expected_lines=6
+if [ "$manifest_lines" -ne "$expected_lines" ]; then
+  echo "::error::expected SHA256SUMS to list $expected_lines archives, found $manifest_lines" >&2
   exit 1
 fi
-for f in "${tarballs[@]}" "$windows_zip"; do
+for f in "${tarballs[@]}"; do
   grep -q "  $f\$" SHA256SUMS || {
     echo "::error::SHA256SUMS does not list $f" >&2
     cat SHA256SUMS >&2
     exit 1
   }
 done
-# The published set is exactly seven files. The attach step uploads this
-# directory, so a leftover file here would ship an eighth asset.
+if [ "$have_windows" -eq 1 ]; then
+  grep -q "  $windows_zip\$" SHA256SUMS || {
+    echo "::error::SHA256SUMS does not list $windows_zip" >&2
+    cat SHA256SUMS >&2
+    exit 1
+  }
+fi
+# The published set is the five tarballs, the Windows zip when there is one,
+# and the manifest. The attach step uploads this directory, so a leftover file
+# here would ship an extra asset.
 all=(*)
-if [ "${#all[@]}" -ne 7 ]; then
-  echo "::error::expected 7 release assets (5 tarballs, 1 windows zip, SHA256SUMS), found ${#all[@]}" >&2
+expected_assets=6
+[ "$have_windows" -eq 1 ] && expected_assets=7
+if [ "${#all[@]}" -ne "$expected_assets" ]; then
+  echo "::error::expected $expected_assets release assets (5 tarballs, the windows zip, SHA256SUMS), found ${#all[@]}" >&2
   printf '%s\n' "${all[@]}" >&2
   exit 1
 fi
 wa_files=(wa-*)
-if [ "${#wa_files[@]}" -ne 6 ]; then
-  echo "::error::expected 6 wa-* assets, found ${#wa_files[@]}" >&2
+expected_wa=5
+[ "$have_windows" -eq 1 ] && expected_wa=6
+if [ "${#wa_files[@]}" -ne "$expected_wa" ]; then
+  echo "::error::expected $expected_wa wa-* assets, found ${#wa_files[@]}" >&2
   printf '%s\n' "${wa_files[@]}" >&2
   exit 1
 fi
