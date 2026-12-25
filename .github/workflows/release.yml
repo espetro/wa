@@ -391,7 +391,12 @@ jobs:
           # directory named "$PWD" that does not exist and would island the
           # whole npm tree. The triple comes from scripts/build.sh, which
           # maps windows/amd64 to the MSVC triple the pack is built for.
-          export SCRIPTC_RUNTIME_PACK="$PWD/packs/win32-x64-msvc/package"
+          # pwd -W gives a Windows-native absolute path (D:/a/...): the
+          # compiler is a native Windows binary and Node's path.isAbsolute
+          # on Windows treats a POSIX /d/... path as absolute but resolves
+          # it to D:\d\..., which does not exist, so the pack is not found
+          # and the npm tree is islanded again.
+          export SCRIPTC_RUNTIME_PACK="$(pwd -W)/packs/win32-x64-msvc/package"
           scripts/build.sh --goos windows --goarch amd64 -o dist/wa.exe
 
       - name: Smoke-test wa.exe
