@@ -47,7 +47,18 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   if (state.selectedChat) {
     const chat = state.chats.find((item) => item.id === state.selectedChat)
     const name = chat ? chat.name : state.selectedChat
-    text(frame, x, box.y, `  ${name}`, theme.info, rect)
+    x = text(frame, x, box.y, `  ${name}`, theme.info, rect)
+  }
+  // The health "last updated" stamp: the user sees when the client last moved
+  // without having to open the health dialog.
+  if (state.health && state.health.lastConnected) {
+    const lastAt = state.health.lastConnected
+    const now = state.now
+    const sameDay = dayKey(lastAt) === dayKey(now)
+    const when = sameDay
+      ? fmtTime(lastAt)
+      : `${fmtDay(lastAt, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), date: state.i18n.date })} ${fmtTime(lastAt)}`
+    x = text(frame, x, box.y, `  ${t("status.lastUpdated", { when })}`, theme.muted, rect)
   }
   const right = state.canSend ? t("status.profileHuman") : t("status.profileReadOnly")
   const rightWidth = widthOf(right)

@@ -25,6 +25,7 @@ import { type AccountRow, collectAccounts, resolveAccount, writeDefaultAccount }
 import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
+import { type Command, type PaletteState, emptyPalette, paletteCommands, paletteMatches } from "./palette.ts"
 import {
   type ChatView,
   type DraftView,
@@ -83,6 +84,8 @@ export interface RunTuiOptions {
   timeoutMs?: number
   /** How often to ask the hub for client health, in ms (default 4000). */
   healthPollMs?: number
+  /** How often to re-read the chat list and the open transcript, in ms (default 5000). */
+  chatPollMs?: number
   /** Extra clipboard writer next to the terminal's OSC 52 (the real run uses the platform tool: pbcopy, wl-copy, xclip, xsel, clip.exe). */
   nativeCopy?: (text: string) => void
   /** Test seam: called instead of runApp when set. */
@@ -100,7 +103,7 @@ export type DirectoryTab = "contacts" | "groups" | "communities"
 /** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
 export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
-export type Mode = "normal" | "filter" | "help" | "confirm" | "auth" | "health" | "accounts"
+export type Mode = "normal" | "filter" | "help" | "confirm" | "auth" | "health" | "accounts" | "palette"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
@@ -197,6 +200,8 @@ export interface TuiState {
   directory: { tab: DirectoryTab; contacts: ContactView[]; groups: GroupView[]; communities: CommunityView[]; participants: ParticipantView[]; highlighted: string; loading: boolean }
   /** The directory pane is open instead of the chat list. */
   directoryTabOpen: boolean
+  /** The command palette: what is typed, and which command is highlighted. */
+  palette: PaletteState
 }
 
 export interface TuiController {
@@ -250,6 +255,26 @@ export const SHORT_ROWS = 16
 export const TALL_ROWS = 30
 const COMPOSER_MAX_ROWS = 6
 const PAGE_STEP = 10
+
+/** The words that find a command in the palette, besides its label. */
+const PALETTE_KEYWORDS: Partial<Record<ActionId, string>> = {
+  archive_chat: "archive unarchive hide",
+  command_palette: "palette commands",
+  directory: "contacts groups communities",
+  toggle_archived: "archived active",
+  next_unread: "unread jump",
+  mark_read: "read seen",
+  copy_msgs: "copy clipboard",
+  copy_name: "copy name title",
+  auto_compose: "write type message",
+  discard_draft: "discard remove draft",
+  toggle_help: "help keys",
+  auth: "login logout link pair qr",
+  health: "health status diagnostics",
+  accounts: "accounts profile switch",
+  find: "search filter find",
+  quit: "exit close",
+}
 
 export function widthTier(columns: number): WidthTier {
   return columns < WIDE_MIN ? "narrow" : columns < WIDE_PAGE_MIN ? "normal" : "wide"
@@ -347,6 +372,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     now: nowSeconds(),
     directory: { tab: "groups", contacts: [], groups: [], communities: [], participants: [], highlighted: "", loading: false },
     directoryTabOpen: false,
+    palette: emptyPalette(),
   }
 
   const conn = new HubConnection({
@@ -543,6 +569,36 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   /**
+   * The chat list and the open transcript, re-read on a timer.
+   *
+   * The hub's live events carry the message itself, but not the state of the
+   * conversation around it: the unread count, the archive flag and the name
+   * of a group all live in the chat list the hub serves. A poll reads that
+   * list and the open chat again, so the TUI shows the truth without the
+   * user having to restart it. The poll never touches what the user is
+   * doing: the cursor, the selection and the composer are left alone.
+   */
+  async function pollChats(): Promise<void> {
+    try {
+      const chatsRaw = await conn.call("chats", { limit: 200 })
+      if (stopped) return
+      const chats: ChatView[] = []
+      for (const raw of rows(chatsRaw)) {
+        const chat = normalizeChat(raw)
+        if (chat) chats.push(chat)
+      }
+      state.chats = sortChats(chats)
+      syncDraftMarkers()
+      ensureHighlight()
+      if (state.selectedChat) await loadMessages(state.selectedChat)
+    } catch {
+      // A poll that fails is not an error the user has to see: the next one
+      // tries again, and the live events still land.
+    }
+    redraw()
+  }
+
+  /**
    * The directory: the contacts, the groups and the communities.
    *
    * Every call is caught on its own: an older hub answers with an error for
@@ -637,6 +693,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function upsertChatFromMessage(msg: MessageView): void {
+    const isGroup = msg.chat.endsWith("@g.us")
     const index = state.chats.findIndex((chat) => chat.id === msg.chat)
     if (index >= 0) {
       const chat = state.chats[index]
@@ -652,7 +709,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         {
           id: msg.chat,
           name: msg.chatName || msg.chat,
-          group: false,
+          group: isGroup,
           unread: msg.fromMe || msg.chat === state.selectedChat ? 0 : 1,
           mentioned: false,
           pinned: false,
@@ -915,6 +972,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   let authTimer: ReturnType<typeof setTimeout> | null = null
   let healthTimer: ReturnType<typeof setInterval> | null = null
+  let chatTimer: ReturnType<typeof setInterval> | null = null
 
   function parseAuth(raw: unknown): AuthInfo {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
@@ -981,6 +1039,52 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function closeHealth(): void {
     if (state.mode === "health") state.mode = "normal"
     redraw()
+  }
+
+  // --- The command palette ---------------------------------------------------------------
+
+  /** The commands the palette offers, with their localized labels. */
+  const paletteItems: Command[] = paletteCommands(
+    keymap,
+    (action) => t(`action.${action}`),
+    (action) => PALETTE_KEYWORDS[action] ?? "",
+  )
+
+  /** The commands that match what the user has typed. */
+  function paletteVisible(): Command[] {
+    return paletteMatches(paletteItems, state.palette.query)
+  }
+
+  /** Opens the palette, with an empty query. */
+  function openPalette(): void {
+    state.palette = emptyPalette()
+    state.mode = "palette"
+    redraw()
+  }
+
+  function closePalette(): void {
+    if (state.mode === "palette") state.mode = "normal"
+    state.palette = emptyPalette()
+    redraw()
+  }
+
+  /** Moves the palette's cursor. */
+  function movePalette(delta: number): void {
+    const visible = paletteVisible()
+    if (visible.length === 0) return
+    state.palette.index = clamp(state.palette.index + delta, 0, visible.length - 1)
+  }
+
+  /** Runs the command under the palette's cursor. */
+  function runPalette(): void {
+    const visible = paletteVisible()
+    const chosen = visible[clamp(state.palette.index, 0, Math.max(0, visible.length - 1))]
+    if (!chosen) {
+      closePalette()
+      return
+    }
+    closePalette()
+    runAction(chosen.action, () => opts.quit?.())
   }
 
   /**
@@ -1189,6 +1293,39 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     setPane("list")
   }
 
+  /**
+   * Archives the chat under the cursor, or unarchives it when it is already
+   * archived. The chat leaves the active list and shows up under the archived
+   * one, the way WhatsApp does it on the phone.
+   */
+  async function archiveCurrent(): Promise<void> {
+    const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
+    if (!id) {
+      state.notice = t("notice.noChatSelected")
+      return
+    }
+    const chat = state.chats.find((item) => item.id === id)
+    if (!chat) {
+      state.notice = t("notice.noChatSelected")
+      return
+    }
+    const archive = !chat.archived
+    try {
+      await conn.call("archive", { chat: id, archive })
+      if (stopped) return
+      chat.archived = archive
+      state.notice = t(archive ? "notice.archived" : "notice.unarchived")
+      if (state.showArchived === archive) {
+        // The chat no longer belongs to the list being shown.
+        state.highlighted = ""
+        ensureHighlight()
+      }
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
   function openHighlighted(): void {
     ensureHighlight()
     const chat = visibleChats().find((item) => item.id === state.highlighted)
@@ -1275,7 +1412,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         void markRead()
         return true
       case "archive_chat":
-        state.notice = t("notice.archiveUnsupported")
+        void archiveCurrent()
+        return true
+      case "command_palette":
+        openPalette()
         return true
       case "select_mode":
         if (inList) state.notice = t("notice.selectFirst")
@@ -1412,6 +1552,36 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
     if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
+    if (state.mode === "palette") {
+      // The palette takes plain typing: the query is what the user writes.
+      if (key.name === "escape") {
+        closePalette()
+        return true
+      }
+      if (key.name === "enter") {
+        runPalette()
+        return true
+      }
+      if (key.name === "up" || (key.name === "char" && key.text === "k")) {
+        movePalette(-1)
+        return true
+      }
+      if (key.name === "down" || (key.name === "char" && key.text === "j")) {
+        movePalette(1)
+        return true
+      }
+      if (key.name === "backspace") {
+        state.palette.query = state.palette.query.slice(0, -1)
+        state.palette.index = 0
+        return true
+      }
+      if (typesText(key)) {
+        state.palette.query += key.text
+        state.palette.index = 0
+        return true
+      }
+      return true
+    }
     if (state.mode === "filter") {
       if (helpChord(key)) return runAction("toggle_help", quit)
       if (key.name === "escape") return back()
@@ -1942,7 +2112,66 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     )
   }
 
+  /**
+   * The command palette: the query on top, the commands that match below.
+   *
+   * The palette is the way to every command, so a command the footer does not
+   * show is still one keystroke away.
+   */
+  function drawPaletteDialog(frame: Frame): void {
+    const open = state.mode === "palette"
+    Dialog.Root(
+      frame,
+      {
+        id: "palette",
+        label: t("dialog.paletteTitle"),
+        open,
+        title: ` ${t("dialog.paletteTitle")} `,
+        onOpenChange: (next) => {
+          if (!next && state.mode === "palette") closePalette()
+        },
+        keys: () => false,
+      },
+      (root) => {
+        if (!open) return
+        const visible = paletteVisible()
+        const width = Math.min(frame.rect.columns - 2, 64)
+        const height = Math.min(frame.rect.rows - 2, 16)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const box = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          // The query on the first row, in the accent color.
+          const query = state.palette.query
+          text(frame, box.x, box.y, truncate(`> ${query}`, box.columns), theme.primary, box)
+          const listRows = Math.max(0, box.rows - 2)
+          if (visible.length === 0) {
+            text(frame, box.x, box.y + 1, truncate(t("dialog.paletteEmpty"), box.columns), theme.muted, box)
+            return
+          }
+          const at = clamp(state.palette.index, 0, visible.length - 1)
+          // The cursor stays in view: the list scrolls around the highlight.
+          const first = Math.max(0, Math.min(at - Math.floor(listRows / 2), visible.length - listRows))
+          const shown = visible.slice(first, first + Math.max(1, listRows))
+          shown.forEach((command, index) => {
+            const y = box.y + 1 + index
+            if (y >= box.y + box.rows) return
+            const here = first + index === at
+            const style = here ? focusStyle(theme) : theme.muted
+            const label = command.label
+            const keys = command.keys
+            const labelWidth = Math.max(1, box.columns - widthOf(keys) - 2)
+            text(frame, box.x, y, truncate(label, labelWidth), style, box)
+            if (keys !== "") {
+              text(frame, box.x + box.columns - widthOf(keys), y, keys, style, box)
+            }
+          })
+        })
+      },
+    )
+  }
+
   function drawDialogs(frame: Frame): void {
+    drawPaletteDialog(frame)
     const helpOpen = state.mode === "help"
     Dialog.Root(
       frame,
@@ -2071,12 +2300,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         if (state.connection === "connected") void refreshHealth()
       }, opts.healthPollMs ?? 4000)
       healthTimer.unref?.()
+      // The chat list and the open transcript follow the hub on a timer too,
+      // so a message that arrived while the hub was quiet still shows up
+      // without the user having to restart the TUI.
+      chatTimer = setInterval(() => {
+        if (state.connection !== "connected") return
+        void pollChats()
+      }, opts.chatPollMs ?? 5000)
+      chatTimer.unref?.()
       conn.start()
       await refresh()
     },
     stop() {
       stopped = true
       if (healthTimer) clearInterval(healthTimer)
+      if (chatTimer) clearInterval(chatTimer)
       stopAuthPoll()
       conn.close()
     },
