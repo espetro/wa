@@ -36,7 +36,8 @@
     "accounts": "die Konten und die, als der du handelst",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "schreiben",
@@ -108,7 +109,9 @@
     "unread": "ungelesen",
     "health": "Zustand",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "keine Chats",

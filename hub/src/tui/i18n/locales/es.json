@@ -36,7 +36,8 @@
     "accounts": "las cuentas y la que usas",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "redactar",
@@ -108,7 +109,9 @@
     "unread": "no le\u00eddos",
     "health": "salud",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "sin chats",

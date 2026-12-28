@@ -920,16 +920,31 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   async function markRead(): Promise<void> {
+    await setRead(true)
+  }
+
+  async function markUnread(): Promise<void> {
+    await setRead(false)
+  }
+
+  /**
+   * Marks the open chat read or unread.
+   *
+   * Unread is what the phone shows, so the flag goes out with the app state
+   * and the phone sees it too. It does not take back a read receipt: the
+   * sender still sees the blue ticks they already got.
+   */
+  async function setRead(read: boolean): Promise<void> {
     const chatId = state.selectedChat
     if (!chatId) return
     const chat = state.chats.find((item) => item.id === chatId)
     if (chat) {
-      chat.unread = 0
-      chat.mentioned = false
+      chat.unread = read ? 0 : 1
+      if (read) chat.mentioned = false
     }
     redraw()
     try {
-      await conn.call("mark_read", { chat: chatId, read: true })
+      await conn.call("mark_read", { chat: chatId, read })
     } catch (err) {
       if (!stopped) state.error = describeError(err)
     }
@@ -1411,6 +1426,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "mark_read":
         void markRead()
+        return true
+      case "mark_unread":
+        void markUnread()
         return true
       case "archive_chat":
         void archiveCurrent()

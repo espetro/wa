@@ -34,6 +34,7 @@ export const ACTIONS = {
   open: { nchat: "select_chat", keys: ["enter"], description: "open chat", scope: "normal" },
   next_unread: { nchat: "unread_chat", keys: ["J"], description: "next unread", scope: "normal" },
   mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
+  mark_unread: { nchat: "mark_unread", keys: [], description: "mark as unread", scope: "normal" },
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
   toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
   command_center: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command center", scope: "normal" },

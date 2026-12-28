@@ -55,7 +55,8 @@
     "up": "up",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "compose",
@@ -167,7 +168,9 @@
     "read": "read",
     "unread": "unread",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "no chats",

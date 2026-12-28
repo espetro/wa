@@ -36,7 +36,8 @@
     "accounts": "\u0916\u093e\u0924\u0947 \u0914\u0930 \u0935\u0939 \u091c\u093f\u0938\u0915\u093e \u0906\u092a \u0907\u0938\u094d\u0924\u0947\u092e\u093e\u0932 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "\u0932\u093f\u0916\u0947\u0902",
@@ -108,7 +109,9 @@
     "unread": "\u0905\u092a\u0920\u093f\u0924",
     "health": "\u0938\u094d\u0925\u093f\u0924\u093f",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "\u0915\u094b\u0908 \u091a\u0948\u091f \u0928\u0939\u0940\u0902",

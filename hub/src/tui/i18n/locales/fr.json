@@ -36,7 +36,8 @@
     "accounts": "les comptes et celui que tu utilises",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "r\u00e9diger",
@@ -108,7 +109,9 @@
     "unread": "non lues",
     "health": "sant\u00e9",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "aucune discussion",

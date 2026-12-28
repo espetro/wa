@@ -36,7 +36,8 @@
     "accounts": "as contas e a que voc\u00ea usa",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center"
+    "command_center": "the command center",
+    "mark_unread": "mark as unread"
   },
   "composer": {
     "compose": "escrever",
@@ -108,7 +109,9 @@
     "unread": "n\u00e3o lidas",
     "health": "sa\u00fade",
     "archive": "archive",
-    "palette": "commands"
+    "palette": "commands",
+    "mark_read": "mark read",
+    "mark_unread": "mark as unread"
   },
   "list": {
     "empty": "nenhuma conversa",
