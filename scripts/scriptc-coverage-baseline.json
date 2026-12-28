@@ -1,8 +1,8 @@
 {
   "version": "0.6.0",
-  "statementsAnalyzed": 16848,
-  "compileStatically": 16848,
-  "dynamicTier": 2023,
+  "statementsAnalyzed": 17018,
+  "compileStatically": 17018,
+  "dynamicTier": 2034,
   "npmPackages": [
     "@cutils/cli  static",
     "@chttp/mcp   static",

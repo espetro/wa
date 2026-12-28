@@ -35,7 +35,8 @@
     "health": "Client-Zustand und Diagnose",
     "accounts": "die Konten und die, als der du handelst",
     "directory": "the directory: contacts, groups, communities",
-    "directory_tab": "next directory tab"
+    "directory_tab": "next directory tab",
+    "command_palette": "the command palette"
   },
   "composer": {
     "compose": "schreiben",
@@ -66,7 +67,9 @@
     "helpTitle": "wa-Tasten",
     "nothingToDiscard": "Nichts zu verwerfen",
     "healthTitle": "WhatsApp-Zustand",
-    "accountsTitle": "Konten"
+    "accountsTitle": "Konten",
+    "paletteTitle": "Command palette",
+    "paletteEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c Code \u00b7 o abmelden \u00b7 esc schlie\u00dfen",
@@ -103,7 +106,9 @@
     "quit": "beenden",
     "read": "gelesen",
     "unread": "ungelesen",
-    "health": "Zustand"
+    "health": "Zustand",
+    "archive": "archive",
+    "palette": "commands"
   },
   "list": {
     "empty": "keine Chats",
@@ -137,7 +142,10 @@
     "sending": "wird gesendet...",
     "sent": "gesendet",
     "showingActive": "aktive Chats werden angezeigt",
-    "showingArchived": "archivierte Chats werden angezeigt"
+    "showingArchived": "archivierte Chats werden angezeigt",
+    "archived": "chat archived",
+    "unarchived": "chat unarchived",
+    "noChatSelected": "no chat selected"
   },
   "status": {
     "chats": "{count, plural, one {# Chat} other {# Chats}}",
@@ -161,7 +169,8 @@
       "sidecarDown": "WhatsApp-Sidecar down",
       "syncing": "synchronisiert",
       "syncingPercent": "synchronisiert {percent}%"
-    }
+    },
+    "lastUpdated": "last updated {when}"
   },
   "transcript": {
     "empty": "keine Nachrichten",
