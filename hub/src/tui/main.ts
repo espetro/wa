@@ -25,6 +25,7 @@ import { type AccountRow, collectAccounts, resolveAccount, writeDefaultAccount }
 import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
+import { type ChatListConfig, type ChatSection, buildChatSections, chatRows, readChatListConfig, sectionIdOf, sectionTitle, sectionValue } from "./chatlist.ts"
 import { type Command, type CommandCenterState, commandCenterCommands, commandCenterMatches, emptyCommandCenter } from "./commandcenter.ts"
 import {
   type ChatView,
@@ -202,6 +203,8 @@ export interface TuiState {
   directoryTabOpen: boolean
   /** The command center: what is typed, and which command is highlighted. */
   commandCenter: CommandCenterState
+  /** The chat list layout configuration. */
+  chatList: ChatListConfig
 }
 
 export interface TuiController {
@@ -274,6 +277,7 @@ const PALETTE_KEYWORDS: Partial<Record<ActionId, string>> = {
   accounts: "accounts profile switch",
   find: "search filter find",
   quit: "exit close",
+  toggle_layout: "layout grouped sections flat",
 }
 
 export function widthTier(columns: number): WidthTier {
@@ -327,7 +331,9 @@ function nowSeconds(): number {
   return Math.floor(Date.now() / 1000)
 }
 export function createTui(opts: RunTuiOptions = {}): TuiController {
-  const keymap = buildKeymap(loadKeyConfig(opts.configPath))
+  const config = loadKeyConfig(opts.configPath)
+  const keymap = buildKeymap(config)
+  const listConfig: ChatListConfig = readChatListConfig(config)
   const noColor = noColorRequested()
   let shadeOverride = process.env.COLORFGBG ?? ""
   let lastFrame: Frame | null = null
@@ -373,6 +379,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     directory: { tab: "groups", contacts: [], groups: [], communities: [], participants: [], highlighted: "", loading: false },
     directoryTabOpen: false,
     commandCenter: emptyCommandCenter(),
+    chatList: listConfig,
   }
 
   const conn = new HubConnection({
@@ -440,6 +447,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (list.some((chat) => chat.id === state.highlighted)) return
     const open = list.find((chat) => chat.id === state.selectedChat)
     state.highlighted = open ? open.id : (list[0]?.id ?? "")
+  }
+
+  /** The first chat id of a section, or null when the section is folded or empty. */
+  function firstChatIdOfSection(sections: ChatSection[], sectionId: string): string | null {
+    const section = sections.find((s) => s.id === sectionId)
+    if (!section || section.collapsed || section.chats.length === 0) return null
+    return section.chats[0].id
   }
 
   /** Where the focus should go on the next frame; set by anything that changes the pane. */
@@ -1350,6 +1364,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     setPane("thread")
   }
 
+  /** Switches the chat list between flat and grouped. */
+  function toggleLayout(): void {
+    const layout = state.chatList.layout === "flat" ? "grouped" : "flat"
+    state.chatList = { ...state.chatList, layout }
+    ensureHighlight()
+    redraw()
+  }
+
   /** Pages the cursor: about as many messages as the transcript shows. */
   function pageCursor(direction: 1 | -1, extend: boolean): void {
     const visible = new Set<string>()
@@ -1435,6 +1457,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "command_center":
         openCommandCenter()
+        return true
+      case "toggle_layout":
+        toggleLayout()
         return true
       case "select_mode":
         if (inList) state.notice = t("notice.selectFirst")
@@ -1699,7 +1724,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       return
     }
     const labelWidth = Math.max(8, body.columns - 5)
-    const items = chats.map((chat) => ({ value: chat.id, label: chatLabel(chat, labelWidth) }))
+    const items = chatListItems(labelWidth)
     Listbox.Root(
       frame,
       {
@@ -1716,6 +1741,12 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           state.highlighted = value
         },
         onValueChange: (value) => {
+          // A section header folds or unfolds its section instead of opening a chat.
+          const sectionId = sectionIdOf(value)
+          if (sectionId !== null) {
+            toggleSection(sectionId)
+            return
+          }
           selectChat(value)
           setPane("thread")
         },
@@ -1723,6 +1754,56 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       },
       (root) => Listbox.Content(root, body),
     )
+  }
+
+  /**
+   * The rows of the chat list, as the Listbox items.
+   *
+   * A flat list has one item per chat. A grouped list has one item per
+   * section header, and the header of a folded section stands for all of it.
+   */
+  function chatListItems(labelWidth: number): { value: string; label: string }[] {
+    const layout = state.chatList.layout
+    if (layout === "flat") {
+      return visibleChats().map((chat) => ({ value: chat.id, label: chatLabel(chat, labelWidth) }))
+    }
+    const sections = chatSections()
+    const rows = chatRows(sections, layout)
+    const items: { value: string; label: string }[] = []
+    for (const row of rows) {
+      if (row.kind === "section") {
+        const title = sectionTitle(row.section, t, communityNames())
+        items.push({ value: sectionValue(row.section.id), label: `${row.section.collapsed ? "▸" : "▾"} ${title}` })
+        continue
+      }
+      items.push({ value: row.chat.id, label: chatLabel(row.chat, labelWidth) })
+    }
+    return items
+  }
+
+  /** The sections of the chat list, as the configuration asks for. */
+  function chatSections(): ChatSection[] {
+    return buildChatSections(visibleChats(), {
+      pinnedMax: state.chatList.pinnedMax,
+      collapsed: state.chatList.collapsed,
+    })
+  }
+
+  /** The names of the communities, so a community section can be named. */
+  function communityNames(): Record<string, string> {
+    const names: Record<string, string> = {}
+    for (const community of state.directory.communities) names[community.id] = community.name
+    return names
+  }
+
+  /** Folds or unfolds a section of the grouped chat list. */
+  function toggleSection(sectionId: string): void {
+    const folded = new Set(state.chatList.collapsed)
+    if (folded.has(sectionId)) folded.delete(sectionId)
+    else folded.add(sectionId)
+    state.chatList = { ...state.chatList, collapsed: [...folded] }
+    ensureHighlight()
+    redraw()
   }
 
   /**

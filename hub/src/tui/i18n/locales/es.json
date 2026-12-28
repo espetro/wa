@@ -36,8 +36,9 @@
     "accounts": "las cuentas y la que usas",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center",
-    "mark_unread": "mark as unread"
+    "command_center": "el centro de comandos",
+    "mark_unread": "marcar como no le\u00eddo",
+    "toggle_layout": "cambiar dise\u00f1o (plano/agrupado)"
   },
   "composer": {
     "compose": "redactar",
@@ -111,7 +112,7 @@
     "archive": "archive",
     "palette": "commands",
     "mark_read": "mark read",
-    "mark_unread": "mark as unread"
+    "mark_unread": "marcar como no le\u00eddo"
   },
   "list": {
     "empty": "sin chats",
@@ -120,7 +121,10 @@
     "filterPlaceholder": "filtrar chats",
     "noMatch": "sin coincidencias",
     "title": "chats",
-    "titleArchived": "archivados"
+    "titleArchived": "archivados",
+    "sectionChats": "Chats",
+    "sectionCommunity": "Comunidad",
+    "sectionPinned": "Fijados"
   },
   "main": {
     "loadingOlder": "cargando anteriores\u2026",

@@ -56,7 +56,8 @@
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
     "command_center": "the command center",
-    "mark_unread": "mark as unread"
+    "mark_unread": "mark as unread",
+    "toggle_layout": "toggle layout (flat/grouped)"
   },
   "composer": {
     "compose": "compose",
@@ -179,7 +180,10 @@
     "filterPlaceholder": "filter chats",
     "noMatch": "no match",
     "title": "chats",
-    "titleArchived": "archived"
+    "titleArchived": "archived",
+    "sectionPinned": "Pinned",
+    "sectionCommunity": "Community",
+    "sectionChats": "Chats"
   },
   "main": {
     "loadingOlder": "loading older\u2026",

@@ -168,6 +168,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.command_center"]
+value = "the command center"
+source_hash = "88b7da367d2fbfb1c47f3d987c43ae91e5d44550"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."action.copy_msgs"]
 value = "चयन या मौजूदा मैसेज कॉपी करें"
 source_hash = "6f5a6dbf92e107ad36be47be9122cb8edca3fdd4"
@@ -191,6 +198,20 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.directory"]
+value = "the directory: contacts, groups, communities"
+source_hash = "928b42c332671fdd5fcb68988acb6539008e10a8"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."action.directory_tab"]
+value = "next directory tab"
+source_hash = "95b77dd5e6342cd26ddcd7226d65f7629f2331ff"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.discard_draft"]
 value = "ड्राफ़्ट हटाएँ"
@@ -271,6 +292,13 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.mark_unread"]
+value = "mark as unread"
+source_hash = "ccf1603cb9e11843c7ab174a4c25e8a3b9df14d2"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.next_chat"]
 value = "अगली चैट"
@@ -375,6 +403,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.toggle_layout"]
+value = "लेआउट बदलें (सपाट/समूहित)"
+source_hash = "c446c54c3473e1775eb86eb5eb0328f73af5d0d5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.top"]
 value = "शुरुआत"
@@ -560,6 +596,20 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."dialog.commandCenterEmpty"]
+value = "no commands match"
+source_hash = "4b6f69a8e1aa3df566486d507638405dc42dffc8"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."dialog.commandCenterTitle"]
+value = "Command center"
+source_hash = "8e0197f4c3fd40a61562a6308ae254e34dae1546"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."dialog.discardKeys"]
 value = "y हटाएँ · n या esc रखें"
 source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
@@ -607,6 +657,55 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."directory.empty"]
+value = "no entries"
+source_hash = "ab54e1db4e076653207ece54893e67bc127156cf"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.loading"]
+value = "loading"
+source_hash = "14b85fa8e87f846f757eaccda09761641b397f01"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.participants"]
+value = "participants"
+source_hash = "a94a46cccee07af75404c6af57d5303af43fe3a6"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.title"]
+value = "directory"
+source_hash = "8d392f56d616a516ceabb82ed8906418bce4647d"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleCommunities"]
+value = "communities"
+source_hash = "70391ebb4c5ee36ef499d2544bde3b3c2788efef"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleContacts"]
+value = "contacts"
+source_hash = "9db49a59249eefb6f65231c5b6e215d362e8c358"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleGroups"]
+value = "groups"
+source_hash = "0a894db7c792e10a79e380cb0453380548bbacb5"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."footer.auth"]
 value = "r qr · c कोड · o लॉग आउट · esc बंद करें"
@@ -974,6 +1073,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.archive"]
+value = "archive"
+source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."hint.archived"]
 value = "आर्काइव्ड"
 source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
@@ -1078,6 +1184,20 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.mark_read"]
+value = "mark read"
+source_hash = "59664e6cc84286c0d82b894ff851e02b0dccadf8"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."hint.mark_unread"]
+value = "mark as unread"
+source_hash = "ccf1603cb9e11843c7ab174a4c25e8a3b9df14d2"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."hint.move"]
 value = "ले जाएँ"
 source_hash = "379d6ce99a8a95a7096ab579d454784c82a994d8"
@@ -1093,6 +1213,13 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.palette"]
+value = "commands"
+source_hash = "37929e0a3b9a27eb82473ae04ede11fbc9f9b00a"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."hint.pane"]
 value = "पैनल"
@@ -1166,6 +1293,30 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."list.sectionChats"]
+value = "चैट"
+source_hash = "6c9e84c6c121f5059679f571753fe3601696dbf0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.sectionCommunity"]
+value = "समुदाय"
+source_hash = "bfd58ee3a270f3a931009900e1008d549bbd7453"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.sectionPinned"]
+value = "पिन किए गए"
+source_hash = "f9312169efb2796a0b1da9edb152b101f2300da1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."list.title"]
 value = "चैट"
 source_hash = "beb09c5b8c52546783a813d30a78881cefefe6e7"
@@ -1229,6 +1380,13 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.archived"]
+value = "chat archived"
+source_hash = "8d152c59a5200b385a8a7ccd19b956dbf1a5feab"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."notice.authUnsupported"]
 value = "यह hub अभी लिंक या अनलिंक नहीं कर सकता (wa pair इस्तेमाल करें)"
@@ -1294,6 +1452,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.noChatSelected"]
+value = "no chat selected"
+source_hash = "5175e405073f2f6d01a27a98ff158378672be427"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."notice.noMessages"]
 value = "चुनने के लिए कोई मैसेज नहीं"
 source_hash = "bb62aedb517fca91096482c0a0acb4005c530d45"
@@ -1350,6 +1515,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.unarchived"]
+value = "chat unarchived"
+source_hash = "a8bd46b0a740b4d173de81160e964e7c777efb8f"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."status.chats"]
 value = "{count, plural, one {# चैट} other {# चैट}}"
 source_hash = "522392b0276a8d4c51d1cd7a9a85f01b1c635d29"
@@ -1382,6 +1554,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."status.lastUpdated"]
+value = "last updated {when}"
+source_hash = "bd6327b236476cd5549045add1fda4d7849738d6"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."status.offline"]
 value = "ऑफ़लाइन"
 source_hash = "d1ffda5dc9903c9a42d66636aea9405e311c6f85"
@@ -1405,6 +1584,13 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."status.queueBadge"]
+value = "Q"
+source_hash = "c3156e00d3c2588c639e0d3cf6821258b05761c7"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."status.reconnecting"]
 value = "फिर से कनेक्ट हो रहा है…"

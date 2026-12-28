@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Key } from "tui"
+import type { WaConfig } from "../config.ts"
 
 export interface ActionSpec {
   /** nchat's name for the action, when one exists. */
@@ -38,6 +39,7 @@ export const ACTIONS = {
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
   toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
   command_center: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command center", scope: "normal" },
+  toggle_layout: { nchat: "toggle_layout", keys: [], description: "toggle layout (flat/grouped)", scope: "normal" },
   // Transcript selection: shift+up/down extend a range from the cursor; v does the same with plain
   // j/k for terminals that cannot send shift+arrow; space marks one message; c copies.
   extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
@@ -69,9 +71,7 @@ export const ACTIONS = {
 
 export type ActionId = keyof typeof ACTIONS
 
-export interface KeyConfig {
-  keys?: Record<string, unknown>
-}
+export type KeyConfig = WaConfig
 
 /** Where the TUI reads its key overrides: `$XDG_CONFIG_HOME/wa/config.json`. */
 export function configPath(env: Record<string, string | undefined> = process.env): string {

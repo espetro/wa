@@ -36,8 +36,9 @@
     "accounts": "les comptes et celui que tu utilises",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center",
-    "mark_unread": "mark as unread"
+    "command_center": "le centre de commandes",
+    "mark_unread": "marquer comme non lu",
+    "toggle_layout": "changer la disposition (plat/group\u00e9)"
   },
   "composer": {
     "compose": "r\u00e9diger",
@@ -111,7 +112,7 @@
     "archive": "archive",
     "palette": "commands",
     "mark_read": "mark read",
-    "mark_unread": "mark as unread"
+    "mark_unread": "marquer comme non lu"
   },
   "list": {
     "empty": "aucune discussion",
@@ -120,7 +121,10 @@
     "filterPlaceholder": "filtrer les discussions",
     "noMatch": "aucun r\u00e9sultat",
     "title": "discussions",
-    "titleArchived": "archiv\u00e9es"
+    "titleArchived": "archiv\u00e9es",
+    "sectionChats": "Discussions",
+    "sectionCommunity": "Communaut\u00e9",
+    "sectionPinned": "\u00c9pingl\u00e9s"
   },
   "main": {
     "loadingOlder": "chargement des plus anciens\u2026",

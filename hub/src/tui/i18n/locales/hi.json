@@ -36,8 +36,9 @@
     "accounts": "\u0916\u093e\u0924\u0947 \u0914\u0930 \u0935\u0939 \u091c\u093f\u0938\u0915\u093e \u0906\u092a \u0907\u0938\u094d\u0924\u0947\u092e\u093e\u0932 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_center": "the command center",
-    "mark_unread": "mark as unread"
+    "command_center": "\u0915\u092e\u093e\u0902\u0921 \u0938\u0947\u0902\u091f\u0930",
+    "mark_unread": "\u0905\u092a\u0920\u093f\u0924 \u0915\u0947 \u0930\u0942\u092a \u092e\u0947\u0902 \u091a\u093f\u0939\u094d\u0928\u093f\u0924 \u0915\u0930\u0947\u0902",
+    "toggle_layout": "\u0932\u0947\u0906\u0909\u091f \u092c\u0926\u0932\u0947\u0902 (\u0938\u092a\u093e\u091f/\u0938\u092e\u0942\u0939\u093f\u0924)"
   },
   "composer": {
     "compose": "\u0932\u093f\u0916\u0947\u0902",
@@ -111,7 +112,7 @@
     "archive": "archive",
     "palette": "commands",
     "mark_read": "mark read",
-    "mark_unread": "mark as unread"
+    "mark_unread": "\u0905\u092a\u0920\u093f\u0924 \u0915\u0947 \u0930\u0942\u092a \u092e\u0947\u0902 \u091a\u093f\u0939\u094d\u0928\u093f\u0924 \u0915\u0930\u0947\u0902"
   },
   "list": {
     "empty": "\u0915\u094b\u0908 \u091a\u0948\u091f \u0928\u0939\u0940\u0902",
@@ -120,7 +121,10 @@
     "filterPlaceholder": "\u091a\u0948\u091f \u092b\u093c\u093f\u0932\u094d\u091f\u0930 \u0915\u0930\u0947\u0902",
     "noMatch": "\u0915\u094b\u0908 \u092e\u093f\u0932\u093e\u0928 \u0928\u0939\u0940\u0902",
     "title": "\u091a\u0948\u091f",
-    "titleArchived": "\u0906\u0930\u094d\u0915\u093e\u0907\u0935\u094d\u0921"
+    "titleArchived": "\u0906\u0930\u094d\u0915\u093e\u0907\u0935\u094d\u0921",
+    "sectionChats": "\u091a\u0948\u091f",
+    "sectionCommunity": "\u0938\u092e\u0941\u0926\u093e\u092f",
+    "sectionPinned": "\u092a\u093f\u0928 \u0915\u093f\u090f \u0917\u090f"
   },
   "main": {
     "loadingOlder": "\u092a\u0941\u0930\u093e\u0928\u0947 \u0932\u094b\u0921 \u0939\u094b \u0930\u0939\u0947 \u0939\u0948\u0902\u2026",

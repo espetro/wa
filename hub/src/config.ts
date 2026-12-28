@@ -109,6 +109,14 @@ export interface ModeConfig {
 export interface WaConfig {
   mode?: ModeConfig
   keys?: Record<string, unknown>
+  list?: ChatListConfig
+}
+
+/** The chat list layout configuration. */
+export interface ChatListConfig {
+  layout?: "flat" | "grouped"
+  pinnedMax?: number
+  collapsed?: string[]
 }
 
 /** The resolved modes, one per surface. */

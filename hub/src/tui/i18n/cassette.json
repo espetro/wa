@@ -183,7 +183,14 @@
     "warming up": "preparando",
     "unknown": "desconocido",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp rechazó esta versión del cliente. Actualiza wa y recompila el sidecar.",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "El hub no puede llegar al sidecar de WhatsApp. Inicia wa o ejecuta wa doctor."
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "El hub no puede llegar al sidecar de WhatsApp. Inicia wa o ejecuta wa doctor.",
+    "toggle layout (flat/grouped)": "cambiar diseño (plano/agrupado)",
+    "Pinned": "Fijados",
+    "Community": "Comunidad",
+    "Chats": "Chats",
+    "the command center": "el centro de comandos",
+    "mark as unread": "marcar como no leído",
+    "no commands match": "no hay comandos que coincidan"
   },
   "de": {
     "archive": "archivieren",
@@ -369,7 +376,14 @@
     "warming up": "wird warm",
     "unknown": "unbekannt",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp hat diese Client-Version abgelehnt. Aktualisiere wa und baue den Sidecar neu.",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Der Hub erreicht den WhatsApp-Sidecar nicht. Starte wa oder führe wa doctor aus."
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Der Hub erreicht den WhatsApp-Sidecar nicht. Starte wa oder führe wa doctor aus.",
+    "toggle layout (flat/grouped)": "Layout wechseln (flach/gruppiert)",
+    "Pinned": "Angeheftet",
+    "Community": "Community",
+    "Chats": "Chats",
+    "the command center": "die Befehlszentrale",
+    "mark as unread": "als ungelesen markieren",
+    "no commands match": "keine Befehle passen"
   },
   "fr": {
     "archive": "archiver",
@@ -555,7 +569,14 @@
     "warming up": "prêt à l'emploi",
     "unknown": "inconnu",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp a refusé cette version du client. Mettez à jour wa et recompilez le sidecar.",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Le hub ne peut pas joindre le sidecar WhatsApp. Lancez wa ou exécutez wa doctor."
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "Le hub ne peut pas joindre le sidecar WhatsApp. Lancez wa ou exécutez wa doctor.",
+    "toggle layout (flat/grouped)": "changer la disposition (plat/groupé)",
+    "Pinned": "Épinglés",
+    "Community": "Communauté",
+    "Chats": "Discussions",
+    "the command center": "le centre de commandes",
+    "mark as unread": "marquer comme non lu",
+    "no commands match": "aucune commande ne correspond"
   },
   "pt-BR": {
     "archive": "arquivar",
@@ -741,7 +762,14 @@
     "warming up": "aquecendo",
     "unknown": "desconhecido",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "O WhatsApp recusou esta versão do cliente. Atualize o wa e recompile o sidecar.",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "O hub não consegue alcançar o sidecar do WhatsApp. Inicie o wa ou execute wa doctor."
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "O hub não consegue alcançar o sidecar do WhatsApp. Inicie o wa ou execute wa doctor.",
+    "toggle layout (flat/grouped)": "alternar layout (plano/agrupado)",
+    "Pinned": "Fixados",
+    "Community": "Comunidade",
+    "Chats": "Conversas",
+    "the command center": "o centro de comandos",
+    "mark as unread": "marcar como não lida",
+    "no commands match": "nenhum comando corresponde"
   },
   "hi": {
     "archive": "आर्काइव करें",
@@ -927,7 +955,14 @@
     "warming up": "तैयार हो रहा है",
     "unknown": "अज्ञात",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp ने इस क्लाइंट संस्करण को अस्वीकार कर दिया। wa अपडेट करें और साइडकार दोबारा बनाएँ।",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "हब WhatsApp साइडकार तक नहीं पहुँच पा रहा। wa शुरू करें या wa doctor चलाएँ।"
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "हब WhatsApp साइडकार तक नहीं पहुँच पा रहा। wa शुरू करें या wa doctor चलाएँ।",
+    "toggle layout (flat/grouped)": "लेआउट बदलें (सपाट/समूहित)",
+    "Pinned": "पिन किए गए",
+    "Community": "समुदाय",
+    "Chats": "चैट",
+    "the command center": "कमांड सेंटर",
+    "mark as unread": "अपठित के रूप में चिह्नित करें",
+    "no commands match": "कोई कमांड मेल नहीं खाता"
   },
   "zh-CN": {
     "archive": "存档",
@@ -1113,6 +1148,13 @@
     "warming up": "预热中",
     "unknown": "未知",
     "WhatsApp rejected this client version. Update wa and rebuild the sidecar.": "WhatsApp 拒绝了此客户端版本。请更新 wa 并重新构建辅助进程。",
-    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "hub 无法连接 WhatsApp 辅助进程。请启动 wa,或运行 wa doctor。"
+    "The hub cannot reach the WhatsApp sidecar. Start wa (the sidecar), or run wa doctor.": "hub 无法连接 WhatsApp 辅助进程。请启动 wa,或运行 wa doctor。",
+    "toggle layout (flat/grouped)": "切换布局（平铺/分组）",
+    "Pinned": "已置顶",
+    "Community": "社区",
+    "Chats": "聊天",
+    "the command center": "命令中心",
+    "mark as unread": "标记为未读",
+    "no commands match": "没有匹配的命令"
   }
 }
