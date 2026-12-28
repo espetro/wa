@@ -717,6 +717,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           lastTime: msg.time,
           preview: msg.text,
           hasDraft: false,
+          communityJid: "",
         },
       ])
     }

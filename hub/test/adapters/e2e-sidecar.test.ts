@@ -113,6 +113,7 @@ test("fixture-only end-to-end: real Go sidecar + hub daemon + CLI on synthetic d
     assert.deepEqual(parsedChats, {
       archived: false,
       chat: "15550001111@s.whatsapp.net",
+      communityJid: "",
       group: false,
       lastTime: 1700000100,
       mentioned: false,

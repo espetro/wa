@@ -12,6 +12,8 @@ export interface ChatSummary {
   archived: boolean
   lastTime: number // unix seconds
   preview: string
+  /** The community this group belongs to, when it is in one. */
+  communityJid?: string
 }
 
 export interface NetMessage {

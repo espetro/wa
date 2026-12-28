@@ -85,8 +85,13 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
  */
 export function chatLabel(chat: ChatView, columns: number): string {
   const markers = `${chat.pinned ? "*" : ""}${chat.mentioned ? "@" : ""}${chat.hasDraft ? "~" : ""}`
+  // The kind of the chat, so a group is told from a 1:1 at a glance: a filled
+  // diamond for a group, a hollow one for a 1:1, a circled one for a group
+  // that belongs to a community.
+  const kind = chat.communityJid !== "" ? "◎" : chat.group ? "◆" : "◇"
+  const markersWithKind = `${markers}${markers === "" ? "" : " "}${kind}`
   const tail = chat.unread > 0 ? `[${chat.unread > 99 ? "99+" : chat.unread}]` : fmtTime(chat.lastTime)
-  const left = `${markers}${markers === "" ? "" : " "}${chat.name}`
+  const left = `${markersWithKind}${markersWithKind === "" ? "" : " "}${chat.name}`
   const budget = Math.max(1, columns - widthOf(tail) - 1)
   let line = left
   if (chat.preview !== "" && widthOf(left) + 4 < budget) line = `${left}  ${chat.preview.replace(/\s+/g, " ")}`

@@ -13,6 +13,8 @@ export interface ChatView {
   preview: string
   /** A pending agent draft waits in this chat. */
   hasDraft: boolean
+  /** The community this group belongs to, when it is in one. */
+  communityJid: string
 }
 
 export interface MessageView {
@@ -100,6 +102,7 @@ export function normalizeChat(raw: unknown): ChatView | null {
     lastTime: num(r.lastTime !== undefined ? r.lastTime : r.last_time),
     preview: str(r.preview),
     hasDraft: false,
+    communityJid: str(r.communityJid !== undefined ? r.communityJid : r.community_jid),
   }
 }
 

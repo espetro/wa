@@ -110,6 +110,7 @@ interface WireChat {
   archived?: boolean
   last_time?: number
   preview?: string
+  community_jid?: string
 }
 
 interface WireMessage {
@@ -383,6 +384,7 @@ function toChatSummary(c: WireChat): ChatSummary {
     archived: c.archived === true,
     lastTime: c.last_time ?? 0,
     preview: c.preview ?? "",
+    communityJid: c.community_jid ?? "",
   }
 }
 
