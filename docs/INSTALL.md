@@ -38,7 +38,7 @@ Options:
 To install a pinned version non-interactively:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.1/install.sh | sh -s -- --version 0.6.1
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.2/install.sh | sh -s -- --version 0.6.1
 ```
 
 The installer downloads the release `SHA256SUMS` manifest and verifies the archive against it using `sha256sum`, `shasum`, or `openssl`, extracts `wa`, runs `WA_AUTOSTART=0 wa --help` to confirm the binary executes on the host, and atomically moves it into place. If `~/.local/bin` is not on your `PATH`, the script prints the `export PATH=...` line to add to your shell profile.
@@ -46,7 +46,7 @@ The installer downloads the release `SHA256SUMS` manifest and verifies the archi
 ## Install with mise
 
 ```sh
-mise use -g github:espetro/wa@0.6.1
+mise use -g github:espetro/wa@0.6.2
 ```
 
 mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
@@ -103,8 +103,8 @@ The script checks that `wsl.exe` and a ready Linux distribution exist, maps the 
 Every release carries one `SHA256SUMS` manifest covering the published archives: the four tarballs, and the Windows zip when the best-effort Windows job produced one. There is no per-asset `.sha256` file: the manifest is the only checksum artifact.
 
 ```sh
-curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.1/wa-0.6.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.1/SHA256SUMS
+curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.2/wa-0.6.1-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/espetro/wa/releases/download/v0.6.2/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf wa-0.6.1-linux-x64-musl.tar.gz
 install -m 0755 wa ~/.local/bin/wa
@@ -204,7 +204,7 @@ The session database carries over. The extracted sidecar is keyed by its own SHA
 
 ```sh
 wa daemon stop
-curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.1/install.sh | sh -s -- --version 0.6.1
+curl -fsSL https://raw.githubusercontent.com/espetro/wa/v0.6.2/install.sh | sh -s -- --version 0.6.1
 wa daemon start
 ```
 

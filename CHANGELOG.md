@@ -2,6 +2,21 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.6.2 (2026-12-28)
+
+The release that fixes the TUI: group names, live refresh, health in the base screen, a working archive and a command palette.
+
+### Fixed
+
+- A chat first seen through a live message event lost its group nature, so the chat list showed the raw JID instead of the group name. The group flag is now derived from the `@g.us` suffix.
+- The TUI did not show the last messages until it was restarted. The hub's live events carry the message but not the conversation state around it, so the TUI now re-reads the chat list and the open transcript every five seconds. The cursor, the selection and the composer are left alone.
+- The health information was only in the `health` dialog. The status bar now carries the last-updated stamp straight from the client's health, the time when it is today and the day and the time when it is not.
+
+### Added
+
+- `A` archives the chat under the cursor and unarchives it again. The archive flag is WhatsApp app state, so it travels to the phone the same way the read receipt does.
+- `ctrl+k` opens the command palette: every command, filtered by what is typed. It is the way to a command the footer does not show, and the footer keeps listing the ones that apply to what is selected.
+
 ## 0.6.1 (2026-12-25)
 
 The release that drops the Intel Mac build and keeps the Windows build best-effort.
