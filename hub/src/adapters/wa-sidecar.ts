@@ -655,6 +655,10 @@ export class WaSidecar implements NetworkPort {
     await this.request(read ? "mark_read" : "mark_unread", { chat })
   }
 
+  async archiveChat(chat: string, archive: boolean): Promise<void> {
+    await this.request("archive", { chat, archive })
+  }
+
   async groups(opts: { limit?: number } = {}): Promise<NetGroup[]> {
     const params: Record<string, unknown> = {}
     if (opts.limit !== undefined) {

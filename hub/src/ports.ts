@@ -89,6 +89,13 @@ export interface NetworkPort {
   send(chat: string, text: string, opts?: { replyTo?: string }): Promise<void>
   markRead(chat: string, read: boolean): Promise<void>
   /**
+   * Archives or unarchives one chat.
+   *
+   * Optional: an adapter without it cannot archive, and the hub says so
+   * instead of pretending the chat moved.
+   */
+  archiveChat?(chat: string, archive: boolean): Promise<void>
+  /**
    * The group directory.
    *
    * Optional: an adapter without it has no groups to show, and the hub says

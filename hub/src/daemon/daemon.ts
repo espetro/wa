@@ -723,6 +723,8 @@ export class Daemon {
         return this.mQueueMode(ctx)
       case "mark_read":
         return this.mMarkRead(ctx, params)
+      case "archive":
+        return this.mArchive(ctx, params)
       case "token.create":
         return this.mTokenCreate(ctx, params)
       case "token.revoke":
@@ -1363,6 +1365,16 @@ export class Daemon {
     const chat = await this.resolveChat(ctx, params.chat)
     const read = params.read !== false
     await this.netCall(() => this.requireNet().markRead(chat.id, read))
+    return { ok: true }
+  }
+
+  private async mArchive(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const chat = await this.resolveChat(ctx, params.chat)
+    const archive = params.archive !== false
+    const net = this.requireNet()
+    if (!net.archiveChat) throw new HubError("unavailable", "the network adapter cannot archive chats")
+    await this.netCall(() => net.archiveChat!(chat.id, archive))
     return { ok: true }
   }
 
