@@ -174,3 +174,47 @@ func (s *Server) markRead(p map[string]any, read bool) (any, error) {
 	}
 	return "ok", nil
 }
+
+// archiveChat archives or unarchives one chat.
+//
+// The archive flag is WhatsApp app state, so it travels to the phone the
+// same way the read receipt does: the local store is updated first, and the
+// app state patch goes out when the client is connected. The patch needs the
+// last message of the chat, because that is what the app state keys on.
+func (s *Server) archiveChat(p map[string]any, archive bool) (any, error) {
+	chatStr, _ := p["chat"].(string)
+	if chatStr == "" {
+		return nil, errors.New("archive needs chat")
+	}
+	chatJID, err := types.ParseJID(chatStr)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	client := s.client
+	db := s.meta
+	s.mu.RUnlock()
+	if db != nil {
+		flag := 0
+		if archive {
+			flag = 1
+		}
+		_, _ = db.Exec(`UPDATE conversations SET is_archived = ? WHERE jid = ?`, flag, chatStr)
+	}
+	if client != nil && client.IsConnected() {
+		var lastTS time.Time
+		var lastKey *waCommon.MessageKey
+		if db != nil {
+			var id string
+			var ts int64
+			var fromMe bool
+			_ = db.QueryRow(`SELECT id, timestamp, from_me FROM messages WHERE chat_id = ? ORDER BY timestamp DESC LIMIT 1`, chatStr).Scan(&id, &ts, &fromMe)
+			if id != "" {
+				lastTS = time.Unix(ts, 0)
+				lastKey = &waCommon.MessageKey{RemoteJID: proto.String(chatStr), FromMe: proto.Bool(fromMe), ID: proto.String(id)}
+			}
+		}
+		_ = client.SendAppState(context.Background(), appstate.BuildArchive(chatJID, archive, lastTS, lastKey))
+	}
+	return "ok", nil
+}

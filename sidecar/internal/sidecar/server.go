@@ -537,6 +537,12 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		return s.markRead(p, true)
 	case "mark_unread":
 		return s.markRead(p, false)
+	case "archive":
+		archive := true
+		if v, ok := p["archive"].(bool); ok {
+			archive = v
+		}
+		return s.archiveChat(p, archive)
 	case "contacts":
 		return s.contacts(intParam(p, "limit"))
 	case "groups":
