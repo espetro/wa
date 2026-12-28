@@ -36,7 +36,7 @@
     "accounts": "die Konten und die, als der du handelst",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_palette": "the command palette"
+    "command_center": "the command center"
   },
   "composer": {
     "compose": "schreiben",
@@ -68,8 +68,8 @@
     "nothingToDiscard": "Nichts zu verwerfen",
     "healthTitle": "WhatsApp-Zustand",
     "accountsTitle": "Konten",
-    "paletteTitle": "Command palette",
-    "paletteEmpty": "no commands match"
+    "commandCenterTitle": "Command center",
+    "commandCenterEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c Code \u00b7 o abmelden \u00b7 esc schlie\u00dfen",

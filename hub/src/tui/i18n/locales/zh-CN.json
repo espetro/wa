@@ -36,7 +36,7 @@
     "accounts": "\u8d26\u53f7\u4ee5\u53ca\u4f60\u6b63\u5728\u4f7f\u7528\u7684\u8d26\u53f7",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_palette": "the command palette"
+    "command_center": "the command center"
   },
   "composer": {
     "compose": "\u64b0\u5199",
@@ -68,8 +68,8 @@
     "nothingToDiscard": "\u6ca1\u6709\u53ef\u4e22\u5f03\u7684\u5185\u5bb9",
     "healthTitle": "WhatsApp \u5065\u5eb7\u72b6\u6001",
     "accountsTitle": "\u8d26\u53f7",
-    "paletteTitle": "Command palette",
-    "paletteEmpty": "no commands match"
+    "commandCenterTitle": "Command center",
+    "commandCenterEmpty": "no commands match"
   },
   "footer": {
     "auth": "r \u4e8c\u7ef4\u7801 \u00b7 c \u914d\u5bf9\u7801 \u00b7 o \u9000\u51fa\u767b\u5f55 \u00b7 esc \u5173\u95ed",

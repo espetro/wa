@@ -25,7 +25,7 @@ import { type AccountRow, collectAccounts, resolveAccount, writeDefaultAccount }
 import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, loadKeyConfig, typesText } from "./keymap.ts"
-import { type Command, type PaletteState, emptyPalette, paletteCommands, paletteMatches } from "./palette.ts"
+import { type Command, type CommandCenterState, commandCenterCommands, commandCenterMatches, emptyCommandCenter } from "./commandcenter.ts"
 import {
   type ChatView,
   type DraftView,
@@ -103,7 +103,7 @@ export type DirectoryTab = "contacts" | "groups" | "communities"
 /** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
 export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
 /** `filter` is the list's filter input; `help` and `confirm` are dialogs over everything. */
-export type Mode = "normal" | "filter" | "help" | "confirm" | "auth" | "health" | "accounts" | "palette"
+export type Mode = "normal" | "filter" | "help" | "confirm" | "auth" | "health" | "accounts" | "commandCenter"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
@@ -200,8 +200,8 @@ export interface TuiState {
   directory: { tab: DirectoryTab; contacts: ContactView[]; groups: GroupView[]; communities: CommunityView[]; participants: ParticipantView[]; highlighted: string; loading: boolean }
   /** The directory pane is open instead of the chat list. */
   directoryTabOpen: boolean
-  /** The command palette: what is typed, and which command is highlighted. */
-  palette: PaletteState
+  /** The command center: what is typed, and which command is highlighted. */
+  commandCenter: CommandCenterState
 }
 
 export interface TuiController {
@@ -256,10 +256,10 @@ export const TALL_ROWS = 30
 const COMPOSER_MAX_ROWS = 6
 const PAGE_STEP = 10
 
-/** The words that find a command in the palette, besides its label. */
+/** The words that find a command in the command center, besides its label. */
 const PALETTE_KEYWORDS: Partial<Record<ActionId, string>> = {
   archive_chat: "archive unarchive hide",
-  command_palette: "palette commands",
+  command_center: "command center commands",
   directory: "contacts groups communities",
   toggle_archived: "archived active",
   next_unread: "unread jump",
@@ -372,7 +372,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     now: nowSeconds(),
     directory: { tab: "groups", contacts: [], groups: [], communities: [], participants: [], highlighted: "", loading: false },
     directoryTabOpen: false,
-    palette: emptyPalette(),
+    commandCenter: emptyCommandCenter(),
   }
 
   const conn = new HubConnection({
@@ -1041,49 +1041,49 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     redraw()
   }
 
-  // --- The command palette ---------------------------------------------------------------
+  // --- The command center ---------------------------------------------------------------
 
-  /** The commands the palette offers, with their localized labels. */
-  const paletteItems: Command[] = paletteCommands(
+  /** The commands the command center offers, with their localized labels. */
+  const commandItems: Command[] = commandCenterCommands(
     keymap,
     (action) => t(`action.${action}`),
     (action) => PALETTE_KEYWORDS[action] ?? "",
   )
 
   /** The commands that match what the user has typed. */
-  function paletteVisible(): Command[] {
-    return paletteMatches(paletteItems, state.palette.query)
+  function commandCenterVisible(): Command[] {
+    return commandCenterMatches(commandItems, state.commandCenter.query)
   }
 
-  /** Opens the palette, with an empty query. */
-  function openPalette(): void {
-    state.palette = emptyPalette()
-    state.mode = "palette"
+  /** Opens the command center, with an empty query. */
+  function openCommandCenter(): void {
+    state.commandCenter = emptyCommandCenter()
+    state.mode = "commandCenter"
     redraw()
   }
 
-  function closePalette(): void {
-    if (state.mode === "palette") state.mode = "normal"
-    state.palette = emptyPalette()
+  function closeCommandCenter(): void {
+    if (state.mode === "commandCenter") state.mode = "normal"
+    state.commandCenter = emptyCommandCenter()
     redraw()
   }
 
-  /** Moves the palette's cursor. */
-  function movePalette(delta: number): void {
-    const visible = paletteVisible()
+  /** Moves the command center's cursor. */
+  function moveCommandCenter(delta: number): void {
+    const visible = commandCenterVisible()
     if (visible.length === 0) return
-    state.palette.index = clamp(state.palette.index + delta, 0, visible.length - 1)
+    state.commandCenter.index = clamp(state.commandCenter.index + delta, 0, visible.length - 1)
   }
 
-  /** Runs the command under the palette's cursor. */
-  function runPalette(): void {
-    const visible = paletteVisible()
-    const chosen = visible[clamp(state.palette.index, 0, Math.max(0, visible.length - 1))]
+  /** Runs the command under the command center's cursor. */
+  function runCommandCenter(): void {
+    const visible = commandCenterVisible()
+    const chosen = visible[clamp(state.commandCenter.index, 0, Math.max(0, visible.length - 1))]
     if (!chosen) {
-      closePalette()
+      closeCommandCenter()
       return
     }
-    closePalette()
+    closeCommandCenter()
     runAction(chosen.action, () => opts.quit?.())
   }
 
@@ -1414,8 +1414,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "archive_chat":
         void archiveCurrent()
         return true
-      case "command_palette":
-        openPalette()
+      case "command_center":
+        openCommandCenter()
         return true
       case "select_mode":
         if (inList) state.notice = t("notice.selectFirst")
@@ -1552,32 +1552,32 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
     if (state.mode === "help" || state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
-    if (state.mode === "palette") {
-      // The palette takes plain typing: the query is what the user writes.
+    if (state.mode === "commandCenter") {
+      // The command center takes plain typing: the query is what the user writes.
       if (key.name === "escape") {
-        closePalette()
+        closeCommandCenter()
         return true
       }
       if (key.name === "enter") {
-        runPalette()
+        runCommandCenter()
         return true
       }
       if (key.name === "up" || (key.name === "char" && key.text === "k")) {
-        movePalette(-1)
+        moveCommandCenter(-1)
         return true
       }
       if (key.name === "down" || (key.name === "char" && key.text === "j")) {
-        movePalette(1)
+        moveCommandCenter(1)
         return true
       }
       if (key.name === "backspace") {
-        state.palette.query = state.palette.query.slice(0, -1)
-        state.palette.index = 0
+        state.commandCenter.query = state.commandCenter.query.slice(0, -1)
+        state.commandCenter.index = 0
         return true
       }
       if (typesText(key)) {
-        state.palette.query += key.text
-        state.palette.index = 0
+        state.commandCenter.query += key.text
+        state.commandCenter.index = 0
         return true
       }
       return true
@@ -2113,42 +2113,42 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   /**
-   * The command palette: the query on top, the commands that match below.
+   * The command center: the query on top, the commands that match below.
    *
-   * The palette is the way to every command, so a command the footer does not
+   * The command center is the way to every command, so a command the footer does not
    * show is still one keystroke away.
    */
-  function drawPaletteDialog(frame: Frame): void {
-    const open = state.mode === "palette"
+  function drawCommandCenterDialog(frame: Frame): void {
+    const open = state.mode === "commandCenter"
     Dialog.Root(
       frame,
       {
-        id: "palette",
-        label: t("dialog.paletteTitle"),
+        id: "commandCenter",
+        label: t("dialog.commandCenterTitle"),
         open,
-        title: ` ${t("dialog.paletteTitle")} `,
+        title: ` ${t("dialog.commandCenterTitle")} `,
         onOpenChange: (next) => {
-          if (!next && state.mode === "palette") closePalette()
+          if (!next && state.mode === "commandCenter") closeCommandCenter()
         },
         keys: () => false,
       },
       (root) => {
         if (!open) return
-        const visible = paletteVisible()
+        const visible = commandCenterVisible()
         const width = Math.min(frame.rect.columns - 2, 64)
         const height = Math.min(frame.rect.rows - 2, 16)
         Dialog.Content(root, center(frame.rect, width, height), (content) => {
           const box = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
           const theme = frame.theme
           // The query on the first row, in the accent color.
-          const query = state.palette.query
+          const query = state.commandCenter.query
           text(frame, box.x, box.y, truncate(`> ${query}`, box.columns), theme.primary, box)
           const listRows = Math.max(0, box.rows - 2)
           if (visible.length === 0) {
-            text(frame, box.x, box.y + 1, truncate(t("dialog.paletteEmpty"), box.columns), theme.muted, box)
+            text(frame, box.x, box.y + 1, truncate(t("dialog.commandCenterEmpty"), box.columns), theme.muted, box)
             return
           }
-          const at = clamp(state.palette.index, 0, visible.length - 1)
+          const at = clamp(state.commandCenter.index, 0, visible.length - 1)
           // The cursor stays in view: the list scrolls around the highlight.
           const first = Math.max(0, Math.min(at - Math.floor(listRows / 2), visible.length - listRows))
           const shown = visible.slice(first, first + Math.max(1, listRows))
@@ -2171,7 +2171,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function drawDialogs(frame: Frame): void {
-    drawPaletteDialog(frame)
+    drawCommandCenterDialog(frame)
     const helpOpen = state.mode === "help"
     Dialog.Root(
       frame,

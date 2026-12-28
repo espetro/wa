@@ -55,7 +55,7 @@
     "up": "up",
     "directory": "the directory: contacts, groups, communities",
     "directory_tab": "next directory tab",
-    "command_palette": "the command palette"
+    "command_center": "the command center"
   },
   "composer": {
     "compose": "compose",
@@ -87,8 +87,8 @@
     "healthTitle": "WhatsApp health",
     "helpTitle": "wa keys",
     "nothingToDiscard": "Nothing to discard",
-    "paletteTitle": "Command palette",
-    "paletteEmpty": "no commands match"
+    "commandCenterTitle": "Command center",
+    "commandCenterEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c code \u00b7 o log out \u00b7 esc close",

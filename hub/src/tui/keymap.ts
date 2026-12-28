@@ -36,7 +36,7 @@ export const ACTIONS = {
   mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
   archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
   toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
-  command_palette: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command palette", scope: "normal" },
+  command_center: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command center", scope: "normal" },
   // Transcript selection: shift+up/down extend a range from the cursor; v does the same with plain
   // j/k for terminals that cannot send shift+arrow; space marks one message; c copies.
   extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
