@@ -35,7 +35,8 @@
     "health": "sa\u00fade do cliente e diagn\u00f3stico",
     "accounts": "as contas e a que voc\u00ea usa",
     "directory": "the directory: contacts, groups, communities",
-    "directory_tab": "next directory tab"
+    "directory_tab": "next directory tab",
+    "command_palette": "the command palette"
   },
   "composer": {
     "compose": "escrever",
@@ -66,7 +67,9 @@
     "helpTitle": "teclas do wa",
     "nothingToDiscard": "Nada para descartar",
     "healthTitle": "Sa\u00fade do WhatsApp",
-    "accountsTitle": "contas"
+    "accountsTitle": "contas",
+    "paletteTitle": "Command palette",
+    "paletteEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c c\u00f3digo \u00b7 o sair \u00b7 esc fechar",
@@ -103,7 +106,9 @@
     "quit": "sair",
     "read": "lidas",
     "unread": "n\u00e3o lidas",
-    "health": "sa\u00fade"
+    "health": "sa\u00fade",
+    "archive": "archive",
+    "palette": "commands"
   },
   "list": {
     "empty": "nenhuma conversa",
@@ -137,7 +142,10 @@
     "sending": "enviando...",
     "sent": "enviado",
     "showingActive": "mostrando conversas ativas",
-    "showingArchived": "mostrando conversas arquivadas"
+    "showingArchived": "mostrando conversas arquivadas",
+    "archived": "chat archived",
+    "unarchived": "chat unarchived",
+    "noChatSelected": "no chat selected"
   },
   "status": {
     "chats": "{count, plural, one {# conversa} other {# conversas}}",
@@ -161,7 +169,8 @@
       "sidecarDown": "sidecar do WhatsApp fora do ar",
       "syncing": "sincronizando",
       "syncingPercent": "sincronizando {percent}%"
-    }
+    },
+    "lastUpdated": "last updated {when}"
   },
   "transcript": {
     "empty": "nenhuma mensagem",

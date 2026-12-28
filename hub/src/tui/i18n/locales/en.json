@@ -54,7 +54,8 @@
     "top": "top",
     "up": "up",
     "directory": "the directory: contacts, groups, communities",
-    "directory_tab": "next directory tab"
+    "directory_tab": "next directory tab",
+    "command_palette": "the command palette"
   },
   "composer": {
     "compose": "compose",
@@ -85,7 +86,9 @@
     "discardTitle": "discard draft",
     "healthTitle": "WhatsApp health",
     "helpTitle": "wa keys",
-    "nothingToDiscard": "Nothing to discard"
+    "nothingToDiscard": "Nothing to discard",
+    "paletteTitle": "Command palette",
+    "paletteEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c code \u00b7 o log out \u00b7 esc close",
@@ -162,7 +165,9 @@
     "pane": "pane",
     "quit": "quit",
     "read": "read",
-    "unread": "unread"
+    "unread": "unread",
+    "archive": "archive",
+    "palette": "commands"
   },
   "list": {
     "empty": "no chats",
@@ -196,7 +201,10 @@
     "sending": "sending...",
     "sent": "sent",
     "showingActive": "showing active chats",
-    "showingArchived": "showing archived chats"
+    "showingArchived": "showing archived chats",
+    "archived": "chat archived",
+    "unarchived": "chat unarchived",
+    "noChatSelected": "no chat selected"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",
@@ -220,7 +228,8 @@
       "sidecarDown": "WhatsApp sidecar down",
       "syncing": "syncing",
       "syncingPercent": "syncing {percent}%"
-    }
+    },
+    "lastUpdated": "last updated {when}"
   },
   "transcript": {
     "empty": "no messages",

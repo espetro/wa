@@ -35,7 +35,8 @@
     "health": "sant\u00e9 du client et diagnostic",
     "accounts": "les comptes et celui que tu utilises",
     "directory": "the directory: contacts, groups, communities",
-    "directory_tab": "next directory tab"
+    "directory_tab": "next directory tab",
+    "command_palette": "the command palette"
   },
   "composer": {
     "compose": "r\u00e9diger",
@@ -66,7 +67,9 @@
     "helpTitle": "touches de wa",
     "nothingToDiscard": "Rien \u00e0 abandonner",
     "healthTitle": "Sant\u00e9 de WhatsApp",
-    "accountsTitle": "comptes"
+    "accountsTitle": "comptes",
+    "paletteTitle": "Command palette",
+    "paletteEmpty": "no commands match"
   },
   "footer": {
     "auth": "r qr \u00b7 c code \u00b7 o d\u00e9connexion \u00b7 esc fermer",
@@ -103,7 +106,9 @@
     "quit": "quitter",
     "read": "lues",
     "unread": "non lues",
-    "health": "sant\u00e9"
+    "health": "sant\u00e9",
+    "archive": "archive",
+    "palette": "commands"
   },
   "list": {
     "empty": "aucune discussion",
@@ -137,7 +142,10 @@
     "sending": "envoi...",
     "sent": "envoy\u00e9",
     "showingActive": "discussions actives affich\u00e9es",
-    "showingArchived": "discussions archiv\u00e9es affich\u00e9es"
+    "showingArchived": "discussions archiv\u00e9es affich\u00e9es",
+    "archived": "chat archived",
+    "unarchived": "chat unarchived",
+    "noChatSelected": "no chat selected"
   },
   "status": {
     "chats": "{count, plural, one {# discussion} other {# discussions}}",
@@ -161,7 +169,8 @@
       "sidecarDown": "sidecar WhatsApp hors service",
       "syncing": "synchronisation",
       "syncingPercent": "synchronisation {percent}%"
-    }
+    },
+    "lastUpdated": "last updated {when}"
   },
   "transcript": {
     "empty": "aucun message",
