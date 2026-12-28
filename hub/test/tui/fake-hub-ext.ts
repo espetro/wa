@@ -287,6 +287,14 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
         reply({ result: { ok: true } })
         return
       }
+      case "archive": {
+        const target = chats.find((item) => item.chat === params.chat)
+        if (target) {
+          target.archived = params.archive !== false
+        }
+        reply({ result: { ok: true } })
+        return
+      }
       case "auth.state":
       case "auth.login":
       case "auth.logout": {
