@@ -11,7 +11,7 @@
     "preview": "node scripts/tui-web.ts",
     "i18n:validate": "intl-ai config validate",
     "i18n:check": "intl-ai config validate && intl-ai check",
-    "i18n:fill": "intl-ai fill"
+    "i18n:fill": "node scripts/i18n-fill.mjs"
   },
   "dependencies": {
     "@chttp/mcp": "0.6.0",
@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "intl-ai": "0.7.0",
     "intl-messageformat": "12.2.1"
   }
 }

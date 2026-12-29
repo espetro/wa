@@ -24,6 +24,9 @@ importers:
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
+      intl-ai:
+        specifier: 0.7.0
+        version: 0.7.0
       intl-messageformat:
         specifier: 12.2.1
         version: 12.2.1
@@ -55,6 +58,15 @@ packages:
 
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
+
+  detect-libc@2.1.2:
+    resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
+    engines: {node: '>=8'}
+
+  intl-ai@0.7.0:
+    resolution: {integrity: sha512-Y+f/dKiBt06OZ4w/1l6FHgOwpay0kE0iP/FOsHzBzW6Wxd26Y9x+3VXFtFK9Q2BN2aer/2jaoQ1MrJYCvjw8Ng==}
+    engines: {node: '>=14.14', npm: '>=6'}
+    hasBin: true
 
   intl-messageformat@12.2.1:
     resolution: {integrity: sha512-GvlBHj5Blu0ro39QT/QEbX3I23GAYvDh9/B+l33NnXjmYe/UoqFgZjNZoqPa6QdWwAliP/i27y5JeKjFkqlbRA==}
@@ -91,6 +103,12 @@ snapshots:
   '@types/node@24.19.5':
     dependencies:
       undici-types: 7.24.6
+
+  detect-libc@2.1.2: {}
+
+  intl-ai@0.7.0:
+    dependencies:
+      detect-libc: 2.1.2
 
   intl-messageformat@12.2.1:
     dependencies:
