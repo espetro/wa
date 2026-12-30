@@ -373,3 +373,43 @@ test("health: sidecar unreachable is sidecar_down with the reason", async () => 
     await teardown(rig)
   }
 })
+
+test("auth.* routes to the network and refuses adapters without it", async () => {
+  const rig = await setup()
+  try {
+    const c = await Client.connect(rig.addrFile)
+    // FakeNet has no auth methods: the hub says it cannot link or unlink.
+    await expectCode(c.request("auth.state", {}, rig.humanToken), "bad_request")
+    await expectCode(c.request("auth.login", { mode: "qr" }, rig.humanToken), "bad_request")
+    await expectCode(c.request("auth.logout", {}, rig.humanToken), "bad_request")
+    // An agent may not touch the link at all.
+    const { token } = await agentToken(rig, "reader")
+    const agent = await Client.connect(rig.addrFile)
+    await expectCode(agent.request("auth.state", {}, token), "denied")
+    agent.close()
+    // With the methods present the view passes through.
+    const calls: string[] = []
+    rig.net.authState = () => {
+      calls.push("state")
+      return Promise.resolve({ state: "linked", phone: "+100" })
+    }
+    rig.net.authLogin = (mode) => {
+      calls.push(`login:${mode}`)
+      return Promise.resolve({ state: "pairing", mode: "qr", qr: "qr-data" })
+    }
+    rig.net.authLogout = () => {
+      calls.push("logout")
+      return Promise.resolve({ state: "unlinked" })
+    }
+    const st = (await c.request("auth.state", {}, rig.humanToken)) as Record<string, unknown>
+    assert.deepEqual(st, { state: "linked", phone: "+100" })
+    const lg = (await c.request("auth.login", { mode: "qr" }, rig.humanToken)) as Record<string, unknown>
+    assert.equal(lg.qr, "qr-data")
+    const lo = (await c.request("auth.logout", {}, rig.humanToken)) as Record<string, unknown>
+    assert.equal(lo.state, "unlinked")
+    assert.deepEqual(calls, ["state", "login:qr", "logout"])
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})

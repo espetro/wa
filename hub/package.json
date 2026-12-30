@@ -11,16 +11,19 @@
     "preview": "node scripts/tui-web.ts",
     "i18n:validate": "intl-ai config validate",
     "i18n:check": "intl-ai config validate && intl-ai check",
-    "i18n:fill": "intl-ai fill"
+    "i18n:fill": "node scripts/i18n-fill.mjs",
+    "build:native": "vite build"
   },
   "dependencies": {
     "@chttp/mcp": "0.6.0",
     "@cutils/cli": "0.10.0",
-    "tui": "0.4.1",
+    "tui": "0.5.3",
     "uqr": "0.1.3"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "intl-messageformat": "12.2.1"
+    "intl-ai": "0.7.0",
+    "intl-messageformat": "12.2.1",
+    "vite": "8.4.5"
   }
 }

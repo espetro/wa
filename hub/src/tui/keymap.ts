@@ -1,7 +1,12 @@
-// Key bindings: vim-ish defaults, overridable from $XDG_CONFIG_HOME/wa/config.json.
+// Key bindings: a small, deliberate surface, overridable from
+// $XDG_CONFIG_HOME/wa/config.json.
 //
-// The config's `keys` map uses nchat's action names where an equivalent exists
-// (archive_chat, delete_msg, next_chat, prev_chat, auto_compose, toggle_help...),
+// The TUI is a messaging app, not an editor. The only keys that do something are
+// the ones that move between the panes, open the command center, copy and paste,
+// extend a selection and send. Everything else the user does with the keyboard is
+// text, and every command that is not a keystroke lives in the command center.
+//
+// The config's `keys` map uses nchat's action names where an equivalent exists,
 // so `wa import nchat` writes the same file this reads.
 //
 // Matching is done here rather than with tui's keymap because tui lowercases
@@ -11,6 +16,7 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Key } from "tui"
+import type { WaConfig } from "../config.ts"
 
 export interface ActionSpec {
   /** nchat's name for the action, when one exists. */
@@ -22,42 +28,17 @@ export interface ActionSpec {
 }
 
 export const ACTIONS = {
-  quit: { nchat: "quit", keys: ["q", "ctrl+q"], description: "quit", scope: "normal" },
-  down: { nchat: "down", keys: ["j", "down"], description: "down", scope: "normal" },
-  up: { nchat: "up", keys: ["k", "up"], description: "up", scope: "normal" },
-  top: { nchat: "home", keys: ["g", "home"], description: "top", scope: "normal" },
-  bottom: { nchat: "end", keys: ["G", "end"], description: "bottom", scope: "normal" },
+  quit: { nchat: "quit", keys: ["ctrl+c"], description: "quit", scope: "normal" },
+  down: { nchat: "down", keys: ["down"], description: "down", scope: "normal" },
+  up: { nchat: "up", keys: ["up"], description: "up", scope: "normal" },
   next_pane: { nchat: "next_pane", keys: ["tab"], description: "next pane", scope: "normal" },
-  prev_pane: { nchat: "prev_pane", keys: ["shift+tab"], description: "previous pane", scope: "normal" },
-  next_chat: { nchat: "next_chat", keys: ["ctrl+n"], description: "next chat", scope: "normal" },
-  prev_chat: { nchat: "prev_chat", keys: ["ctrl+p"], description: "prev chat", scope: "normal" },
   open: { nchat: "select_chat", keys: ["enter"], description: "open chat", scope: "normal" },
-  next_unread: { nchat: "unread_chat", keys: ["J"], description: "next unread", scope: "normal" },
-  mark_read: { nchat: "mark_read", keys: ["e"], description: "mark read", scope: "normal" },
-  archive_chat: { nchat: "archive_chat", keys: ["A"], description: "archive", scope: "normal" },
-  toggle_archived: { nchat: "toggle_archived", keys: ["a"], description: "active / archived chats", scope: "normal" },
-  command_palette: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command palette", scope: "normal" },
-  // Transcript selection: shift+up/down extend a range from the cursor; v does the same with plain
-  // j/k for terminals that cannot send shift+arrow; space marks one message; c copies.
+  command_center: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command center", scope: "normal" },
+  // Transcript selection: shift+up/down extend a range from the cursor.
   extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
   extend_up: { nchat: "extend_up", keys: ["shift+up"], description: "extend selection up", scope: "normal" },
-  select_mode: { nchat: "select_mode", keys: ["v"], description: "visual mode: j/k extend the selection", scope: "normal" },
-  mark_msg: { nchat: "mark_msg", keys: ["space"], description: "mark message", scope: "normal" },
-  copy_msgs: { nchat: "copy_msgs", keys: ["c", "y"], description: "copy selection or current message", scope: "normal" },
-  copy_name: { nchat: "copy_name", keys: ["Y"], description: "copy chat name", scope: "normal" },
-  auth: { nchat: "auth", keys: ["L"], description: "log in / log out (link WhatsApp)", scope: "normal" },
-  health: { nchat: "health", keys: ["H"], description: "client health and diagnostics", scope: "normal" },
-  accounts: { nchat: "accounts", keys: ["ctrl+a", "@"], description: "the accounts and the one you act as", scope: "normal" },
-  directory: { nchat: "directory", keys: ["ctrl+d"], description: "the directory: contacts, groups, communities", scope: "normal" },
-  directory_tab: { nchat: "directory_tab", keys: ["ctrl+t"], description: "next directory tab", scope: "normal" },
-  delete_msg: { nchat: "delete_msg", keys: ["d"], description: "delete msg", scope: "normal" },
-  auto_compose: { nchat: "auto_compose", keys: ["i"], description: "compose", scope: "normal" },
-  discard_draft: { nchat: "discard_draft", keys: ["x", "ctrl+x"], description: "discard draft", scope: "normal" },
-  find: { nchat: "find", keys: ["/"], description: "filter", scope: "normal" },
-  toggle_help: { nchat: "toggle_help", keys: ["?", "ctrl+g", "f1"], description: "help", scope: "normal" },
-  next_page: { nchat: "next_page", keys: ["pagedown", "ctrl+f"], description: "page down", scope: "normal" },
-  prev_page: { nchat: "prev_page", keys: ["pageup", "ctrl+b"], description: "page up", scope: "normal" },
-  cancel: { nchat: "cancel", keys: ["escape"], description: "back one level", scope: "normal" },
+  copy_msgs: { nchat: "copy_msgs", keys: ["c"], description: "copy selection or current message", scope: "normal" },
+  copy_name: { nchat: "copy_name", keys: ["ctrl+shift+c"], description: "copy chat name", scope: "normal" },
   // Composer scope. The Textarea component owns Enter (send) and Shift+Enter, Alt+Enter and
   // Ctrl+J (newline) itself, so those defaults are display-only; a remapped send_msg key and
   // leave_insert reach the app because the Textarea does not take them.
@@ -68,9 +49,7 @@ export const ACTIONS = {
 
 export type ActionId = keyof typeof ACTIONS
 
-export interface KeyConfig {
-  keys?: Record<string, unknown>
-}
+export type KeyConfig = WaConfig
 
 /** Where the TUI reads its key overrides: `$XDG_CONFIG_HOME/wa/config.json`. */
 export function configPath(env: Record<string, string | undefined> = process.env): string {
@@ -240,7 +219,7 @@ export function matchesShortcut(key: Key, shortcut: string): boolean {
   if (/^f([1-9]|1[0-2])$/.test(base)) return key.name === base
   if (base.length === 1) {
     if (key.name !== "char") return false
-    if (key.ctrl || key.alt) return key.base === base.toLowerCase()
+    if (key.ctrl || key.alt) return key.shift === wantShift && key.base === base.toLowerCase()
     return key.text === base
   }
   return false

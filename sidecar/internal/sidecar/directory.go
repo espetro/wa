@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -18,29 +19,29 @@ import (
 
 // Contact is one contact row in the wire format.
 type Contact struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	ShortName  string `json:"short_name,omitempty"`
-	Phone      string `json:"phone,omitempty"`
-	Profile    string `json:"profile,omitempty"`
-	Status     string `json:"status,omitempty"`
-	Avatar     string `json:"avatar,omitempty"`
-	IsContact  bool   `json:"is_contact"`
-	IsBlocked  bool   `json:"is_blocked"`
-	UpdatedAt  int64  `json:"updated_at"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ShortName string `json:"short_name,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Avatar    string `json:"avatar,omitempty"`
+	IsContact bool   `json:"is_contact"`
+	IsBlocked bool   `json:"is_blocked"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // Group is one group row in the wire format.
 type Group struct {
-	JID             string `json:"jid"`
-	Name            string `json:"name"`
-	Topic           string `json:"topic,omitempty"`
-	Owner           string `json:"owner,omitempty"`
-	CreatedAt       int64  `json:"created_at"`
-	UpdatedAt       int64  `json:"updated_at"`
-	ParticipantCount int   `json:"participant_count"`
-	CommunityJID    string `json:"community_jid,omitempty"`
-	IsCommunity     bool   `json:"is_community"`
+	JID              string `json:"jid"`
+	Name             string `json:"name"`
+	Topic            string `json:"topic,omitempty"`
+	Owner            string `json:"owner,omitempty"`
+	CreatedAt        int64  `json:"created_at"`
+	UpdatedAt        int64  `json:"updated_at"`
+	ParticipantCount int    `json:"participant_count"`
+	CommunityJID     string `json:"community_jid,omitempty"`
+	IsCommunity      bool   `json:"is_community"`
 }
 
 // Participant is one member of a group in the wire format.
@@ -54,11 +55,11 @@ type Participant struct {
 
 // Community is one community row in the wire format.
 type Community struct {
-	JID       string `json:"jid"`
-	Name      string `json:"name"`
-	Owner     string `json:"owner,omitempty"`
-	CreatedAt int64  `json:"created_at"`
-	GroupCount int   `json:"group_count"`
+	JID        string `json:"jid"`
+	Name       string `json:"name"`
+	Owner      string `json:"owner,omitempty"`
+	CreatedAt  int64  `json:"created_at"`
+	GroupCount int    `json:"group_count"`
 }
 
 // CommunityGroup is one group that belongs to a community.
@@ -369,6 +370,153 @@ func (s *Server) communityInfo(communityJID string) (map[string]any, error) {
 		c.GroupCount = len(groups)
 	}
 	return map[string]any{"community": c, "groups": groups}, nil
+}
+
+// syncGroupsFromWhatsApp asks WhatsApp for the joined groups and writes what
+// the directory needs into the meta DB: names, topics, owners, the community
+// a group belongs to and the communities themselves. The conversations table
+// joins on groups.community_jid, so this is also what lets the chat list hang
+// a community's groups under its header.
+//
+// It runs once per connect, guarded against flapping reconnects: the group
+// IQ is one call, but there is no reason to pay it twice in a minute.
+func (s *Server) syncGroupsFromWhatsApp() {
+	s.mu.Lock()
+	if s.directorySyncing || s.stopping || s.loggedOut {
+		s.mu.Unlock()
+		return
+	}
+	if time.Since(s.directorySyncAt) < time.Minute {
+		s.mu.Unlock()
+		return
+	}
+	s.directorySyncing = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.directorySyncing = false
+		s.directorySyncAt = time.Now()
+		s.mu.Unlock()
+	}()
+
+	s.mu.RLock()
+	client := s.client
+	db := s.meta
+	s.mu.RUnlock()
+	if client == nil || db == nil || !client.IsConnected() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	infos, err := client.GetJoinedGroups(ctx)
+	if err != nil {
+		s.logger().Sub("Directory").Warnf("group sync failed: %v", err)
+		return
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	parents := map[string]types.JID{}
+	for _, gi := range infos {
+		if gi == nil || gi.JID.IsEmpty() {
+			continue
+		}
+		jidStr := gi.JID.String()
+		communityJID := ""
+		if !gi.LinkedParentJID.IsEmpty() {
+			communityJID = gi.LinkedParentJID.String()
+		}
+		owner := ""
+		if !gi.OwnerJID.IsEmpty() {
+			owner = gi.OwnerJID.ToNonAD().String()
+		}
+		created := gi.GroupCreated.Unix()
+		if gi.GroupCreated.IsZero() {
+			created = now
+		}
+		participants := gi.ParticipantCount
+		if participants == 0 {
+			participants = len(gi.Participants)
+		}
+		if err := s.upsertGroup(tx, Group{
+			JID:              jidStr,
+			Name:             gi.Name,
+			Topic:            gi.Topic,
+			Owner:            owner,
+			CreatedAt:        created,
+			UpdatedAt:        now,
+			ParticipantCount: participants,
+			CommunityJID:     communityJID,
+			IsCommunity:      gi.IsParent,
+		}); err != nil {
+			s.logger().Sub("Directory").Warnf("group sync write failed: %v", err)
+			return
+		}
+		if gi.IsParent {
+			if err := s.upsertCommunity(tx, Community{
+				JID:       jidStr,
+				Name:      gi.Name,
+				Owner:     owner,
+				CreatedAt: created,
+			}); err != nil {
+				s.logger().Sub("Directory").Warnf("community sync write failed: %v", err)
+				return
+			}
+		}
+		if communityJID != "" {
+			parents[communityJID] = gi.LinkedParentJID
+			if err := s.upsertCommunityMember(tx, communityJID, jidStr); err != nil {
+				s.logger().Sub("Directory").Warnf("community member sync write failed: %v", err)
+				return
+			}
+		}
+	}
+	// A community is not always in the joined-groups answer: the children
+	// name it through LinkedParentJID, so ask for each parent's own info to
+	// learn its name. A community whose info will not parse still gets a row,
+	// so the chat list can hang its groups under a header.
+	for _, parentJID := range parents {
+		jidStr := parentJID.String()
+		name, owner := "", ""
+		created := now
+		if pgi, err := client.GetGroupInfo(ctx, parentJID); err == nil && pgi != nil {
+			name = pgi.Name
+			if !pgi.OwnerJID.IsEmpty() {
+				owner = pgi.OwnerJID.ToNonAD().String()
+			}
+			if !pgi.GroupCreated.IsZero() {
+				created = pgi.GroupCreated.Unix()
+			}
+		}
+		if err := s.upsertGroup(tx, Group{
+			JID:         jidStr,
+			Name:        name,
+			Owner:       owner,
+			CreatedAt:   created,
+			UpdatedAt:   now,
+			IsCommunity: true,
+		}); err != nil {
+			s.logger().Sub("Directory").Warnf("community sync write failed: %v", err)
+			return
+		}
+		if err := s.upsertCommunity(tx, Community{
+			JID:       jidStr,
+			Name:      name,
+			Owner:     owner,
+			CreatedAt: created,
+		}); err != nil {
+			s.logger().Sub("Directory").Warnf("community sync write failed: %v", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		s.logger().Sub("Directory").Warnf("group sync commit failed: %v", err)
+		return
+	}
+	s.logger().Sub("Directory").Infof("synced %d groups", len(infos))
 }
 
 // syncDirectoryFromChats fills the directory from the conversations the

@@ -292,7 +292,7 @@ export async function startDetached(waitMs = 0): Promise<boolean> {
   const deadline = Date.now() + limit
   while (Date.now() < deadline) {
     if (await probe()) return true
-    await new Promise((r) => setTimeout(r, 150))
+    await new Promise((r) => setTimeout(r, 50))
   }
   return false
 }
@@ -517,11 +517,28 @@ export async function runDaemon(args: string[]): Promise<number> {
       // and the adapter resolves the endpoint on every attempt, so the daemon
       // follows it to the new port.
       let sidecar: { stop: () => Promise<void> } | null = null
-      const ensure = async (): Promise<void> => {
-        const handle = await ensureSidecar()
-        if (handle !== null) sidecar = handle
+      let ensuring: Promise<void> | null = null
+      // One bring-up at a time: the network factory and the unreachable hook
+      // can race, and two concurrent ensureSidecar calls could both spawn.
+      const ensure = (): Promise<void> => {
+        if (ensuring === null) {
+          ensuring = (async () => {
+            try {
+              const handle = await ensureSidecar()
+              if (handle !== null) {
+                // A stop that began while the sidecar was still coming up
+                // never sees this handle through `sidecar`; stop it here
+                // instead of orphaning it.
+                if (stopping) await handle.stop()
+                else sidecar = handle
+              }
+            } finally {
+              ensuring = null
+            }
+          })()
+        }
+        return ensuring
       }
-      await ensure()
       // The stop request comes over the transport: on Windows no signal
       // reaches the daemon, so it has to be asked to shut itself down.
       let stopping = false

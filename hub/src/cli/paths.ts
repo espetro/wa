@@ -59,6 +59,27 @@ export function stateDir(ctx: PathContext = pathContext()): string {
   return joinFor(ctx, ctx.home, ".local", "state", "wa")
 }
 
+/**
+ * The per-machine cache dir: `%LOCALAPPDATA%\wa\cache` on Windows,
+ * `~/Library/Caches/wa` on macOS, `$XDG_CACHE_HOME/wa` on other unix, else
+ * `~/.cache/wa`. `$XDG_CACHE_HOME` wins on every unix platform when set.
+ *
+ * It holds data that is shared by every wa profile on the machine and safe
+ * to rebuild — today that is the extracted sidecar binary. It is not state:
+ * nothing here may be the only copy of anything.
+ */
+export function cacheDir(ctx: PathContext = pathContext()): string {
+  if (isWindows(ctx)) {
+    const local = ctx.env.LOCALAPPDATA
+    const base = local ?? joinFor(ctx, ctx.home, "AppData", "Local")
+    return joinFor(ctx, base, "wa", "cache")
+  }
+  const xdg = ctx.env.XDG_CACHE_HOME
+  if (xdg) return joinFor(ctx, xdg, "wa")
+  if (ctx.platform === "darwin") return joinFor(ctx, ctx.home, "Library", "Caches", "wa")
+  return joinFor(ctx, ctx.home, ".cache", "wa")
+}
+
 /** `%APPDATA%\wa` on Windows, else `$XDG_CONFIG_HOME/wa`, else `~/.config/wa`. */
 export function configDir(ctx: PathContext = pathContext()): string {
   if (isWindows(ctx)) {

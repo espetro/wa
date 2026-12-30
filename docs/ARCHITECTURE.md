@@ -43,7 +43,7 @@ See [docs/TRANSPORT.md](docs/TRANSPORT.md) for the whole contract.
 
 ## The sidecar is embedded
 
-The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module (`scripts/embed-sidecar.mjs`). At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it to `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` (first 16 hex characters of the SHA-256) with mode 0700, and spawns it on wa's own endpoint.
+The sidecar is compiled with `CGO_ENABLED=0` (a pure-Go SQLite driver), then gzipped and base64-encoded into a generated TypeScript module (`scripts/embed-sidecar.mjs`). At runtime the binary verifies the payload against a SHA-256 baked into it, extracts it once per machine to the shared cache dir (`$XDG_CACHE_HOME/wa/sidecar/<sha16>/wa-sidecar`, `~/Library/Caches/wa/sidecar/<sha16>/wa-sidecar` on macOS, `%LOCALAPPDATA%\wa\cache\sidecar\<sha16>\wa-sidecar.exe` on Windows; `<sha16>` is the first 16 hex characters of the SHA-256) with mode 0700, and spawns it on wa's own endpoint. Because the cache is per machine and not per profile, every wa profile shares the one extraction.
 
 The result is one file to download and one file to install. The checksum check means a corrupted extraction fails loudly instead of running something unexpected.
 
@@ -59,7 +59,7 @@ wa owns its state. It never reads another tool's directories unless you ask it t
 | Sidecar endpoint | `$WA_SIDECAR_ADDR`, else `$XDG_STATE_HOME/wa/sidecar.addr` (default `~/.local/state/wa/sidecar.addr`); `%LOCALAPPDATA%\wa\sidecar.addr` on Windows |
 | Profiles | `$XDG_CONFIG_HOME/wa/profiles.json`, else `~/.config/wa/profiles.json` |
 | Audit log | `$XDG_STATE_HOME/wa/audit.jsonl`, else `~/.local/state/wa/audit.jsonl` |
-| Extracted sidecar | `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar`, else `~/.local/state/wa/bin/<sha16>/wa-sidecar` |
+| Extracted sidecar | `$XDG_CACHE_HOME/wa/sidecar/<sha16>/wa-sidecar`, `~/Library/Caches/wa/sidecar/<sha16>/wa-sidecar` on macOS, `%LOCALAPPDATA%\wa\cache\sidecar\<sha16>\wa-sidecar.exe` on Windows |
 | Sidecar pid | `$XDG_STATE_HOME/wa/sidecar.pid`, else `~/.local/state/wa/sidecar.pid` |
 
 The session database holds the device keys. It is created 0600 inside a 0700 directory, and the SQLite siblings (`-wal`, `-shm`) are private too, because the umask is what keeps them private while SQLite creates them.

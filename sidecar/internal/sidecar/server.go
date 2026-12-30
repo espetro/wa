@@ -90,6 +90,8 @@ type Server struct {
 	ln           net.Listener
 	closed       bool
 	loggedOut    bool
+	// pair is the pairing session auth.login started, reported by auth.state.
+	pair         pairSession
 	reconnecting bool
 	stopping     bool
 	sessionDB    string
@@ -126,6 +128,11 @@ type Server struct {
 
 	sendMu    sync.Mutex
 	sendTimes []time.Time
+
+	// The directory sync from WhatsApp's group IQ: guarded so a flapping
+	// reconnect cannot stack calls, and throttled to one a minute.
+	directorySyncing bool
+	directorySyncAt  time.Time
 }
 
 // New creates a Server (does not open the session or listen yet).
@@ -562,6 +569,12 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		return s.snapshotExport(p)
 	case "snapshot.import":
 		return s.snapshotImport(p)
+	case "auth.state":
+		return s.authView(), nil
+	case "auth.login":
+		return s.authLogin(p)
+	case "auth.logout":
+		return s.authLogout()
 	case "pair":
 		return nil, errors.New("use `wa-sidecar pair` for pairing")
 	case "shutdown":

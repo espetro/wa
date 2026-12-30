@@ -141,6 +141,9 @@ type Chat struct {
 	Archived  bool   `json:"archived"`
 	LastTime  int64  `json:"last_time"`
 	Preview   string `json:"preview"`
+	// CommunityJID is the community this group belongs to, when it is in one.
+	// It is empty for a 1:1 chat and for a group outside any community.
+	CommunityJID string `json:"community_jid,omitempty"`
 }
 
 // Message is one message row in the wire format.
@@ -227,9 +230,11 @@ func (s *Server) conversations(limit int) ([]Chat, error) {
 	if db == nil {
 		return nil, fmt.Errorf("metadata store not open")
 	}
-	rows, err := db.Query(`SELECT jid, COALESCE(name, ''), COALESCE(last_msg_time, 0), COALESCE(preview, ''),
-		COALESCE(unread, 0), COALESCE(is_pinned, 0), COALESCE(is_archived, 0), COALESCE(mentioned, 0)
-		FROM conversations ORDER BY is_pinned DESC, last_msg_time DESC`)
+	rows, err := db.Query(`SELECT c.jid, COALESCE(c.name, ''), COALESCE(c.last_msg_time, 0), COALESCE(c.preview, ''),
+		COALESCE(c.unread, 0), COALESCE(c.is_pinned, 0), COALESCE(c.is_archived, 0), COALESCE(c.mentioned, 0),
+		COALESCE(g.community_jid, '')
+		FROM conversations c LEFT JOIN groups g ON g.jid = c.jid
+		ORDER BY c.is_pinned DESC, c.last_msg_time DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +243,7 @@ func (s *Server) conversations(limit int) ([]Chat, error) {
 	for rows.Next() {
 		var c Chat
 		var pinned, archived, mentioned int
-		if err := rows.Scan(&c.Chat, &c.Name, &c.LastTime, &c.Preview, &c.Unread, &pinned, &archived, &mentioned); err != nil {
+		if err := rows.Scan(&c.Chat, &c.Name, &c.LastTime, &c.Preview, &c.Unread, &pinned, &archived, &mentioned, &c.CommunityJID); err != nil {
 			return nil, err
 		}
 		c.Pinned = pinned != 0

@@ -3,7 +3,7 @@ __pycache__/
 node_modules/
 *.db
 
-# Generated at build time: the embedded Go sidecar payload (see scripts/build.sh).
+# Generated at build time: the embedded Go sidecar payload (see hub/vite.config.ts).
 hub/src/sidecar/payload.ts
 
 # Local build outputs
@@ -21,3 +21,6 @@ hub/.intl-ai/check-cache.json
 
 # Local playwright-cli debug snapshots (browser debris, not product files).
 hub/.playwright-cli/
+
+# scriptc coverage/build output
+**/.scriptc/

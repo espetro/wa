@@ -148,7 +148,7 @@ export async function ensureSidecar(waitMs = 0): Promise<SidecarHandle | null> {
   while (Date.now() < deadline) {
     if (handle.child.exitCode !== null) break
     if (await probeSidecar()) return handle
-    await sleep(100)
+    await sleep(50)
   }
   await handle.stop()
   return null

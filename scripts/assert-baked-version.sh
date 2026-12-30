@@ -9,7 +9,7 @@
 # script.
 #
 # The version comes from the VERSION file at the root of the repository
-# (scripts/build.sh reads it), or from WA_VERSION when that is set, which
+# (hub/vite.config.ts reads it), or from WA_VERSION when that is set, which
 # is what the release does with the tag.
 #
 # Usage: scripts/assert-baked-version.sh <binary> <expected-version>

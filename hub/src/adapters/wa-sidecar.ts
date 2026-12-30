@@ -110,6 +110,7 @@ interface WireChat {
   archived?: boolean
   last_time?: number
   preview?: string
+  community_jid?: string
 }
 
 interface WireMessage {
@@ -383,6 +384,7 @@ function toChatSummary(c: WireChat): ChatSummary {
     archived: c.archived === true,
     lastTime: c.last_time ?? 0,
     preview: c.preview ?? "",
+    communityJid: c.community_jid ?? "",
   }
 }
 
@@ -696,6 +698,20 @@ export class WaSidecar implements NetworkPort {
     const params: Record<string, unknown> = {}
     if (opts.dir !== undefined) params.dir = opts.dir
     return this.request("snapshot.import", params)
+  }
+
+  async authState(): Promise<unknown> {
+    return this.request("auth.state")
+  }
+
+  async authLogin(mode: "qr" | "code", phone?: string): Promise<unknown> {
+    const params: Record<string, unknown> = { mode }
+    if (phone !== undefined) params.phone = phone
+    return this.request("auth.login", params)
+  }
+
+  async authLogout(): Promise<unknown> {
+    return this.request("auth.logout")
   }
 
   private interruptibleSleep(ms: number): Promise<void> {

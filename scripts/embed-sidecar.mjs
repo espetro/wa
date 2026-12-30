@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Embed a compiled Go sidecar into hub/src/sidecar/payload.ts (gitignored).
-// Shared by scripts/build.sh and scripts/scriptc-gate.mjs so a clean checkout
+// Shared by hub/vite.config.ts and scripts/scriptc-gate.mjs so a clean checkout
 // can generate the real payload without Python.
 //
 // Usage:

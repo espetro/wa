@@ -11,7 +11,7 @@ WhatsApp from the terminal: a Node hub with a three-pane TUI built on vercel-lab
 
 ## The artifact is the product
 
-The shipped artifact is the native binary at `dist/wa`, built by `scripts/build.sh`. The source-run Node CLI (`node hub/src/cli/main.ts`) is for development only.
+The shipped artifact is the native binary at `dist/wa`, built by `pnpm -C hub build:native` (the pipeline lives in `hub/vite.config.ts`). The source-run Node CLI (`node hub/src/cli/main.ts`) is for development only.
 
 Anything that has to hold in the release has to be checked in the compiled binary. scriptc compiles TypeScript to native code with value semantics at type boundaries, so behavior that works under Node can differ in the binary. A source-run test never counts as proof for the release.
 
@@ -31,7 +31,7 @@ Heavy suites and builds run through `coordinate run` (or `flock /tmp/tsc.lock` w
 Every one of these has to pass, and the gate has to run in CI or from a command nobody wrote in the same pass. A checklist in a prompt is a plan, not a gate.
 
 - The isolated hub suite and the isolated sidecar suite, zero failures.
-- `scripts/build.sh` on the host.
+- `pnpm -C hub build:native` on the host.
 - `node scripts/release-diagnostics.mjs` end to end: build, warnings, copy semantics, key order, capabilities, pid validation, unknown command, compiled TUI.
 - Zero SC6001 and SC6014 product warnings. SC6101 is a performance warning and not a blocker.
 - The key-order probes match between Node and native.
@@ -47,8 +47,8 @@ Every one of these has to pass, and the gate has to run in CI or from a command 
 
 ## Never
 
-- Never touch real WhatsApp state. Never read or write the default state paths, never pair, never connect, never use a live session. Every test or diagnostic run isolates `HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `WA_HUB_ADDR`, `WA_SIDECAR_ADDR` and `WA_SESSION_DB`. The transport is loopback TCP and the peer is found in a published endpoint file, so those two address variables are what isolate the endpoints. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as legacy aliases for the same two files, but a new isolation sets `WA_HUB_ADDR` and `WA_SIDECAR_ADDR`.
-- Any `wa` process that talks to the daemon, the sidecar or the session database runs under an isolated `HOME` (and isolated `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`), never the owner's live HOME. The state directory is `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`), and on macOS the session database is `~/Library/Application Support/wa/session.db`. A run with the real HOME writes into the owner's live state and opens the owner's session database. Set all four to a fresh temporary directory and run the binary from there, the way the release gate does in `scripts/release-diagnostics.mjs` and `scripts/native-smoke.sh`.
+- Never touch real WhatsApp state. Never read or write the default state paths, never pair, never connect, never use a live session. Every test or diagnostic run isolates `HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `WA_HUB_ADDR`, `WA_SIDECAR_ADDR` and `WA_SESSION_DB`. The transport is loopback TCP and the peer is found in a published endpoint file, so those two address variables are what isolate the endpoints. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as legacy aliases for the same two files, but a new isolation sets `WA_HUB_ADDR` and `WA_SIDECAR_ADDR`.
+- Any `wa` process that talks to the daemon, the sidecar or the session database runs under an isolated `HOME` (and isolated `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`), never the owner's live HOME. The state directory is `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`), the per-machine cache is `$XDG_CACHE_HOME/wa` (default `~/.cache/wa`, `~/Library/Caches/wa` on macOS), and on macOS the session database is `~/Library/Application Support/wa/session.db`. A run with the real HOME writes into the owner's live state and opens the owner's session database. Set all five to a fresh temporary directory and run the binary from there, the way the release gate does in `scripts/release-diagnostics.mjs` and `scripts/native-smoke.sh`.
 - Never merge to main, tag, create a GitHub release, install system wide, delete the whatsapp-tui repository, or mutate a pull request without the owner's approval on the exact payload.
 - Never signal a process you did not start.
 - Never report success on a checklist you wrote yourself.

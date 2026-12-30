@@ -160,13 +160,12 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."action.cancel"]
-value = "revenir d'un niveau"
-source_hash = "a4b38c2c4e3369c4f9063f47cd134ba5fdca4786"
-origin = "ai"
+[entries."action.command_center"]
+value = "le centre de commandes"
+source_hash = "88b7da367d2fbfb1c47f3d987c43ae91e5d44550"
+origin = "human"
 reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.copy_msgs"]
 value = "copier la sélection ou le message actuel"
@@ -191,6 +190,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.directory"]
+value = "l'annuaire : contacts, groupes, communautés"
+source_hash = "928b42c332671fdd5fcb68988acb6539008e10a8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
+[entries."action.directory_tab"]
+value = "onglet suivant de l'annuaire"
+source_hash = "95b77dd5e6342cd26ddcd7226d65f7629f2331ff"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."action.discard_draft"]
 value = "abandonner le brouillon"
@@ -271,6 +286,13 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.mark_unread"]
+value = "marquer comme non lu"
+source_hash = "ccf1603cb9e11843c7ab174a4c25e8a3b9df14d2"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.next_chat"]
 value = "discussion suivante"
@@ -360,21 +382,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."action.toggle_archived"]
-value = "discussions actives / archivées"
-source_hash = "75587f068da9734e4e0ce471291426207fa5d26a"
+[entries."action.toggle_layout"]
+value = "changer la disposition (plat/groupé)"
+source_hash = "c446c54c3473e1775eb86eb5eb0328f73af5d0d5"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."action.toggle_help"]
-value = "aide"
-source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."action.top"]
 value = "début"
@@ -560,6 +574,38 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."dialog.commandCenterEmpty"]
+value = "aucune commande ne correspond"
+source_hash = "4b6f69a8e1aa3df566486d507638405dc42dffc8"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
+[entries."dialog.commandCenterSearch"]
+value = "tapez pour rechercher…"
+source_hash = "714a23b52b4772c868d82e72135e98489d494a93"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
+
+[entries."dialog.commandCenterTitle"]
+value = "Centre de commandes"
+source_hash = "8e0197f4c3fd40a61562a6308ae254e34dae1546"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
+[entries."dialog.commands"]
+value = "Commandes"
+source_hash = "45e5f3f72e961cb70134ba35f7a27a9620e515f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
+
 [entries."dialog.discardKeys"]
 value = "y abandonner · n ou esc conserver"
 source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
@@ -592,14 +638,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."dialog.helpTitle"]
-value = "touches de wa"
-source_hash = "7fe819414b2db46942daffeee721918940607792"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."dialog.nothingToDiscard"]
 value = "Rien à abandonner"
 source_hash = "4649e47a972f67379dfc623e7bd8d380e484fe4f"
@@ -607,6 +645,49 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.suggested"]
+value = "Suggérés"
+source_hash = "7fcd8d44c6f295423534073543e6050ddd8cf497"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
+
+[entries."directory.empty"]
+value = "no entries"
+source_hash = "ab54e1db4e076653207ece54893e67bc127156cf"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.loading"]
+value = "loading"
+source_hash = "14b85fa8e87f846f757eaccda09761641b397f01"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleCommunities"]
+value = "communities"
+source_hash = "70391ebb4c5ee36ef499d2544bde3b3c2788efef"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleContacts"]
+value = "contacts"
+source_hash = "9db49a59249eefb6f65231c5b6e215d362e8c358"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."directory.titleGroups"]
+value = "groups"
+source_hash = "0a894db7c792e10a79e380cb0453380548bbacb5"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."footer.auth"]
 value = "r qr · c code · o déconnexion · esc fermer"
@@ -616,13 +697,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."footer.back"]
-value = "esc retour"
-source_hash = "f5347b58e0cb5a494772b7886a722092b331a71f"
+[entries."footer.commandCenter"]
+value = "saisir pour chercher · enter exécuter · esc fermer"
+source_hash = "9970e65f0aa028a7fea9b92b0ce3475529715846"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-29T16:33:59Z"
 
 [entries."footer.confirm"]
 value = "y confirmer · n/esc annuler"
@@ -663,22 +744,6 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
-
-[entries."footer.helpClose"]
-value = "↑↓ défiler · esc fermer"
-source_hash = "a56b751231438058a5d0027be7c582da8fdd6916"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."footer.newline"]
-value = "shift+enter saut de ligne"
-source_hash = "09fbd2c2c7aa270d946fcf587224ec02f9b1a53d"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
 
 [entries."footer.send"]
 value = "enter envoyer"
@@ -737,12 +802,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.loggedOut"]
-value = "Aucune session WhatsApp associée. Appuyez sur L pour associer cet appareil et scannez le code QR."
-source_hash = "d2c19fb0e1785c3647e7a04347da395d646ac35b"
+value = "Aucune session WhatsApp associée. Associez cet appareil depuis le centre de commandes et scannez le code QR."
+source_hash = "5a0b718c1dec82dcff762fa6dd266976f96b09af"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-29T16:29:46Z"
 
 [entries."health.hint.ready"]
 value = "Connecté et au repos. Rien à faire."
@@ -958,62 +1023,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."help.emoji"]
-value = "Dans la zone de saisie, tapez :sm (2 lettres ou plus) pour le sélecteur d'émojis ; ↑↓ choisit, enter insère."
-source_hash = "7a920e25e2b508cdb93c7393a84ee6a36d10f5e1"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."help.nativeEmoji"]
-value = "Le sélecteur d'émojis du système (macOS ctrl+cmd+espace) saisit dans la zone de saisie comme du texte ordinaire."
-source_hash = "261b7f738fb0bae7072d5ea41a438b0e782335f3"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.archived"]
-value = "archivées"
-source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.auth"]
-value = "session"
-source_hash = "757a381d595165882f054f914a95aef9e67fc9a0"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.back"]
-value = "retour"
-source_hash = "61bb8d29b5be7db307cb29005bff087ebe300454"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.clear"]
-value = "effacer la sélection"
-source_hash = "1ba6ed1811f74b995babf0d3fac72ce2505fc704"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.compose"]
-value = "rédiger"
-source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."hint.copy"]
 value = "copier"
 source_hash = "f84e2e2dadd87384fb55f25886926b777e8378f1"
@@ -1038,41 +1047,9 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."hint.discardDraft"]
-value = "abandonner le brouillon"
-source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."hint.extend"]
 value = "sélectionner"
 source_hash = "81448fe273247b533b9f018e96c158cab7901247"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.filter"]
-value = "filtrer"
-source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.health"]
-value = "santé"
-source_hash = "834b34f16f451e00f268dd5c8c81d16e3c020275"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
-
-[entries."hint.help"]
-value = "aide"
-source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -1094,6 +1071,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.palette"]
+value = "commandes"
+source_hash = "37929e0a3b9a27eb82473ae04ede11fbc9f9b00a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
 [entries."hint.pane"]
 value = "panneau"
 source_hash = "61747d255f4a6a715394cd36cb8acf19674d0075"
@@ -1102,41 +1087,9 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."hint.quit"]
-value = "quitter"
-source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.read"]
-value = "lues"
-source_hash = "a7afddb68260a60f86c02a021efba7f216c2e7cf"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.unread"]
-value = "non lues"
-source_hash = "1b9aebd6c04d25979fd542b8fac744ac3abc3972"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."list.empty"]
 value = "aucune discussion"
 source_hash = "b93c92afc360e9dec55c5912672353d53819bc6f"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."list.emptyArchived"]
-value = "aucune discussion archivée"
-source_hash = "e5f2f9967d4fb9a7c2d6f7d323ea3444e6ba0ead"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -1166,21 +1119,53 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."list.title"]
-value = "discussions"
-source_hash = "beb09c5b8c52546783a813d30a78881cefefe6e7"
+[entries."list.sectionArchived"]
+value = "Archivées"
+source_hash = "eddc813f35b12589c4e5493a8a8e500ddb10c57e"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-30T18:31:41Z"
 
-[entries."list.titleArchived"]
-value = "archivées"
-source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
+[entries."list.sectionChats"]
+value = "Discussions"
+source_hash = "6c9e84c6c121f5059679f571753fe3601696dbf0"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.sectionCommunity"]
+value = "Communauté"
+source_hash = "bfd58ee3a270f3a931009900e1008d549bbd7453"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.sectionGroups"]
+value = "Groupes"
+source_hash = "ae9629f4ebb82c6331c0809fa9a0e54b00e578e6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T14:53:29Z"
+
+[entries."list.sectionPinned"]
+value = "Épinglés"
+source_hash = "f9312169efb2796a0b1da9edb152b101f2300da1"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.title"]
+value = "Toutes les discussions"
+source_hash = "ed11a7e46cd57064427ec9a49340fac395f47ada"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T18:31:55Z"
 
 [entries."main.loadingOlder"]
 value = "chargement des plus anciens…"
@@ -1222,13 +1207,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."notice.archiveUnsupported"]
-value = "l'archivage n'est pas encore pris en charge par le hub"
-source_hash = "7fbc9615cc845dcf14f5596c49846f6019ef8a5c"
+[entries."notice.archived"]
+value = "discussion archivée"
+source_hash = "8d152c59a5200b385a8a7ccd19b956dbf1a5feab"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."notice.authUnsupported"]
 value = "ce hub ne peut pas encore associer ni dissocier (utilisez wa pair)"
@@ -1286,6 +1271,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.newMessage"]
+value = "Nouveau message dans {name}"
+source_hash = "653f6aa556b63f16870e6f806f278c8fe48bac6a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T14:53:29Z"
+
 [entries."notice.noAgentDraft"]
 value = "aucun brouillon d'agent dans cette discussion"
 source_hash = "7e779300151b1b0865e3a0605f9987135c024017"
@@ -1293,6 +1286,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.noChatSelected"]
+value = "aucune discussion sélectionnée"
+source_hash = "5175e405073f2f6d01a27a98ff158378672be427"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."notice.noMessages"]
 value = "aucun message à sélectionner"
@@ -1334,21 +1335,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."notice.showingActive"]
-value = "discussions actives affichées"
-source_hash = "c1e894cfd18cdfcbb906808857404dbbe9dda676"
+[entries."notice.unarchived"]
+value = "discussion désarchivée"
+source_hash = "a8bd46b0a740b4d173de81160e964e7c777efb8f"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."notice.showingArchived"]
-value = "discussions archivées affichées"
-source_hash = "44fc283c3e6cb2dffad84240c1284b90b1bf55b5"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."status.chats"]
 value = "{count, plural, one {# discussion} other {# discussions}}"
@@ -1382,6 +1375,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."status.lastUpdated"]
+value = "last updated {when}"
+source_hash = "bd6327b236476cd5549045add1fda4d7849738d6"
+origin = "human"
+reviewed = false
+updated_at = "2026-12-28T22:06:16Z"
+
 [entries."status.offline"]
 value = "hors ligne"
 source_hash = "d1ffda5dc9903c9a42d66636aea9405e311c6f85"
@@ -1390,21 +1390,12 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."status.profileHuman"]
-value = "humain"
-source_hash = "d787f56b080945c1ec0b3343cbf962ca427bb8ef"
-origin = "ai"
+[entries."status.queueBadge"]
+value = "Q"
+source_hash = "c3156e00d3c2588c639e0d3cf6821258b05761c7"
+origin = "human"
 reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."status.profileReadOnly"]
-value = "lecture seule"
-source_hash = "1d8d39a6e91a5d579d831544fb5c2b08d7ea8d5d"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-28T22:06:16Z"
 
 [entries."status.reconnecting"]
 value = "reconnexion…"

@@ -57,6 +57,9 @@ func (s *Server) handleEvent(raw any) {
 		s.mu.Unlock()
 		s.healthSetState(healthReady)
 		s.logger().Sub("App").Infof("connected")
+		// The group directory learns names, topics and community membership
+		// from WhatsApp itself; without this pass the tables stay empty.
+		go s.syncGroupsFromWhatsApp()
 	case *events.Disconnected:
 		s.mu.Lock()
 		should := !s.loggedOut && !s.reconnecting && !s.stopping
@@ -427,6 +430,14 @@ func (s *Server) handleMessage(evt *events.Message) {
 		quotedText:   quotedText,
 	}
 
+	s.recordMessage(m, chatName, mentionedMe)
+}
+
+// recordMessage is the one place a message becomes durable and visible: the
+// metadata store feeds `messages`/`chats`, and the event goes to every
+// subscriber. The conversation row learns the last message and the unread
+// count the same way for a received message and for one we sent.
+func (s *Server) recordMessage(m storedMessage, chatName string, mentionedMe bool) {
 	s.mu.RLock()
 	db := s.meta
 	s.mu.RUnlock()
@@ -436,8 +447,8 @@ func (s *Server) handleMessage(evt *events.Message) {
 			_ = s.upsertMessage(tx, m)
 			var unread int
 			var mentioned bool
-			_ = tx.QueryRow(`SELECT COALESCE(unread, 0), COALESCE(mentioned, 0) FROM conversations WHERE jid = ?`, chatJID).Scan(&unread, &mentioned)
-			if evt.Info.IsFromMe {
+			_ = tx.QueryRow(`SELECT COALESCE(unread, 0), COALESCE(mentioned, 0) FROM conversations WHERE jid = ?`, m.chatID).Scan(&unread, &mentioned)
+			if m.fromMe {
 				unread = 0
 				mentioned = false
 			} else {
@@ -445,23 +456,23 @@ func (s *Server) handleMessage(evt *events.Message) {
 				mentioned = mentioned || mentionedMe
 			}
 			_ = s.upsertConversation(tx, Chat{
-				Chat:      chatJID,
+				Chat:      m.chatID,
 				Name:      chatName,
-				LastTime:  ts,
-				Preview:   truncatePreview(text),
+				LastTime:  m.timestamp,
+				Preview:   truncatePreview(m.text),
 				Unread:    unread,
 				Mentioned: mentioned,
 			})
 			_ = s.upsertGroup(tx, Group{
-				JID:       chatJID,
+				JID:       m.chatID,
 				Name:      chatName,
-				UpdatedAt: ts,
+				UpdatedAt: m.timestamp,
 			})
-			if !evt.Info.IsFromMe && senderStr != "" {
+			if !m.fromMe && m.contactID != "" {
 				_ = s.upsertContact(tx, Contact{
-					ID:        senderStr,
-					Name:      senderName,
-					UpdatedAt: ts,
+					ID:        m.contactID,
+					Name:      m.contactName,
+					UpdatedAt: m.timestamp,
 				})
 			}
 			_ = tx.Commit()

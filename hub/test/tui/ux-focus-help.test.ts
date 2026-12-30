@@ -16,11 +16,11 @@ test("the focused pane's title is an accent bar with a mark, others are dim, in 
       h.app.settle()
       assert.equal(h.controller.state.pane, focused)
       const lines = h.screen()
-      const listRow = 1 + titleRow(lines.slice(1), "chats")
+      const listRow = 1 + titleRow(lines.slice(1), "All Chats")
       const marks = lines.filter((line) => line.includes("▶"))
       assert.equal(marks.length, 1, `exactly one pane carries the focus mark (${focused})`)
       const markLine = marks[0] ?? ""
-      if (focused === "list") assert.ok(markLine.includes("chats"))
+      if (focused === "list") assert.ok(markLine.includes("All Chats"))
       if (focused === "thread") assert.ok(markLine.includes("family-ppas"))
       if (focused === "composer") assert.ok(markLine.includes("compose"))
       // The mark's cell is the accent (inverse, primary) when focused.
@@ -59,7 +59,7 @@ test("the focused pane's title is an accent bar with a mark, others are dim, in 
 test("focus indication also holds in the narrow single-pane layout", async () => {
   const h = await harness({}, 50, 16)
   try {
-    assert.ok(h.screen().some((line) => line.includes("▶ chats")))
+    assert.ok(h.screen().some((line) => line.includes("▶ All Chats")))
     h.app.press("enter")
     await settle()
     h.app.settle()
@@ -69,73 +69,68 @@ test("focus indication also holds in the narrow single-pane layout", async () =>
   }
 })
 
-test("? opens help from the list and the transcript, including right after enter and escape", async () => {
-  const seqs: string[][] = [["?"], ["enter", "?"], ["enter", "i", "escape", "?"], ["enter", "i", "h", "i", "enter", "escape", "?"], ["enter", "enter", "?"], ["/", "escape", "?"]]
+test("ctrl+k opens the command center from the list, the transcript and the composer", async () => {
+  const seqs: string[][] = [[], ["enter"], ["enter", "tab"], ["enter", "escape"]]
   for (const seq of seqs) {
     const h = await harness()
     try {
-      for (const key of seq.slice(0, -1)) {
+      for (const key of seq) {
         h.app.press(key)
         await settle()
         h.app.settle()
       }
-      h.app.press("?")
+      h.app.press("ctrl+k")
       h.app.settle()
-      assert.equal(h.controller.state.mode, "help", `? opens help after ${JSON.stringify(seq)}`)
-      h.app.press("?")
+      assert.equal(h.controller.state.mode, "commandCenter", `ctrl+k opens the command center after ${JSON.stringify(seq)}`)
+      h.app.press("escape")
       h.app.settle()
-      assert.equal(h.controller.state.mode, "normal", "? closes it again")
+      assert.equal(h.controller.state.mode, "normal", "escape closes it again")
     } finally {
       await h.close()
     }
   }
 })
 
-test("in the composer ? is text, and ctrl+g or f1 open help without eating the draft", async () => {
+test("in the composer ? is text, and the command center opens without eating the draft", async () => {
   const h = await harness()
   try {
     h.app.press("enter")
     await settle()
-    h.app.press("i")
+    h.app.press("tab")
     h.app.settle()
+    assert.equal(h.controller.state.pane, "composer")
     h.app.type("why?")
     h.app.settle()
     assert.equal(h.controller.state.mode, "normal")
     assert.equal(h.controller.state.composer, "why?", "? typed as a character")
-    h.app.press("ctrl+g")
+    h.app.press("ctrl+k")
     h.app.settle()
-    assert.equal(h.controller.state.mode, "help", "ctrl+g opens help from the composer")
-    assert.ok(h.screen().join("\n").includes("wa keys"))
+    assert.equal(h.controller.state.mode, "commandCenter", "ctrl+k opens the command center from the composer")
     h.app.press("escape")
     h.app.settle()
     assert.equal(h.controller.state.mode, "normal")
     assert.equal(h.controller.state.pane, "composer")
     assert.equal(h.controller.state.composer, "why?")
-    h.app.press("f1")
-    h.app.settle()
-    assert.equal(h.controller.state.mode, "help", "f1 opens help from the composer")
-    // The footer in the composer names a key that works there, not `?`.
-    h.app.press("escape")
-    h.app.settle()
-    const footer = h.screen()[23] ?? ""
-    assert.ok(footer.includes("ctrl+g help"), footer)
   } finally {
     await h.close()
   }
 })
 
-test("in the list filter ? is text and ctrl+g opens help", async () => {
+test("in the list filter ? is text", async () => {
   const h = await harness()
   try {
-    h.app.press("/")
+    h.app.press("ctrl+k")
     h.app.settle()
+    h.app.type("filter")
+    h.app.settle()
+    h.app.press("enter")
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "filter")
     h.app.type("?")
     h.app.settle()
     assert.equal(h.controller.state.mode, "filter")
     assert.equal(h.controller.state.filter, "?")
-    h.app.press("ctrl+g")
-    h.app.settle()
-    assert.equal(h.controller.state.mode, "help")
   } finally {
     await h.close()
   }

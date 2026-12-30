@@ -151,6 +151,7 @@ test(
         archived: true,
         lastTime: 1_700_000_000,
         preview: "fake preview",
+        communityJid: "",
       },
     ])
   }),

@@ -12,6 +12,8 @@ export interface ChatSummary {
   archived: boolean
   lastTime: number // unix seconds
   preview: string
+  /** The community this group belongs to, when it is in one. */
+  communityJid?: string
 }
 
 export interface NetMessage {
@@ -110,6 +112,16 @@ export interface NetworkPort {
   snapshotExport?(opts: { out?: string }): Promise<unknown>
   /** Reads a snapshot directory into the metadata store. Optional. */
   snapshotImport?(opts: { dir?: string }): Promise<unknown>
+  /**
+   * The WhatsApp link state: `linked`, `unlinked` or `pairing`, with the
+   * freshest QR code or pairing code while pairing runs. Optional: an
+   * adapter without it cannot link or unlink, and the hub says so.
+   */
+  authState?(): Promise<unknown>
+  /** Starts a pairing session (`qr` or `code` mode). Optional, like `authState`. */
+  authLogin?(mode: "qr" | "code", phone?: string): Promise<unknown>
+  /** Unlinks this device from WhatsApp. Optional, like `authState`. */
+  authLogout?(): Promise<unknown>
   /** Async iterable of events; ends when the connection to the sidecar drops. */
   events(): AsyncIterable<NetEvent>
   close(): Promise<void>

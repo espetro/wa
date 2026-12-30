@@ -13,6 +13,9 @@
 // from the environment before the TUI is created. Nothing ships in the binary.
 
 import * as http from "node:http"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createTestApp } from "tui"
 import { createTui } from "../src/tui/main.ts"
 import { HEALTH_STATES, type HealthState } from "../src/health.ts"
@@ -69,7 +72,9 @@ const CELL = "\uE000"
 const CELL_END = "\uE002"
 
 const hub = await startFakeHubExt({ ...fixtureFor(FIXTURE_NOW), health: isState(HEALTH_ARG) ? HEALTH_ARG : "ready" })
-const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN, healthPollMs: 500 })
+// The MRU file is the one piece of TUI state on disk; the preview keeps it in a throwaway dir.
+const previewDir = mkdtempSync(join(tmpdir(), "wa-preview-"))
+const controller = createTui({ locale: LANG, socket: hub.path, token: TUI_TOKEN, healthPollMs: 500, mruPath: join(previewDir, "tui-mru.json") })
 const app = createTestApp({
   columns: COLS,
   rows: ROWS,

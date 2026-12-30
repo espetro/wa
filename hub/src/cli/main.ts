@@ -293,6 +293,13 @@ async function handleHubCommands(
         else renderSnapshot(res)
         break
       }
+      case "auth.logout": {
+        const res = record(await client.call("auth.logout", {}))
+        if (asJson) emitJson(res)
+        else if (res.local_only === true) process.stdout.write("unlinked on this device only; remove the device on your phone\n")
+        else process.stdout.write("unlinked\n")
+        break
+      }
       case "read": {
         const params: Record<string, unknown> = { chat: args.chat }
         if (args.limit !== undefined) params.limit = args.limit
@@ -828,6 +835,14 @@ const program = {
         }),
       },
     }),
+    unlink: command("unlink this device from WhatsApp", {
+      options: { json: jsonOpt, text: textOpt, profile: profileOpt },
+      handler: async (opts) => {
+        const code = await handleHubCommands("auth.logout", {}, opts.profile, opts.json, opts.text)
+        process.exitCode = code
+        return code
+      },
+    }),
     pair: command("pair this device (one-time wizard)", {
       options: {
         code: bool({ description: "use pairing code instead of QR" }),
@@ -1049,7 +1064,7 @@ const ACCOUNT_SUBCOMMANDS = ["create", "list", "select", "update", "delete", "st
 const KNOWN_COMMANDS = new Set([
   "status", "chats", "groups", "group", "read", "search", "watch",
   "draft", "send", "queue", "token", "account", "daemon", "sidecar",
-  "migrate", "import", "tui", "mcp", "pair", "doctor", "snapshot", "version",
+  "migrate", "import", "tui", "mcp", "pair", "unlink", "doctor", "snapshot", "version",
   "help", "--help", "-h", "--version", "-v",
 ])
 

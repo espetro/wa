@@ -46,7 +46,7 @@ The installer downloads the release `SHA256SUMS` manifest and verifies the archi
 ## Install with mise
 
 ```sh
-mise use -g github:espetro/wa@0.6.2
+mise use -g github:espetro/wa@0.7.0
 ```
 
 mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
@@ -142,7 +142,7 @@ You need Go, Node 24, pnpm, and scriptc 0.5.2. No Python is required.
 git clone https://github.com/espetro/wa
 cd wa
 cd hub && pnpm install --frozen-lockfile && cd ..
-scripts/build.sh
+pnpm -C hub build:native
 install -m 0755 dist/wa ~/.local/bin/wa
 ```
 
@@ -151,9 +151,9 @@ The build cross-compiles the Go sidecar with `CGO_ENABLED=0`, gzips and base64-e
 Cross-compiling from Linux:
 
 ```sh
-scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
-scripts/build.sh --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static -o dist/wa-linux-x64-musl
-scripts/build.sh --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 -o dist/wa-linux-arm64-gnu
+WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa-linux-x64-gnu pnpm -C hub build:native
+WA_TARGET=x86_64-unknown-linux-musl GOOS=linux GOARCH=amd64 WA_STATIC=1 WA_OUT=dist/wa-linux-x64-musl pnpm -C hub build:native
+WA_TARGET=aarch64-unknown-linux-gnu GOOS=linux GOARCH=arm64 WA_OUT=dist/wa-linux-arm64-gnu pnpm -C hub build:native
 ```
 
 A cross-target build needs the matching scriptc runtime pack (`@scriptc/runtime-<target>` on npm, where `<target>` is the scriptc target triple such as `linux-x64-gnu`, `linux-x64-musl`, or `linux-arm64-gnu`). Unpack its `package/` directory and point `SCRIPTC_RUNTIME_PACK` at it:
@@ -161,7 +161,7 @@ A cross-target build needs the matching scriptc runtime pack (`@scriptc/runtime-
 ```sh
 curl -fsSL -o pack.tgz https://registry.npmjs.org/@scriptc/runtime-linux-x64-gnu/-/runtime-linux-x64-gnu-0.5.2.tgz
 tar -xzf pack.tgz
-SCRIPTC_RUNTIME_PACK="$PWD/package" scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
+SCRIPTC_RUNTIME_PACK="$PWD/package" WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa-linux-x64-gnu pnpm -C hub build:native
 ```
 
 ## What the binary writes
@@ -170,7 +170,7 @@ SCRIPTC_RUNTIME_PACK="$PWD/package" scripts/build.sh --target x86_64-unknown-lin
 |---|---|
 | Session DB | Device keys and the whatsmeow session: `~/Library/Application Support/wa/session.db` on macOS, else `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
 | Metadata DB | `session.db_meta.db` next to the session DB |
-| `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` | The sidecar, extracted and checksum-verified (first 16 hex chars of its SHA-256) |
+| `$XDG_CACHE_HOME/wa/sidecar/<sha16>/wa-sidecar` | The sidecar, extracted once per machine and checksum-verified (first 16 hex chars of its SHA-256); `~/Library/Caches/wa/sidecar/<sha16>/wa-sidecar` on macOS, `%LOCALAPPDATA%\wa\cache\sidecar\<sha16>\wa-sidecar.exe` on Windows |
 | `$XDG_STATE_HOME/wa/<profile>.token` | Profile tokens, including `human.token`, mode 0600 |
 | `$XDG_STATE_HOME/wa/audit.jsonl` | Request metadata, never message bodies |
 | `$XDG_STATE_HOME/wa/backups/` | Up to three `session.db` backups made after pairing, mode 0600 |
@@ -178,7 +178,7 @@ SCRIPTC_RUNTIME_PACK="$PWD/package" scripts/build.sh --target x86_64-unknown-lin
 | `$XDG_STATE_HOME/wa/hub.addr` | The hub endpoint file: the host, the port and the transport token (mode 0600) |
 | `$XDG_STATE_HOME/wa/sidecar.addr` | The sidecar endpoint file, same shape |
 
-On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs, backups, and the extracted sidecar live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`). `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file.
+On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs and backups live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`), and the extracted sidecar lives in the per-machine cache (`$XDG_CACHE_HOME/wa`, `~/Library/Caches/wa` on macOS). `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file.
 
 ## Upgrading
 
@@ -198,7 +198,7 @@ irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex -Version
 wa daemon start
 ```
 
-The session database carries over. The extracted sidecar is keyed by its own SHA-256, so a new binary writes to a new directory under `$XDG_STATE_HOME/wa/bin/` and leaves the old copy alone. Remove old hash directories under `$XDG_STATE_HOME/wa/bin/` to reclaim disk space.
+The session database carries over. The extracted sidecar is keyed by its own SHA-256 and shared by every wa profile on the machine, so a new binary writes to a new directory under the cache (`$XDG_CACHE_HOME/wa/sidecar/`, `~/Library/Caches/wa/sidecar/` on macOS) and leaves the old copy alone. Remove old hash directories there to reclaim disk space.
 
 ## Rolling back
 

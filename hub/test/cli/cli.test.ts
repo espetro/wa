@@ -158,6 +158,17 @@ test("send and token create: human-only methods", async () => {
   })
 })
 
+test("unlink calls auth.logout on the hub", async () => {
+  await withHub({}, async (hub) => {
+    const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }
+    const res = await runCli(["unlink"], env)
+    assert.equal(res.code, 0)
+    // Piped stdout gets the JSON view; the human line only prints on a TTY.
+    assert.deepEqual(JSON.parse(res.stdout), { state: "unlinked" })
+    assert.equal(hub.requests.at(-1)?.method, "auth.logout")
+  })
+})
+
 test("exit codes: 2 for denied, 3 for unavailable, 1 for other errors", async () => {
   await withHub({ errors: { read: { code: "denied", message: "profile forbids chat" } } }, async (hub) => {
     const env = { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }

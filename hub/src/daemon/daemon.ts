@@ -711,6 +711,12 @@ export class Daemon {
         return this.mDraftApprove(ctx, params)
       case "send":
         return this.mSend(ctx, params)
+      case "auth.state":
+        return this.mAuthState(ctx)
+      case "auth.login":
+        return this.mAuthLogin(ctx, params)
+      case "auth.logout":
+        return this.mAuthLogout(ctx)
       case "queue.put":
         return this.mQueuePut(ctx, params)
       case "queue.list":
@@ -1219,6 +1225,38 @@ export class Daemon {
     await this.netCall(() => this.requireNet().send(chat.id, text, { replyTo }))
     this.sendGuard.record(this.alias(chat.id), "human", text.length)
     return { ok: true, queued: false }
+  }
+
+  /**
+   * The WhatsApp link state, as the sidecar reports it.
+   *
+   * Human only: the view carries the account's phone number while linked.
+   * An adapter without the auth methods gets the same refusal the TUI
+   * already words as "this hub cannot link or unlink yet".
+   */
+  private async mAuthState(ctx: ClientCtx): Promise<unknown> {
+    this.requireHuman(ctx)
+    const net = this.requireNet()
+    if (!net.authState) throw new HubError("bad_request", "this hub cannot link or unlink yet")
+    return this.netCall(() => net.authState!())
+  }
+
+  /** Starts a pairing session (`qr` or `code`); the view is polled for codes. */
+  private async mAuthLogin(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const net = this.requireNet()
+    if (!net.authLogin) throw new HubError("bad_request", "this hub cannot link or unlink yet")
+    const mode = params.mode === "code" ? "code" : "qr"
+    const phone = typeof params.phone === "string" && params.phone !== "" ? params.phone : undefined
+    return this.netCall(() => net.authLogin!(mode, phone))
+  }
+
+  /** Unlinks this device from WhatsApp. */
+  private async mAuthLogout(ctx: ClientCtx): Promise<unknown> {
+    this.requireHuman(ctx)
+    const net = this.requireNet()
+    if (!net.authLogout) throw new HubError("bad_request", "this hub cannot link or unlink yet")
+    return this.netCall(() => net.authLogout!())
   }
 
   /**

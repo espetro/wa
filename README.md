@@ -55,7 +55,7 @@ This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM6
 ### mise
 
 ```sh
-mise use -g github:espetro/wa@0.6.2
+mise use -g github:espetro/wa@0.7.0
 ```
 
 mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH. The archive stores `wa` with the executable bit set, because mise extracts it exactly as it is stored.
@@ -210,7 +210,7 @@ Queued messages can be scheduled: `wa send <chat> <text> --send-after <seconds>`
 cd hub && pnpm install --frozen-lockfile && pnpm test
 cd ../sidecar && go test -count=1 ./... && go vet ./...
 cd .. && node scripts/scriptc-gate.mjs
-scripts/build.sh
+pnpm -C hub build:native
 bash scripts/native-smoke.sh ./dist/wa
 ```
 
