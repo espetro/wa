@@ -194,6 +194,37 @@ test("MCP stdio end-to-end: `wa mcp` over pipes", async () => {
   })
 })
 
+test("MCP stdio answers a malformed line on id null and exits nonzero", async () => {
+  await withHub({}, async (hub) => {
+    const proc = spawnCli(["mcp", "--profile", "reader"], { WA_HUB_ADDR: hub.path, WA_TOKEN: TOKEN }, { stdin: "pipe" })
+    const { child } = proc
+    try {
+      const responses: Record<string, unknown>[] = []
+      child.stdout!.setEncoding("utf8")
+      child.stdout!.on("data", (chunk: string) => {
+        for (const line of chunk.split("\n")) {
+          if (line.trim()) responses.push(JSON.parse(line))
+        }
+      })
+      child.stdin!.write("this is not json\n")
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "initialize", params: {} }) + "\n")
+      child.stdin!.end()
+
+      const exit = await proc.done
+      // The exchange failed, so the session reports it in its exit code even
+      // though it kept answering afterwards.
+      assert.equal(exit.code, 1)
+      const parseError = responses.find((r) => r.id === null)
+      assert.ok(parseError, `expected a parse error on id null: ${JSON.stringify(responses)}`)
+      assert.equal((parseError.error as { code: number }).code, -32700)
+      const init = responses.find((r) => r.id === 7)
+      assert.ok(init?.result, "the session kept answering after the malformed line")
+    } finally {
+      await proc.dispose()
+    }
+  })
+})
+
 test("wa_status returns the structured health, summary and hint, read-only", async () => {
   const hub = await startFakeHub({ health: "logged_out" })
   try {

@@ -29,7 +29,7 @@ export interface RunResult extends ExitResult {
 
 export function makeIsoDir(prefix = "wa-cli-"): string {
   const iso = mkdtempSync(join(tmpdir(), prefix))
-  for (const part of ["home", "state", "run", "cfg", "tmp"]) mkdirSync(join(iso, part), { recursive: true })
+  for (const part of ["home", "state", "run", "cfg", "cache", "tmp"]) mkdirSync(join(iso, part), { recursive: true })
   return iso
 }
 
@@ -40,6 +40,7 @@ export function isolatedCliEnv(iso: string, extra: Record<string, string | undef
     XDG_STATE_HOME: join(iso, "state"),
     XDG_RUNTIME_DIR: join(iso, "run"),
     XDG_CONFIG_HOME: join(iso, "cfg"),
+    XDG_CACHE_HOME: join(iso, "cache"),
     TMPDIR: join(iso, "tmp"),
     WA_HUB_ADDR: join(iso, "run", "hub.addr"),
     WA_SIDECAR_ADDR: join(iso, "run", "sidecar.addr"),

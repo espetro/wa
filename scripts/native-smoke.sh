@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verb battery against a compiled `wa` binary. Every command runs against a
-# fresh temporary HOME / XDG_STATE_HOME / XDG_RUNTIME_DIR / XDG_CONFIG_HOME and
+# fresh temporary HOME and XDG_STATE_HOME / XDG_RUNTIME_DIR / XDG_CONFIG_HOME /
+# XDG_CACHE_HOME, plus
 # unique endpoint paths, so it never touches a developer's live hub or WhatsApp
 # session. On macOS the session database lives under the home directory, so the
 # HOME has to be isolated too, not only the XDG directories.
@@ -11,7 +12,7 @@ WORK="$(mktemp -d)"
 mkdir -p "$WORK/home"
 cleanup() {
   HOME="$WORK/home" \
-    XDG_STATE_HOME="$WORK/state" XDG_RUNTIME_DIR="$WORK/run" XDG_CONFIG_HOME="$WORK/cfg" \
+    XDG_STATE_HOME="$WORK/state" XDG_RUNTIME_DIR="$WORK/run" XDG_CONFIG_HOME="$WORK/cfg" XDG_CACHE_HOME="$WORK/cache" \
     WA_HUB_ADDR="$WORK/run/hub.addr" WA_SIDECAR_ADDR="$WORK/run/sidecar.addr" \
     WA_SESSION_DB="$WORK/state/session.db" "$BIN" daemon stop >/dev/null 2>&1 || true
   rm -rf "$WORK"
@@ -22,6 +23,7 @@ export HOME="$WORK/home"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_RUNTIME_DIR="$WORK/run"
 export XDG_CONFIG_HOME="$WORK/cfg"
+export XDG_CACHE_HOME="$WORK/cache"
 export WA_HUB_ADDR="$WORK/run/hub.addr"
 export WA_SIDECAR_ADDR="$WORK/run/sidecar.addr"
 export WA_SESSION_DB="$WORK/state/session.db"

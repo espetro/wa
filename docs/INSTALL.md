@@ -170,7 +170,7 @@ SCRIPTC_RUNTIME_PACK="$PWD/package" WA_TARGET=x86_64-unknown-linux-gnu GOOS=linu
 |---|---|
 | Session DB | Device keys and the whatsmeow session: `~/Library/Application Support/wa/session.db` on macOS, else `$XDG_STATE_HOME/wa/session.db` (default `~/.local/state/wa/session.db`) |
 | Metadata DB | `session.db_meta.db` next to the session DB |
-| `$XDG_STATE_HOME/wa/bin/<sha16>/wa-sidecar` | The sidecar, extracted and checksum-verified (first 16 hex chars of its SHA-256) |
+| `$XDG_CACHE_HOME/wa/sidecar/<sha16>/wa-sidecar` | The sidecar, extracted once per machine and checksum-verified (first 16 hex chars of its SHA-256); `~/Library/Caches/wa/sidecar/<sha16>/wa-sidecar` on macOS, `%LOCALAPPDATA%\wa\cache\sidecar\<sha16>\wa-sidecar.exe` on Windows |
 | `$XDG_STATE_HOME/wa/<profile>.token` | Profile tokens, including `human.token`, mode 0600 |
 | `$XDG_STATE_HOME/wa/audit.jsonl` | Request metadata, never message bodies |
 | `$XDG_STATE_HOME/wa/backups/` | Up to three `session.db` backups made after pairing, mode 0600 |
@@ -178,7 +178,7 @@ SCRIPTC_RUNTIME_PACK="$PWD/package" WA_TARGET=x86_64-unknown-linux-gnu GOOS=linu
 | `$XDG_STATE_HOME/wa/hub.addr` | The hub endpoint file: the host, the port and the transport token (mode 0600) |
 | `$XDG_STATE_HOME/wa/sidecar.addr` | The sidecar endpoint file, same shape |
 
-On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs, backups, and the extracted sidecar live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`). `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file.
+On macOS only the session DB defaults to `~/Library/Application Support/wa`; tokens, audit logs and backups live under `$XDG_STATE_HOME/wa` (default `~/.local/state/wa`), and the extracted sidecar lives in the per-machine cache (`$XDG_CACHE_HOME/wa`, `~/Library/Caches/wa` on macOS). `WA_HUB_ADDR`, `WA_SIDECAR_ADDR`, `WA_SESSION_DB`, and `WA_SIDECAR_BIN` override these locations. `WA_SOCKET` and `WA_SIDECAR_SOCKET` are still read as aliases for the two endpoint paths: the names are left over from the unix socket days, and the value names an endpoint file.
 
 ## Upgrading
 
@@ -198,7 +198,7 @@ irm https://raw.githubusercontent.com/espetro/wa/main/install.ps1 | iex -Version
 wa daemon start
 ```
 
-The session database carries over. The extracted sidecar is keyed by its own SHA-256, so a new binary writes to a new directory under `$XDG_STATE_HOME/wa/bin/` and leaves the old copy alone. Remove old hash directories under `$XDG_STATE_HOME/wa/bin/` to reclaim disk space.
+The session database carries over. The extracted sidecar is keyed by its own SHA-256 and shared by every wa profile on the machine, so a new binary writes to a new directory under the cache (`$XDG_CACHE_HOME/wa/sidecar/`, `~/Library/Caches/wa/sidecar/` on macOS) and leaves the old copy alone. Remove old hash directories there to reclaim disk space.
 
 ## Rolling back
 
