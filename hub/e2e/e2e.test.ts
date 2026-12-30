@@ -1,13 +1,17 @@
-// Playwright smoke test for the wterm e2e rig: the real `wa` binary runs in a
-// PTY behind the bridge, renders in the browser through wterm, and the test
-// reads the screen through term.readText() — the same text a user sees.
+// Playwright suite for the wterm e2e rig: the real `wa` binary runs in a PTY
+// behind the bridge, renders in the browser through wterm, and the tests
+// read the screen as DOM text and send real keystrokes and mouse events.
 //
-//   pnpm e2e            (builds the page, starts the bridge, runs this file)
-//   WA_BIN=... pnpm e2e (point at a different wa binary)
+//   pnpm e2e                       (builds the page, starts the bridge, runs this)
+//   WA_BIN=... pnpm e2e            (point at a different wa binary)
+//   E2E_PORT=5401 pnpm e2e         (different bridge port)
+//
+// Every page gets its own isolated wa: fresh HOME/XDG/WA_* env, its own hub
+// daemon and sidecar, all stopped when the websocket closes.
 
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { chromium, type Page } from "playwright"
+import { chromium, type Browser, type Page } from "playwright"
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -15,20 +19,30 @@ import { join } from "node:path"
 
 const here = fileURLToPath(new URL(".", import.meta.url))
 const hubDir = join(here, "..")
-const PORT = 5399
+const PORT = Number(process.env.E2E_PORT ?? 5399)
 const BASE = `http://127.0.0.1:${PORT}`
 const WA_BIN = process.env.WA_BIN ?? join(hubDir, "..", "dist", "wa")
 
 let bridge: ChildProcess | undefined
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+let browser: Browser | undefined
 
-async function screenText(page: Page): Promise<string> {
-  // The DOM renderer keeps the visible rows as real text; innerText never
-  // aborts the way readText() does while output is still streaming.
+async function newWaPage(cols = 120, rows = 36): Promise<Page> {
+  const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } })
+  page.on("pageerror", (err) => console.error("[pageerror]", err))
+  await page.goto(`${BASE}/?cols=${cols}&rows=${rows}`)
+  // __waReady resolves after WASM init and the transport is wired; the PTY
+  // spawn (daemon start + tui) continues behind it, so the screen polls.
+  await page.evaluate(() => (window as unknown as { __waReady?: Promise<void> }).__waReady)
+  await page.evaluate(() => (window as unknown as { __waTerm?: { focus(): void } }).__waTerm?.focus())
+  return page
+}
+
+/** Visible screen text; wterm's DOM renderer keeps rows as real elements. */
+function screenText(page: Page): Promise<string> {
   return page.evaluate(() => document.getElementById("terminal")?.innerText ?? "")
 }
 
-async function waitForText(page: Page, needle: string | RegExp, timeoutMs = 15000): Promise<string> {
+async function waitForText(page: Page, needle: string | RegExp, timeoutMs = 20000): Promise<string> {
   const deadline = Date.now() + timeoutMs
   let text = ""
   while (Date.now() < deadline) {
@@ -40,6 +54,15 @@ async function waitForText(page: Page, needle: string | RegExp, timeoutMs = 1500
   assert.fail(`timed out waiting for ${String(needle)}; screen was:\n${text}`)
 }
 
+/** Open the command center and run the command whose label contains `query`. */
+async function runPaletteCommand(page: Page, query: string): Promise<void> {
+  await page.keyboard.press("Control+k")
+  await page.waitForTimeout(400)
+  await page.keyboard.type(query, { delay: 40 })
+  await page.waitForTimeout(300)
+  await page.keyboard.press("Enter")
+}
+
 test.before(async () => {
   if (!existsSync(WA_BIN)) {
     throw new Error(`wa binary not found at ${WA_BIN}; build it (pnpm -C hub build:native) or set WA_BIN`)
@@ -49,8 +72,7 @@ test.before(async () => {
     stdio: ["ignore", "pipe", "pipe"],
   })
   bridge.stderr?.on("data", (d) => process.stderr.write(d))
-  // Wait for the bridge to accept connections.
-  const deadline = Date.now() + 10000
+  const deadline = Date.now() + 15000
   for (;;) {
     try {
       const res = await fetch(`${BASE}/`)
@@ -69,26 +91,76 @@ test.after(async () => {
   bridge?.kill()
 })
 
-test("wa renders in the browser and answers keys", async () => {
-  const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } })
-  page.on("console", (msg) => {
-    if (msg.type() === "error") console.error("[page]", msg.text())
-  })
-  page.on("pageerror", (err) => console.error("[pageerror]", err))
-  await page.goto(`${BASE}/?cols=120&rows=36`)
-  await page.evaluate(() => (window as unknown as { __waReady?: Promise<void> }).__waReady)
+test("the compiled TUI renders and answers keys", async () => {
+  const page = await newWaPage()
+  // Fresh isolated state: the status bar reports the real link state.
+  const text = await waitForText(page, /wa (not linked|connecting)/i)
+  assert.match(text, /All Chats/)
 
-  // The unpaired binary must draw its chrome: the chat list pane title is
-  // stable whether it is still connecting or already showing the auth flow.
-  const text = await waitForText(page, /All Chats|connecting/i)
-  assert.ok(text.trim().length > 0, "terminal rendered nothing")
-
-  // Keys reach the PTY: ctrl+k opens the command center in every wa surface.
-  await page.evaluate(() => (window as unknown as { __waTerm?: { focus(): void } }).__waTerm?.focus())
+  // ctrl+k opens the command center; the palette lists real commands.
   await page.keyboard.press("Control+k")
-  const after = await waitForText(page, /Command center|type to search/i, 10000)
-  assert.match(after, /Command center|type to search/i)
-
+  const palette = await waitForText(page, /Command center|type to search/i, 10000)
+  assert.match(palette, /Command center|type to search/i)
   await page.keyboard.press("Escape")
+  await page.close()
+})
+
+test("the auth dialog pairs: QR renders for scanning", async () => {
+  // The QR needs the room a bigger grid gives it.
+  const page = await newWaPage(160, 50)
+  // Wide layouts drop the pane title; the empty-list chrome is stable.
+  await waitForText(page, /no chats|0 chats/i, 30000)
+
+  await runPaletteCommand(page, "login")
+  // The dialog polls auth.state; "Not linked" is the fresh-session answer.
+  await waitForText(page, /Not linked\. Press r|Scan with WhatsApp/i, 25000)
+
+  // r starts the QR pairing session; the sidecar emits real QR frames. The
+  // instruction line appears before the blocks do, so wait for the blocks.
+  await page.keyboard.press("r")
+  const deadline = Date.now() + 30000
+  let blocks = 0
+  while (Date.now() < deadline) {
+    const qr = await screenText(page)
+    blocks = (qr.match(/[▀▄█]/g) ?? []).length
+    if (blocks > 200) break
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  assert.ok(blocks > 200, `expected a rendered QR, found ${blocks} block cells`)
+  await page.close()
+})
+
+test("the mouse drives the palette: click picks, outside click closes", async () => {
+  const page = await newWaPage()
+  await waitForText(page, /All Chats/, 30000)
+
+  await page.keyboard.press("Control+k")
+  await waitForText(page, /Command center/i, 10000)
+
+  // Click the Filter command row, then Enter runs it: the filter input opens.
+  await page
+    .locator("#terminal")
+    .getByText("Filter the chat list", { exact: false })
+    .first()
+    .click()
+  await page.waitForTimeout(400)
+  await page.keyboard.press("Enter")
+  const filtered = await waitForText(page, /filter chats/i, 10000)
+  assert.match(filtered, /filter chats/i)
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+
+  // Reopen and click outside the panel: the palette closes.
+  await page.keyboard.press("Control+k")
+  await waitForText(page, /Command center/i, 10000)
+  await page.mouse.click(15, 15)
+  const deadline = Date.now() + 5000
+  let closed = ""
+  while (Date.now() < deadline) {
+    closed = await screenText(page)
+    if (!/Command center/.test(closed)) break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  assert.doesNotMatch(closed, /Command center/)
   await page.close()
 })

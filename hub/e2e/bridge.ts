@@ -11,6 +11,7 @@
 // points into a fresh mkdtemp dir, per the repo's isolation rule.
 
 import { createServer } from "node:http"
+import { execFile } from "node:child_process"
 import { mkdtempSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, extname, resolve } from "node:path"
@@ -55,7 +56,26 @@ const server = createServer((req, res) => {
 })
 
 const backend = new SidecarPtyBackend()
-const procs = new Map<WebSocket, PtyProcess>()
+const procs = new Map<WebSocket, { proc: PtyProcess; env: Record<string, string>; root: string }>()
+
+function runWa(args: string[], env: Record<string, string>, cwd: string, timeoutMs = 20000): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    execFile(WA_BIN, args, { env, cwd, timeout: timeoutMs }, (err, _stdout, stderr) => {
+      if (err) reject(new Error(`wa ${args.join(" ")}: ${stderr || err.message}`))
+      else resolvePromise()
+    })
+  })
+}
+
+/** `wa daemon start` returns before hub.addr is published; wait for the file. */
+async function waitForFile(path: string, timeoutMs = 15000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(path)) return
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`timed out waiting for ${path}`)
+}
 
 const ptyWss = new WebSocketServer({ noServer: true })
 const ctlWss = new WebSocketServer({ noServer: true })
@@ -69,6 +89,10 @@ ptyWss.on("connection", (ws, req) => {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: join(root, "home"),
+    USER: process.env.USER ?? "wa-e2e",
+    LOGNAME: process.env.USER ?? "wa-e2e",
+    SHELL: process.env.SHELL ?? "/bin/zsh",
+    TMPDIR: process.env.TMPDIR ?? tmpdir(),
     XDG_STATE_HOME: join(root, "state"),
     XDG_CONFIG_HOME: join(root, "config"),
     XDG_RUNTIME_DIR: join(root, "run"),
@@ -81,30 +105,38 @@ ptyWss.on("connection", (ws, req) => {
     COLORTERM: "truecolor",
   }
 
-  backend
-    .spawn({ shell: WA_BIN, args: ["tui"], cwd: root, cols, rows, env })
-    .then((proc) => {
-      procs.set(ws, proc)
-      proc.onData((data) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(Buffer.from(data, "utf8"))
-      })
-      proc.onExit(() => ws.close())
+  const start = async () => {
+    // The TUI only connects to the hub; the daemon (and its sidecar) must
+    // already be up. `wa daemon start` daemonizes into this isolated env.
+    await runWa(["daemon", "start"], env, root)
+    await waitForFile(join(root, "hub.addr"))
+    const proc = await backend.spawn({ shell: WA_BIN, args: ["tui"], cwd: root, cols, rows, env })
+    procs.set(ws, { proc, env, root })
+    proc.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(Buffer.from(data, "utf8"))
     })
-    .catch((err) => {
-      console.error("spawn failed:", err)
-      ws.close()
-    })
+    proc.onExit(() => ws.close())
+  }
+  start().catch((err) => {
+    console.error("spawn failed:", err)
+    ws.close()
+  })
 
   ws.on("message", (data) => {
-    const proc = procs.get(ws)
-    if (!proc) return
+    const entry = procs.get(ws)
+    if (!entry) return
     // Keystrokes arrive as text frames; X10 mouse reports as binary.
-    if (typeof data === "string") proc.write(data)
-    else if (Buffer.isBuffer(data)) proc.write(new Uint8Array(data))
-    else for (const chunk of data) proc.write(new Uint8Array(chunk))
+    if (typeof data === "string") entry.proc.write(data)
+    else if (Buffer.isBuffer(data)) entry.proc.write(new Uint8Array(data))
+    else for (const chunk of data) entry.proc.write(new Uint8Array(chunk))
   })
   ws.on("close", () => {
-    procs.get(ws)?.kill()
+    const entry = procs.get(ws)
+    if (entry) {
+      entry.proc.kill()
+      // The daemon outlives the PTY; stop it in the same isolated env.
+      runWa(["daemon", "stop"], entry.env, entry.root).catch(() => {})
+    }
     procs.delete(ws)
   })
 })
@@ -115,7 +147,7 @@ ctlWss.on("connection", (ws) => {
       const msg: unknown = JSON.parse(String(data))
       const m = msg as { type?: string; cols?: number; rows?: number }
       if (m?.type === "resize" && Number.isInteger(m.cols) && Number.isInteger(m.rows)) {
-        for (const proc of procs.values()) proc.resize(m.cols as number, m.rows as number)
+        for (const entry of procs.values()) entry.proc.resize(m.cols as number, m.rows as number)
       }
     } catch {
       /* ignore malformed control frames */
