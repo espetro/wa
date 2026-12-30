@@ -26,7 +26,16 @@ GOARCH="$(go env GOHOSTARCH)"
 # The version is baked into both artifacts: the Go sidecar through -ldflags and
 # the TypeScript hub through scriptc's --define, so a shipped binary reports
 # its own version instead of "dev".
+#
+# A local build is not a release: outside CI it gets a -dev-<utc timestamp>
+# suffix so `wa version` tells it apart from a binary cut from a tag. CI
+# builds keep the VERSION file verbatim because the baked-version job
+# asserts the binary reports exactly that; the release workflow always sets
+# WA_VERSION from the tag.
 DEFAULT_VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || true)"
+if [ -z "${WA_VERSION:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -n "$DEFAULT_VERSION" ]; then
+  DEFAULT_VERSION="${DEFAULT_VERSION}-dev-$(date -u +%Y%m%d-%H%M%S)"
+fi
 VERSION="${WA_VERSION:-${DEFAULT_VERSION:-0.1.0-dev}}"
 
 while [ $# -gt 0 ]; do
