@@ -27,13 +27,14 @@ export function writeText(name, value) {
 }
 
 export function isolatedEnv(root, extra = {}) {
-  for (const part of ["home", "state", "run", "config", "tmp"]) mkdirSync(join(root, part), { recursive: true })
+  for (const part of ["home", "state", "run", "config", "cache", "tmp"]) mkdirSync(join(root, part), { recursive: true })
   return {
     ...process.env,
     HOME: join(root, "home"),
     XDG_STATE_HOME: join(root, "state"),
     XDG_RUNTIME_DIR: join(root, "run"),
     XDG_CONFIG_HOME: join(root, "config"),
+    XDG_CACHE_HOME: join(root, "cache"),
     TMPDIR: join(root, "tmp"),
     WA_HUB_ADDR: join(root, "run", "hub.addr"),
     WA_SIDECAR_ADDR: join(root, "run", "sidecar.addr"),

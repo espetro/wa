@@ -1,11 +1,15 @@
-// Sidecar supervisor: extracts the embedded Go whatsmeow sidecar to a private,
-// versioned cache under wa's state dir, then spawns it on wa's own endpoint.
+// Sidecar supervisor: extracts the embedded Go whatsmeow sidecar once per
+// machine into the shared cache dir, then spawns it on wa's own endpoint.
 //
 // Safety rules:
 // - Never connect to or kill a process on an endpoint we did not spawn.
 // - If the sidecar endpoint already answers, leave it alone.
-// - The extracted binary lives in `$XDG_STATE_HOME/wa/bin/<version>-<sha256>/`
-//   with mode 0700 inside a 0700 directory.
+// - The extracted binary lives in `<cacheDir>/sidecar/<sha256>/` —
+//   `$XDG_CACHE_HOME/wa`, `~/Library/Caches/wa` or `%LOCALAPPDATA%\wa\cache`
+//   — with mode 0700 inside a 0700 directory. It is shared by every wa
+//   profile on the machine: the payload is keyed by its own sha256, so two
+//   wa versions never collide, and a corrupt or replaced file is caught by
+//   the hash before it runs.
 //
 // The sidecar serves a loopback TCP endpoint and publishes the port and a
 // transport token in an address file, the same way the hub publishes its own
@@ -18,7 +22,7 @@ import { connect } from "node:net"
 import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { stateDir } from "../cli/paths.ts"
+import { cacheDir, stateDir } from "../cli/paths.ts"
 import { readSidecarAddr, sidecarAddrPath } from "./addr.ts"
 import { allowSendArg } from "./allowsend.ts"
 import { sessionDbPath } from "../onboard/onboard.ts"
@@ -84,10 +88,14 @@ function writeMarker(dest: string, sha: string, size: number, mtimeMs: number): 
   }
 }
 
-/** Extracts (once) and returns the path to the embedded sidecar binary. */
-export async function extractSidecar(state: string = stateDir()): Promise<string> {
+/**
+ * Extracts (once per machine) and returns the path to the embedded sidecar
+ * binary. `cache` is the cache root — `cacheDir()` in production, a temp
+ * dir in tests.
+ */
+export async function extractSidecar(cache: string = cacheDir()): Promise<string> {
   const { SIDECAR_SHA256, SIDECAR_GZIP_BASE64_CHUNKS } = await loadPayload()
-  const dir = join(state, "bin", `${SIDECAR_SHA256.slice(0, 16)}`)
+  const dir = join(cache, "sidecar", SIDECAR_SHA256.slice(0, 16))
   const dest = join(dir, process.platform === "win32" ? "wa-sidecar.exe" : "wa-sidecar")
   if (existsSync(dest)) {
     const st = statSync(dest)

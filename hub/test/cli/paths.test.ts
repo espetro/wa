@@ -9,6 +9,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  cacheDir,
   configDir,
   hubAddrPath,
   pathContext,
@@ -89,6 +90,12 @@ test("paths: the legacy socket env names point at the endpoint files", () => {
   assert.equal(sidecarAddrPath(explicit), "C:\\new\\sidecar.addr")
 })
 
+test("paths: Windows puts the cache dir under %LOCALAPPDATA%\\wa\\cache", () => {
+  assert.equal(cacheDir(windows()), "C:\\Users\\u\\AppData\\Local\\wa\\cache")
+  const ctx = windows({ LOCALAPPDATA: undefined })
+  assert.equal(cacheDir(ctx), "C:\\Users\\u\\AppData\\Local\\wa\\cache")
+})
+
 test("paths: the unix mapping is unchanged", () => {
   const ctx = pathContext({
     platform: "linux",
@@ -102,4 +109,21 @@ test("paths: the unix mapping is unchanged", () => {
   assert.equal(tokenPath("reader", ctx), "/home/u/.local/state/wa/reader.token")
   assert.equal(hubAddrPath(ctx), "/home/u/.local/state/wa/hub.addr")
   assert.equal(sidecarAddrPath(ctx), "/home/u/.local/state/wa/sidecar.addr")
+})
+
+test("paths: the cache dir is per-machine, not per-state-dir", () => {
+  const linux = pathContext({
+    platform: "linux",
+    env: { XDG_CACHE_HOME: "/home/u/.cache", XDG_STATE_HOME: "/home/u/.local/state" },
+    home: "/home/u",
+    tmp: "/tmp",
+  })
+  assert.equal(cacheDir(linux), "/home/u/.cache/wa")
+  const noXdg = pathContext({ platform: "linux", env: {}, home: "/home/u", tmp: "/tmp" })
+  assert.equal(cacheDir(noXdg), "/home/u/.cache/wa")
+  const mac = pathContext({ platform: "darwin", env: {}, home: "/Users/u", tmp: "/tmp" })
+  assert.equal(cacheDir(mac), "/Users/u/Library/Caches/wa")
+  // XDG_CACHE_HOME wins even on macOS, so tests and portable setups can move it.
+  const macXdg = pathContext({ platform: "darwin", env: { XDG_CACHE_HOME: "/tmp/c" }, home: "/Users/u", tmp: "/tmp" })
+  assert.equal(cacheDir(macXdg), "/tmp/c/wa")
 })
