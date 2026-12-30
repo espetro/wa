@@ -196,6 +196,38 @@ func TestCloseKeepsAnEndpointFileItDidNotPublish(t *testing.T) {
 	}
 }
 
+func TestRecordMessageStoresAnOutgoingMessage(t *testing.T) {
+	dir := shortTempDir(t)
+	srv := New(Config{AddrFile: filepath.Join(dir, "sidecar.addr"), SessionDB: filepath.Join(dir, "session.db")})
+	if err := srv.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// What `send` records after the wire accepts a message: the row `messages`
+	// serves and the conversation preview both have to carry it.
+	srv.recordMessage(storedMessage{
+		id: "sent-1", chatID: "15550000001@s.whatsapp.net",
+		contactName: "You", contactShort: "You", timestamp: 1700000200,
+		fromMe: true, text: "on my way",
+	}, "Synthetic Ana", false)
+
+	msgs, err := srv.messagesOf("15550000001@s.whatsapp.net", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || !msgs[0].FromMe || msgs[0].Text != "on my way" {
+		t.Fatalf("unexpected messages: %+v", msgs)
+	}
+	chats, err := srv.conversations(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chats) != 1 || chats[0].Preview != "on my way" || chats[0].Unread != 0 {
+		t.Fatalf("unexpected conversations: %+v", chats)
+	}
+}
+
 func TestExtractMessageContent(t *testing.T) {
 	text, media := extractMessageContent(nil)
 	if text != "" || media != "" {

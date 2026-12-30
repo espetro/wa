@@ -130,7 +130,24 @@ func (s *Server) send(p map[string]any, reply bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": resp.ID, "timestamp": resp.Timestamp.Unix()}, nil
+	// The wire does not echo our own send back through events.Message, so the
+	// message is recorded here: without it `messages` never returns it and no
+	// subscriber hears about it until a history sync happens to carry it.
+	ts := resp.Timestamp.Unix()
+	if ts <= 0 {
+		ts = time.Now().Unix()
+	}
+	s.recordMessage(storedMessage{
+		id:           resp.ID,
+		chatID:       chatJID.String(),
+		contactName:  "You",
+		contactShort: "You",
+		timestamp:    ts,
+		fromMe:       true,
+		text:         text,
+		quotedID:     replyTo,
+	}, s.chatName(context.Background(), chatJID), false)
+	return map[string]any{"id": resp.ID, "timestamp": ts}, nil
 }
 
 func (s *Server) markRead(p map[string]any, read bool) (any, error) {
