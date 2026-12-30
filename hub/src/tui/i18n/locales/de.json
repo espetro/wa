@@ -27,7 +27,6 @@
     "quit": "beenden",
     "select_mode": "Visueller Modus: j/k erweitern die Auswahl",
     "send_msg": "senden",
-    "toggle_archived": "aktive / archivierte Chats",
     "top": "Anfang",
     "up": "nach oben",
     "health": "Client-Zustand und Diagnose",
@@ -95,16 +94,15 @@
   },
   "list": {
     "empty": "keine Chats",
-    "emptyArchived": "keine archivierten Chats",
     "filterLabel": "Chats filtern",
     "filterPlaceholder": "Chats filtern",
     "noMatch": "keine Treffer",
-    "title": "Chats",
-    "titleArchived": "archiviert",
+    "title": "Alle Chats",
     "sectionChats": "Chats",
     "sectionCommunity": "Community",
     "sectionPinned": "Angeheftet",
-    "sectionGroups": "Gruppen"
+    "sectionGroups": "Gruppen",
+    "sectionArchived": "Archiviert"
   },
   "main": {
     "loadingOlder": "ältere werden geladen…",
@@ -127,8 +125,6 @@
     "selectFirst": "zuerst einen Chat öffnen und mit tab zu den Nachrichten wechseln",
     "sending": "wird gesendet...",
     "sent": "gesendet",
-    "showingActive": "aktive Chats werden angezeigt",
-    "showingArchived": "archivierte Chats werden angezeigt",
     "archived": "Chat archiviert",
     "unarchived": "Chat wiederhergestellt",
     "noChatSelected": "kein Chat ausgewählt",

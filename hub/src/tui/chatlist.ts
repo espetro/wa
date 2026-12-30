@@ -45,7 +45,7 @@ export function readChatListConfig(config: WaConfig): ChatListConfig {
 }
 
 /** The kinds of section the grouped layout has. */
-export type SectionKind = "pinned" | "community" | "groups" | "chats"
+export type SectionKind = "pinned" | "community" | "groups" | "chats" | "archived"
 
 /** One section of the grouped chat list. */
 export interface ChatSection {
@@ -88,15 +88,24 @@ export function sectionIdOf(value: string): string | null {
  * The pinned chats come first, at most `pinnedMax` of them; the rest of the
  * pinned ones fall back into the chats section. Every community gets a
  * section of its own, and everything else lands in the chats section.
+ * Archived chats sit out of all of it in an archived section at the bottom:
+ * archiving is a property of the chat, so the section is always there to
+ * receive them and never a mode the user has to switch into.
  */
 export function buildChatSections(
   chats: readonly ChatView[],
   opts: { pinnedMax: number; collapsed: readonly string[] },
 ): ChatSection[] {
   const collapsed = new Set(opts.collapsed)
+  const archived: ChatView[] = []
+  const active: ChatView[] = []
+  for (const chat of chats) {
+    if (chat.archived) archived.push(chat)
+    else active.push(chat)
+  }
   const pinned: ChatView[] = []
   const rest: ChatView[] = []
-  for (const chat of chats) {
+  for (const chat of active) {
     if (chat.pinned && pinned.length < opts.pinnedMax) pinned.push(chat)
     else rest.push(chat)
   }
@@ -125,6 +134,9 @@ export function buildChatSections(
   }
   if (ones.length > 0) {
     sections.push({ id: "chats", kind: "chats", communityJid: "", chats: ones, collapsed: collapsed.has("chats") })
+  }
+  if (archived.length > 0) {
+    sections.push({ id: "archived", kind: "archived", communityJid: "", chats: archived, collapsed: collapsed.has("archived") })
   }
   return sections
 }
@@ -170,5 +182,6 @@ export function sectionTitle(
     return t("list.sectionCommunity", { name })
   }
   if (section.kind === "groups") return t("list.sectionGroups")
+  if (section.kind === "archived") return t("list.sectionArchived")
   return t("list.sectionChats")
 }

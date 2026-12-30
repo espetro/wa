@@ -24,7 +24,7 @@ test("the command center draws Suggested and Commands sections", async () => {
     assert.ok(suggested >= 0, "the Suggested header shows")
     assert.ok(commands > suggested, "the Commands header shows under it")
     // A curated command sits in Suggested before the Commands list starts.
-    const filter = findLine(lines, "filter")
+    const filter = findLine(lines, "Filter")
     assert.ok(filter > suggested && filter < commands, "a suggested command sits between the headers")
     h.app.press("escape")
     h.app.settle()
@@ -43,12 +43,12 @@ test("a run command lands in Suggested, most recent first, and persists", async 
     const lines = h.screen()
     const suggested = findLine(lines, "Suggested")
     const commands = findLine(lines, "Commands")
-    const markRead = findLine(lines, "mark read")
+    const markRead = findLine(lines, "Mark read")
     assert.ok(suggested >= 0 && commands > suggested)
     assert.ok(markRead > suggested && markRead < commands, "the run command is suggested")
     // And it is not duplicated in the Commands section.
     const after = lines.slice(commands)
-    assert.equal(after.some((line) => line.includes("mark read")), false, "no duplicate in Commands")
+    assert.equal(after.some((line) => line.includes("Mark read")), false, "no duplicate in Commands")
     h.app.press("escape")
     h.app.settle()
     // The file on disk carries it too.
@@ -75,6 +75,56 @@ test("list.unreadCount false hides the [n] badge but keeps the status dot", asyn
   } finally {
     await h.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the command center pages and scrolls with the wheel", async () => {
+  const h = await harness({}, 120, 24)
+  try {
+    h.app.press("ctrl+k")
+    h.app.settle()
+    assert.equal(h.controller.state.commandCenter.index, 0)
+    h.app.press("pagedown")
+    h.app.settle()
+    assert.equal(h.controller.state.commandCenter.index, 6, "pagedown moves a page of rows")
+    h.app.wheel(30, 12, "up")
+    h.app.settle()
+    assert.equal(h.controller.state.commandCenter.index, 0, "the wheel scrolls back up")
+    h.app.press("end")
+    h.app.settle()
+    assert.ok(h.controller.state.commandCenter.index > 6, "end jumps to the last command")
+    h.app.press("home")
+    h.app.settle()
+    assert.equal(h.controller.state.commandCenter.index, 0, "home jumps back to the first")
+    h.app.press("escape")
+    h.app.settle()
+  } finally {
+    await h.close()
+  }
+})
+
+test("a click picks a command and a click outside closes the palette", async () => {
+  const h = await harness({}, 120, 24)
+  try {
+    h.app.press("ctrl+k")
+    h.app.settle()
+    const at = h.app.find("Filter")
+    assert.ok(at !== null, "the Filter command is on screen")
+    h.app.click(60, at.y)
+    h.app.settle()
+    h.app.press("enter")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "filter", "the clicked command ran")
+    h.app.press("escape")
+    h.app.settle()
+    // Reopen and click away from the panel: the palette closes.
+    h.app.press("ctrl+k")
+    h.app.settle()
+    h.app.click(2, 2)
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "normal", "a click outside closes the palette")
+  } finally {
+    await h.close()
   }
 })
 

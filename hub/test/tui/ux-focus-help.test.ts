@@ -16,11 +16,11 @@ test("the focused pane's title is an accent bar with a mark, others are dim, in 
       h.app.settle()
       assert.equal(h.controller.state.pane, focused)
       const lines = h.screen()
-      const listRow = 1 + titleRow(lines.slice(1), "chats")
+      const listRow = 1 + titleRow(lines.slice(1), "All Chats")
       const marks = lines.filter((line) => line.includes("▶"))
       assert.equal(marks.length, 1, `exactly one pane carries the focus mark (${focused})`)
       const markLine = marks[0] ?? ""
-      if (focused === "list") assert.ok(markLine.includes("chats"))
+      if (focused === "list") assert.ok(markLine.includes("All Chats"))
       if (focused === "thread") assert.ok(markLine.includes("family-ppas"))
       if (focused === "composer") assert.ok(markLine.includes("compose"))
       // The mark's cell is the accent (inverse, primary) when focused.
@@ -59,7 +59,7 @@ test("the focused pane's title is an accent bar with a mark, others are dim, in 
 test("focus indication also holds in the narrow single-pane layout", async () => {
   const h = await harness({}, 50, 16)
   try {
-    assert.ok(h.screen().some((line) => line.includes("▶ chats")))
+    assert.ok(h.screen().some((line) => line.includes("▶ All Chats")))
     h.app.press("enter")
     await settle()
     h.app.settle()

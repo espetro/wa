@@ -382,14 +382,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."action.toggle_archived"]
-value = "活跃 / 已存档的聊天"
-source_hash = "75587f068da9734e4e0ce471291426207fa5d26a"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."action.toggle_layout"]
 value = "切换布局（平铺/分组）"
 source_hash = "c446c54c3473e1775eb86eb5eb0328f73af5d0d5"
@@ -1103,14 +1095,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."list.emptyArchived"]
-value = "没有已存档的聊天"
-source_hash = "e5f2f9967d4fb9a7c2d6f7d323ea3444e6ba0ead"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."list.filterLabel"]
 value = "筛选聊天"
 source_hash = "77c61846ac17225dd83f2d7ff6e25f08ab702ba9"
@@ -1134,6 +1118,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."list.sectionArchived"]
+value = "已存档"
+source_hash = "eddc813f35b12589c4e5493a8a8e500ddb10c57e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T18:31:41Z"
 
 [entries."list.sectionChats"]
 value = "聊天"
@@ -1168,20 +1160,12 @@ model = "replay"
 updated_at = "2026-12-28T22:06:16Z"
 
 [entries."list.title"]
-value = "聊天"
-source_hash = "beb09c5b8c52546783a813d30a78881cefefe6e7"
+value = "所有聊天"
+source_hash = "ed11a7e46cd57064427ec9a49340fac395f47ada"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."list.titleArchived"]
-value = "已存档"
-source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-30T18:31:55Z"
 
 [entries."main.loadingOlder"]
 value = "正在加载更早的消息…"
@@ -1346,22 +1330,6 @@ updated_at = "2026-12-14T21:21:02Z"
 [entries."notice.sent"]
 value = "已发送"
 source_hash = "27e7700fdaa16b99ae9d594813284eb0a992cc16"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."notice.showingActive"]
-value = "正在显示活跃聊天"
-source_hash = "c1e894cfd18cdfcbb906808857404dbbe9dda676"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."notice.showingArchived"]
-value = "正在显示已存档的聊天"
-source_hash = "44fc283c3e6cb2dffad84240c1284b90b1bf55b5"
 origin = "ai"
 reviewed = false
 model = "replay"

@@ -27,7 +27,6 @@
     "quit": "sair",
     "select_mode": "modo visual: j/k estendem a seleção",
     "send_msg": "enviar",
-    "toggle_archived": "conversas ativas / arquivadas",
     "top": "início",
     "up": "acima",
     "health": "saúde do cliente e diagnóstico",
@@ -95,16 +94,15 @@
   },
   "list": {
     "empty": "nenhuma conversa",
-    "emptyArchived": "nenhuma conversa arquivada",
     "filterLabel": "Filtrar conversas",
     "filterPlaceholder": "filtrar conversas",
     "noMatch": "nenhum resultado",
-    "title": "conversas",
-    "titleArchived": "arquivadas",
+    "title": "Todas as conversas",
     "sectionChats": "Conversas",
     "sectionCommunity": "Comunidade",
     "sectionPinned": "Fixados",
-    "sectionGroups": "Grupos"
+    "sectionGroups": "Grupos",
+    "sectionArchived": "Arquivadas"
   },
   "main": {
     "loadingOlder": "carregando anteriores…",
@@ -127,8 +125,6 @@
     "selectFirst": "abra uma conversa e pressione tab para chegar às mensagens",
     "sending": "enviando...",
     "sent": "enviado",
-    "showingActive": "mostrando conversas ativas",
-    "showingArchived": "mostrando conversas arquivadas",
     "archived": "chat arquivado",
     "unarchived": "chat desarquivado",
     "noChatSelected": "nenhum chat selecionado",

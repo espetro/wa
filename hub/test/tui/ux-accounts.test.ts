@@ -116,7 +116,7 @@ test("the accounts dialog is in the command center", async () => {
     h.app.type("accounts")
     h.app.settle()
     const text = h.screen().join("\n")
-    assert.ok(text.includes("the accounts and the one you act as"), "the palette names the command")
+    assert.ok(text.includes("The accounts and the one you act as"), "the palette names the command")
   } finally {
     await h.close()
     iso.cleanup()

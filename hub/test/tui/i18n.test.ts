@@ -242,7 +242,7 @@ test("the TUI speaks Spanish in its chrome and never translates chat data", asyn
     app.type("read")
     app.settle()
     const help = app.screen().join("\n")
-    assert.ok(help.includes("marcar como leído"), "command labels")
+    assert.ok(help.includes("Marcar como leído"), "command labels")
   } finally {
     controller.stop()
     await hub.close()

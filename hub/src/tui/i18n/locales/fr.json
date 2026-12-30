@@ -27,7 +27,6 @@
     "quit": "quitter",
     "select_mode": "mode visuel : j/k étendent la sélection",
     "send_msg": "envoyer",
-    "toggle_archived": "discussions actives / archivées",
     "top": "début",
     "up": "haut",
     "health": "santé du client et diagnostic",
@@ -95,16 +94,15 @@
   },
   "list": {
     "empty": "aucune discussion",
-    "emptyArchived": "aucune discussion archivée",
     "filterLabel": "Filtrer les discussions",
     "filterPlaceholder": "filtrer les discussions",
     "noMatch": "aucun résultat",
-    "title": "discussions",
-    "titleArchived": "archivées",
+    "title": "Toutes les discussions",
     "sectionChats": "Discussions",
     "sectionCommunity": "Communauté",
     "sectionPinned": "Épinglés",
-    "sectionGroups": "Groupes"
+    "sectionGroups": "Groupes",
+    "sectionArchived": "Archivées"
   },
   "main": {
     "loadingOlder": "chargement des plus anciens…",
@@ -127,8 +125,6 @@
     "selectFirst": "ouvrez d'abord une discussion, puis appuyez sur tab pour atteindre ses messages",
     "sending": "envoi...",
     "sent": "envoyé",
-    "showingActive": "discussions actives affichées",
-    "showingArchived": "discussions archivées affichées",
     "archived": "discussion archivée",
     "unarchived": "discussion désarchivée",
     "noChatSelected": "aucune discussion sélectionnée",

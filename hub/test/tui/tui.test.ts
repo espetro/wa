@@ -101,6 +101,42 @@ test("chat list renders kind icons, unread badges and the pinned-first order", a
   }
 })
 
+test("a scrolled chat list keeps the section header pinned on top", async () => {
+  const chats = [
+    { chat: "s_pin", name: "Pinned One", group: false, unread: 0, mentioned: false, pinned: true, archived: false, lastTime: 1800000000, preview: "" },
+    ...Array.from({ length: 25 }, (_, i) => ({
+      chat: `s_g${i}`,
+      name: `Group ${i}`,
+      group: true,
+      unread: 0,
+      mentioned: false,
+      pinned: false,
+      archived: false,
+      lastTime: 1700000000 - i,
+      preview: "",
+    })),
+  ]
+  const h = await harness({ chats }, 120, 24)
+  try {
+    // Walk the cursor to the last chat so the list scrolls to its end.
+    for (let step = 0; step < 40 && h.controller.state.highlighted !== "s_g24"; step++) {
+      h.app.press("down")
+      h.app.settle()
+    }
+    assert.equal(h.controller.state.highlighted, "s_g24")
+    const lines = h.screen()
+    const titleY = lines.findIndex((line) => line.includes("All Chats"))
+    const stickyY = titleY + 1
+    assert.ok((lines[stickyY] ?? "").includes("Groups"), "the Groups header is pinned at the top")
+    const x = (lines[stickyY] ?? "").indexOf("Groups")
+    const cell = h.app.cell(x, stickyY)
+    assert.equal(cell.inverse, true, "the pinned header is a solid bar")
+    assert.equal(cell.bold, true, "and set in the heading style")
+  } finally {
+    await h.close()
+  }
+})
+
 test("the filter keeps the chats that match and opens one", async () => {
   const h = await harness()
   try {

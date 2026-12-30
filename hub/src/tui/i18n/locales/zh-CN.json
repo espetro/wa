@@ -27,7 +27,6 @@
     "quit": "退出",
     "select_mode": "可视模式：j/k 扩展选择",
     "send_msg": "发送",
-    "toggle_archived": "活跃 / 已存档的聊天",
     "top": "顶部",
     "up": "向上",
     "health": "客户端健康状态与诊断",
@@ -95,16 +94,15 @@
   },
   "list": {
     "empty": "没有聊天",
-    "emptyArchived": "没有已存档的聊天",
     "filterLabel": "筛选聊天",
     "filterPlaceholder": "筛选聊天",
     "noMatch": "无匹配项",
-    "title": "聊天",
-    "titleArchived": "已存档",
+    "title": "所有聊天",
     "sectionChats": "聊天",
     "sectionCommunity": "社区",
     "sectionPinned": "已置顶",
-    "sectionGroups": "群组"
+    "sectionGroups": "群组",
+    "sectionArchived": "已存档"
   },
   "main": {
     "loadingOlder": "正在加载更早的消息…",
@@ -127,8 +125,6 @@
     "selectFirst": "请先打开一个聊天，再按 tab 进入其消息",
     "sending": "发送中...",
     "sent": "已发送",
-    "showingActive": "正在显示活跃聊天",
-    "showingArchived": "正在显示已存档的聊天",
     "archived": "聊天已归档",
     "unarchived": "聊天已取消归档",
     "noChatSelected": "未选择聊天",

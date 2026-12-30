@@ -56,7 +56,7 @@ test("the command center lists login/logout and finds it by query on a short ter
     h.app.type("log")
     h.app.settle()
     const screen = h.screen().join("\n")
-    assert.match(screen, /log in \/ log out/, "the auth command is listed")
+    assert.match(screen, /Log in \/ log out/, "the auth command is listed")
     h.app.press("enter")
     await settle()
     h.app.settle()

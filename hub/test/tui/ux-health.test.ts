@@ -130,7 +130,7 @@ test("the command center lists the health command", async () => {
     h.app.settle()
     h.app.type("health")
     h.app.settle()
-    assert.ok(h.screen().join("\n").includes("client health and diagnostics"), "command center entry")
+    assert.ok(h.screen().join("\n").includes("Client health and diagnostics"), "command center entry")
     h.app.press("escape")
     h.app.settle()
   } finally {

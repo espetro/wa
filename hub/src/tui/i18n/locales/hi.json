@@ -27,7 +27,6 @@
     "quit": "बाहर निकलें",
     "select_mode": "विज़ुअल मोड: j/k चयन बढ़ाते हैं",
     "send_msg": "भेजें",
-    "toggle_archived": "सक्रिय / आर्काइव्ड चैट",
     "top": "शुरुआत",
     "up": "ऊपर",
     "health": "क्लाइंट की स्थिति और निदान",
@@ -95,16 +94,15 @@
   },
   "list": {
     "empty": "कोई चैट नहीं",
-    "emptyArchived": "कोई आर्काइव्ड चैट नहीं",
     "filterLabel": "चैट फ़िल्टर करें",
     "filterPlaceholder": "चैट फ़िल्टर करें",
     "noMatch": "कोई मिलान नहीं",
-    "title": "चैट",
-    "titleArchived": "आर्काइव्ड",
+    "title": "सभी चैट",
     "sectionChats": "चैट",
     "sectionCommunity": "समुदाय",
     "sectionPinned": "पिन किए गए",
-    "sectionGroups": "समूह"
+    "sectionGroups": "समूह",
+    "sectionArchived": "आर्काइव की गईं"
   },
   "main": {
     "loadingOlder": "पुराने लोड हो रहे हैं…",
@@ -127,8 +125,6 @@
     "selectFirst": "पहले कोई चैट खोलें और उसके मैसेज तक पहुँचने के लिए tab दबाएँ",
     "sending": "भेजा जा रहा है...",
     "sent": "भेज दिया गया",
-    "showingActive": "सक्रिय चैट दिख रही हैं",
-    "showingArchived": "आर्काइव्ड चैट दिख रही हैं",
     "archived": "चैट आर्काइव किया गया",
     "unarchived": "चैट अनआर्काइव किया गया",
     "noChatSelected": "कोई चैट चयनित नहीं",

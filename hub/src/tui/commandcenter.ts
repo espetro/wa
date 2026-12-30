@@ -65,6 +65,11 @@ export interface CommandSpec {
   actionId?: ActionId
 }
 
+/** Sentence case: the first letter up, the rest as it is. */
+function sentence(text: string): string {
+  return text === "" ? text : text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 /** A group of commands under one header in the command center. */
 export interface CommandSection {
   /** Which section this is; the caller maps it to a title. */
@@ -130,8 +135,8 @@ export function commandCenterCommands(
     out.push({
       action: spec.id,
       actionId: spec.actionId,
-      label: label(spec.id),
-      description: spec.description,
+      label: sentence(label(spec.id)),
+      description: sentence(spec.description),
       keywords: keywords(spec.id),
       keys: bound.length > 0 ? bound.join(", ") : "",
     })

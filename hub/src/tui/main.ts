@@ -15,7 +15,7 @@
 // in the terminal with runTui(opts).
 
 import { statSync } from "node:fs"
-import { type AppOptions, type Frame, type Key, type SplitSize, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, inset, runApp, split, text, truncate, widthOf, wrap } from "tui"
+import { type AppOptions, type Frame, type Key, type Mouse, type SplitSize, type StyleInput, Dialog, Input, Listbox, ScrollArea, Textarea, align, center, drawBox, inset, mergeStyles, paint, runApp, split, text, truncate, widthOf, wrap } from "tui"
 import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { HubConnection, type ConnectionState, describeError } from "./connection.ts"
 import { createNativeClipboard, currentEnvironment } from "./clipboard.ts"
@@ -28,6 +28,7 @@ import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoj
 import { type ActionId, ACTIONS, buildKeymap, configPath as defaultConfigPath, loadKeyConfig, typesText } from "./keymap.ts"
 import { type ChatListConfig, type ChatRow, type ChatSection, buildChatSections, chatRows, readChatListConfig, sectionIdOf, sectionTitle, sectionValue } from "./chatlist.ts"
 import { type Command, type CommandCenterState, type CommandSection, type CommandSpec, commandCenterCommands, commandCenterSections, emptyCommandCenter } from "./commandcenter.ts"
+import { CommandPalette } from "./commandpalette.ts"
 import { type MruEntry, loadMru, mruIds, mruPath as defaultMruPath, mruRecord, saveMru } from "./mru.ts"
 import { type Toast, type ToastQueue, type ToastTone, advanceToasts, drawToast, emptyToasts, pushToast } from "./toast.ts"
 import {
@@ -63,6 +64,7 @@ import {
   FOCUS_MARK,
   copyLine,
   drawChatListRow,
+  drawChatSectionSticky,
   drawFooter,
   focusStyle,
   drawRule,
@@ -168,8 +170,6 @@ export interface TuiState {
   /** The chat the list's cursor is on; Enter opens it. */
   highlighted: string
   filter: string
-  /** The list shows archived chats instead of active ones. */
-  showArchived: boolean
   select: SelectState
   auth: AuthState
   /** The composer's `:shortcode` picker: the highlighted row, and a query the user dismissed. */
@@ -282,7 +282,6 @@ const PALETTE_KEYWORDS: Partial<Record<string, string>> = {
   bottom: "start end home last",
   prev_page: "page scroll up",
   next_page: "page scroll down",
-  toggle_archived: "archive archived",
   archive_chat: "archive",
   toggle_layout: "grouped flat layout",
   directory: "contacts groups communities",
@@ -294,7 +293,7 @@ const PALETTE_KEYWORDS: Partial<Record<string, string>> = {
   auto_compose: "compose write reply",
   discard_draft: "draft agent discard",
   delete_msg: "delete remove",
-  auth: "login logout link qr pair whatsapp",
+  auth: "login logout unlink link qr pair whatsapp sign out",
   health: "status diagnostics",
   accounts: "profile switch",
 }
@@ -317,7 +316,6 @@ const COMMAND_SPECS: CommandSpec[] = [
   { id: "bottom", description: "Bottom of the list or transcript" },
   { id: "prev_page", description: "Page up" },
   { id: "next_page", description: "Page down" },
-  { id: "toggle_archived", description: "Show archived chats" },
   { id: "archive_chat", description: "Archive this chat" },
   { id: "toggle_layout", description: "Flat or grouped chat list" },
   { id: "directory", description: "Contacts, groups and communities" },
@@ -433,7 +431,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     selectedChat: "",
     highlighted: "",
     filter: "",
-    showArchived: false,
     select: emptySelect(),
     auth: { info: null, confirmLogout: false, busy: false },
     emoji: { index: 0, dismissed: "" },
@@ -526,10 +523,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function visibleChats(): ChatView[] {
-    return filterChats(
-      state.chats.filter((chat) => chat.archived === state.showArchived),
-      state.filter,
-    )
+    return filterChats(state.chats, state.filter)
   }
 
   function currentDraft(): DraftView | null {
@@ -1263,6 +1257,50 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   /**
+   * Where the command center drew its list, for the mouse: the panel's rect,
+   * the list's origin, and the flat command index of every shown row (-1 for
+   * a section header). Set on every draw while the dialog is open.
+   */
+  let commandCenterHit: {
+    panel: { x: number; y: number; columns: number; rows: number }
+    listY: number
+    shown: number[]
+    page: number
+  } | null = null
+
+  /** A page of the command center's list: the rows it shows at once. */
+  function commandCenterPage(): number {
+    return commandCenterHit?.page ?? 10
+  }
+
+  /**
+   * The mouse over the command center: the wheel scrolls the list, a click
+   * on a command row moves the cursor to it, a click outside the panel
+   * closes the dialog. Every other mouse event is swallowed while it is open.
+   */
+  function commandCenterMouse(mouse: Mouse): boolean {
+    const hit = commandCenterHit
+    if (hit === null) return true
+    const inside =
+      mouse.x >= hit.panel.x && mouse.x < hit.panel.x + hit.panel.columns &&
+      mouse.y >= hit.panel.y && mouse.y < hit.panel.y + hit.panel.rows
+    if ((mouse.action === "scroll-up" || mouse.action === "scroll-down") && inside) {
+      moveCommandCenter(mouse.action === "scroll-up" ? -hit.page : hit.page)
+      return true
+    }
+    if (mouse.action === "press" && mouse.button === "left") {
+      if (!inside) {
+        closeCommandCenter()
+        return true
+      }
+      const row = mouse.y - hit.listY
+      const at = row >= 0 && row < hit.shown.length ? hit.shown[row] : -1
+      if (at !== undefined && at >= 0) state.commandCenter.index = at
+    }
+    return true
+  }
+
+  /**
    * The commands that only live in the command center: the features that lost
    * their dedicated keys. Each runs what its old keybinding ran.
    */
@@ -1316,7 +1354,6 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       if (state.pane === "list") moveHighlight(PAGE_STEP, false)
       else pageCursor(1, false)
     },
-    toggle_archived: () => toggleArchived(),
     archive_chat: () => void archiveCurrent(),
     toggle_layout: () => toggleLayout(),
     directory: () => {
@@ -1574,41 +1611,34 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = t("notice.copiedName")
   }
 
-  /** Switches the list between active and archived chats; the open chat stays open. */
-  function toggleArchived(): void {
-    state.showArchived = !state.showArchived
-    state.filter = ""
-    state.highlighted = ""
-    ensureHighlight()
-    state.notice = t(state.showArchived ? "notice.showingArchived" : "notice.showingActive")
-    setPane("list")
-  }
-
   /**
    * Archives the chat under the cursor, or unarchives it when it is already
-   * archived. The chat leaves the active list and shows up under the archived
-   * one, the way WhatsApp does it on the phone.
+   * archived. On a section header it acts on every chat of the section — a
+   * community header archives the community's chats — flipping them all one
+   * way: archived chats unarchive, anything else archives.
    */
   async function archiveCurrent(): Promise<void> {
-    const id = cursorChatId()
-    if (!id) {
+    const sectionId = sectionIdOf(state.highlighted)
+    let chats: ChatView[]
+    if (sectionId !== null) {
+      chats = chatSections().find((section) => section.id === sectionId)?.chats ?? []
+    } else {
+      const chat = state.chats.find((item) => item.id === cursorChatId())
+      chats = chat ? [chat] : []
+    }
+    if (chats.length === 0) {
       state.notice = t("notice.noChatSelected")
       return
     }
-    const chat = state.chats.find((item) => item.id === id)
-    if (!chat) {
-      state.notice = t("notice.noChatSelected")
-      return
-    }
-    const archive = !chat.archived
+    const archive = !chats.every((chat) => chat.archived)
     try {
-      await conn.call("archive", { chat: id, archive })
-      if (stopped) return
-      chat.archived = archive
-      state.notice = t(archive ? "notice.archived" : "notice.unarchived")
-      if (state.showArchived === archive) {
-        // The chat no longer belongs to the list being shown.
-        state.highlighted = ""
+      for (const chat of chats) {
+        await conn.call("archive", { chat: chat.id, archive })
+        if (stopped) return
+        chat.archived = archive
+      }
+      if (!stopped) {
+        state.notice = t(archive ? "notice.archived" : "notice.unarchived")
         ensureHighlight()
       }
     } catch (err) {
@@ -1739,7 +1769,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       return false
     }
     // The mouse belongs to the components: they focus, pick and scroll on their own.
-    if (key.mouse) return false
+    // The command center's list is drawn by hand, so it takes its own mouse first.
+    if (key.mouse) {
+      if (state.mode === "commandCenter") return commandCenterMouse(key.mouse)
+      return false
+    }
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
     if (state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
@@ -1812,6 +1846,23 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       moveCommandCenter(1)
       return true
     }
+    if (key.name === "pageup") {
+      moveCommandCenter(-commandCenterPage())
+      return true
+    }
+    if (key.name === "pagedown") {
+      moveCommandCenter(commandCenterPage())
+      return true
+    }
+    if (key.name === "home") {
+      state.commandCenter.index = 0
+      return true
+    }
+    if (key.name === "end") {
+      const visible = commandCenterVisible()
+      state.commandCenter.index = Math.max(0, visible.length - 1)
+      return true
+    }
     if (key.name === "backspace") {
       state.commandCenter.query = state.commandCenter.query.slice(0, -1)
       state.commandCenter.index = 0
@@ -1874,10 +1925,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         (root) => Input.Field(root, { x: titleRect.x + 2, y: titleRect.y, columns: Math.max(1, titleRect.columns - 2), rows: 1 }),
       )
     } else {
-      drawTitle(frame, titleRect, t(state.showArchived ? "list.titleArchived" : "list.title"), chats.length > 0 ? String(chats.length) : "", state.pane === "list")
+      drawTitle(frame, titleRect, t("list.title"), chats.length > 0 ? String(chats.length) : "", state.pane === "list")
     }
     if (chats.length === 0) {
-      text(frame, body.x + 1, body.y, state.filter === "" ? t(state.showArchived ? "list.emptyArchived" : "list.empty") : t("list.noMatch"), frame.theme.muted, body)
+      text(frame, body.x + 1, body.y, state.filter === "" ? t("list.empty") : t("list.noMatch"), frame.theme.muted, body)
       return
     }
     const labelWidth = Math.max(8, body.columns - 5)
@@ -1934,9 +1985,29 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           offset = clamp(offset, 0, Math.max(0, list.length - rh))
           content.state.offset = offset
           const names = communityNames()
-          for (let r = 0; r < rh; r++) {
-            const item = list[offset + r]
-            const row = rows[offset + r]
+          // The sticky header: when the first visible row is a chat, the
+          // section header that owns it has scrolled out of view; pin it to
+          // the top on a colored background so the section stays visible.
+          let sticky = stickySectionAt(rows, offset)
+          if (sticky !== null && index >= offset + rh - 1) {
+            // Keep the highlighted row visible above the pinned header.
+            offset = clamp(offset + 1, 0, Math.max(0, list.length - rh))
+            content.state.offset = offset
+            sticky = stickySectionAt(rows, offset)
+          }
+          if (sticky !== null) {
+            drawChatSectionSticky(
+              frame,
+              { x: content.rect.x, y: content.rect.y, columns: content.rect.columns, rows: 1 },
+              sticky,
+              t,
+              names,
+            )
+          }
+          const top = sticky === null ? 0 : 1
+          for (let r = top; r < rh; r++) {
+            const item = list[offset + r - top]
+            const row = rows[offset + r - top]
             if (!item || !row) break
             drawChatListRow(
               frame,
@@ -1957,9 +2028,26 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    */
   function chatListRows(): ChatRow[] {
     if (state.chatList.layout !== "flat") return chatRows(chatSections(), "grouped")
+    // Flat keeps one recency-sorted run, with the archived chats at the bottom.
+    const chats = visibleChats()
     const rows: ChatRow[] = []
-    for (const chat of visibleChats()) rows.push({ kind: "chat", chat, tree: "none" })
+    for (const chat of chats) if (!chat.archived) rows.push({ kind: "chat", chat, tree: "none" })
+    for (const chat of chats) if (chat.archived) rows.push({ kind: "chat", chat, tree: "none" })
     return rows
+  }
+
+  /**
+   * The section whose header has scrolled out of view over the first visible
+   * row: the nearest section header above a chat row owns it. Null when the
+   * first visible row is a header itself or there is no section (flat list).
+   */
+  function stickySectionAt(rows: ChatRow[], offset: number): ChatSection | null {
+    if (rows[offset]?.kind !== "chat") return null
+    for (let i = offset - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (row?.kind === "section") return row.section
+    }
+    return null
   }
 
   /** The plain-text label of a section header, for the Listbox's bookkeeping. */
@@ -2400,37 +2488,28 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   /**
-   * The command center: opencode style. A black scrim over everything, a panel
-   * 60 columns wide starting a quarter of the way down, the title "Commands"
-   * on the first row (replaced by the search input once the user types), and
-   * one row per matching command: a marker, the label, the description, and
-   * the shortcut at the right edge.
-   *
-   * The command center is the way to every command, so a command the footer
-   * does not show is still one keystroke away.
-   */
-  /**
-   * The command center: opencode style. A black scrim over everything, a panel
-   * 60 columns wide starting a quarter of the way down, the title "Commands"
-   * on the first row (replaced by the search input once the user types), and
-   * one row per matching command: a marker, the label, the description, and
-   * the shortcut at the right edge.
+   * The command center: opencode style. The main screen stays visible around a
+   * centered panel whose surface is a palette background, a search line on
+   * the first row, section headers, and one row per matching command: a
+   * marker, the label, the description, and the shortcut at the right edge.
+   * The wheel scrolls, a click picks a command, a click outside closes.
    *
    * The command center is the way to every command, so a command the footer
    * does not show is still one keystroke away.
    */
   function drawCommandCenterDialog(frame: Frame): void {
     const open = state.mode === "commandCenter"
-    // The panel's surface: a palette-index background, dark gray on dark
-    // terminals and light gray on light ones, so the main screen stays
-    // visible around it like opencode's. Every cell the dialog draws has to
-    // carry it: a style without a bg resets the cell to the default
-    // background, which is what made the text look patchy.
+    // The panel's surface: a palette-index background, black on dark
+    // terminals and white on light ones, so the text keeps its contrast and
+    // the main screen stays visible around the panel like opencode's. Every
+    // cell the dialog draws has to carry it: a style without a bg resets the
+    // cell to the default background, which is what made the text look
+    // patchy.
     const shade = frame.background ? shadeOf(frame.background) : shadeOfColorFgBg(shadeOverride)
-    const panelBg = noColor ? undefined : shade === "light" ? 7 : 8
+    const panelBg = noColor ? undefined : shade === "light" ? 7 : shade === "dark" ? 0 : 8
     const onPanel = (style: StyleInput | undefined): StyleInput | undefined =>
       panelBg === undefined ? style : { ...(style ?? {}), bg: panelBg }
-    Dialog.Root(
+    CommandPalette.Root(
       frame,
       {
         id: "commandCenter",
@@ -2441,10 +2520,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         onOpenChange: (next) => {
           if (!next && state.mode === "commandCenter") closeCommandCenter()
         },
-        keys: (key) => state.mode === "commandCenter" && commandCenterKeys(key),
+        onKey: (key) => state.mode === "commandCenter" && commandCenterKeys(key),
+        onMouse: (key) => state.mode === "commandCenter" && key.mouse !== undefined && commandCenterMouse(key.mouse),
       },
       (root) => {
-        if (!open) return
+        if (!open) {
+          commandCenterHit = null
+          return
+        }
         const sections = commandCenterSectionsNow()
         const flat: Command[] = []
         // The scrollable rows: a header row per section, then its commands.
@@ -2465,9 +2548,21 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const rect = center(frame.rect, width, height)
         const panelY = frame.rect.y + topGap
         const panelRect = { x: rect.x, y: panelY, columns: width, rows: height }
-        Dialog.Content(root, panelRect, (content) => {
-          const box = content.rect
+        // The content part covers the screen so the mouse reaches it outside
+        // the panel too; the panel and its border are drawn by hand inside.
+        CommandPalette.Content(root, frame.rect, (content) => {
           const theme = frame.theme
+          paint(content.frame, panelRect, content.style)
+          const panelStyle = content.props.style
+          const box =
+            content.glyphs.border === "none"
+              ? panelRect
+              : drawBox(content.frame.cells, panelRect, {
+                  title: content.props.title ?? "",
+                  border: content.glyphs.border,
+                  style: content.frame.styles.style(panelStyle ? mergeStyles(theme.border, panelStyle) : theme.border),
+                  titleStyle: content.frame.styles.style(panelStyle ? mergeStyles(theme.heading, panelStyle) : theme.heading),
+                })
           const query = state.commandCenter.query
           // Row 1: the search line — `›` plus the query, or the placeholder.
           text(frame, box.x, box.y, "› ", onPanel(theme.primary), box)
@@ -2488,6 +2583,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           // The cursor stays in view: the window scrolls around it.
           const first = clamp(cursor - Math.floor(listRows / 2), 0, Math.max(0, paletteRows.length - listRows))
           const shown = paletteRows.slice(first, first + Math.max(1, listRows))
+          // The mouse reads this on the next event: which shown row is which
+          // command. Rows past the panel's bottom edge are not drawn, so they
+          // are not clickable either.
+          const drawn = Math.max(0, box.y + box.rows - listTop)
+          commandCenterHit = {
+            panel: panelRect,
+            listY: listTop,
+            shown: shown.slice(0, drawn).map((row) => (row.kind === "command" ? row.at : -1)),
+            page: listRows,
+          }
           shown.forEach((row, index) => {
             const y = listTop + index
             if (y >= box.y + box.rows) return

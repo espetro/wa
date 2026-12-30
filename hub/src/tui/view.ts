@@ -1,11 +1,11 @@
 // The TUI's drawing. Every color here comes from the theme's roles, which are
 // ANSI palette indexes and the terminal's default fg/bg: no RGB anywhere.
 
-import { type Frame, type Rect, type StyleInput, type Theme, text, truncate, widthOf, wrap } from "tui"
+import { type Frame, type Rect, type StyleInput, type Theme, mergeStyles, text, truncate, widthOf, wrap } from "tui"
 import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { type ActionId, type Keymap } from "./keymap.ts"
 import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
-import { type ChatRow, type TreeMark, sectionTitle } from "./chatlist.ts"
+import { type ChatRow, type ChatSection, type TreeMark, sectionTitle } from "./chatlist.ts"
 import { ICON_CHAT, ICON_COMMUNITY, ICON_GROUP, ICON_UNREAD } from "./icons.ts"
 import { waVersion } from "../version.ts"
 import type { TuiState } from "./main.ts"
@@ -45,7 +45,7 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
   const left = " wa "
   let x = text(frame, box.x, box.y, left, theme.heading, rect)
   x = text(frame, x, box.y, stateText, stateStyle, rect)
-  const count = t("status.chats", { count: state.chats.filter((chat) => chat.archived === state.showArchived).length })
+  const count = t("status.chats", { count: state.chats.length })
   x = text(frame, x, box.y, `  ${count}`, theme.muted, rect)
   if (state.selectedChat) {
     const chat = state.chats.find((item) => item.id === state.selectedChat)
@@ -164,6 +164,31 @@ export function drawChatListRow(
   }
   x = text(frame, x, box.y, tail, lift(theme.muted), rect)
   pad(x)
+}
+
+/**
+ * The pinned copy of a section header: the same title on the theme's
+ * selection background, drawn at the top of the list while the section's own
+ * header row has scrolled out of view, so the section stays visible.
+ */
+export function drawChatSectionSticky(
+  frame: Frame,
+  rect: Rect,
+  section: ChatSection,
+  t: Translate,
+  communityNames: ReadonlyMap<string, string>,
+): void {
+  const theme = frame.theme
+  const box = boxOf(rect)
+  const style = mergeStyles(theme.selection, theme.heading)
+  const community = section.kind === "community"
+  const name = community ? (communityNames.get(section.communityJid) ?? "") : ""
+  const title = community && name !== "" ? `${ICON_COMMUNITY} ${name}` : sectionTitle(section, t, communityNames)
+  const marker = section.collapsed ? "▸" : "▾"
+  const label = truncate(`${marker} ${title}`, Math.max(1, box.columns - 1))
+  const used = widthOf(label)
+  text(frame, box.x, box.y, label, style, rect)
+  if (used < box.columns) text(frame, box.x + used, box.y, " ".repeat(box.columns - used), style, rect)
 }
 
 const defaultI18n: I18n = createI18n({ locale: "en" })
