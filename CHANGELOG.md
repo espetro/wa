@@ -2,6 +2,31 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.7.0 (2026-12-30)
+
+The release that rebuilds the TUI around the tui 0.5 behavior model, adds `wa unlink`, and makes startup and testing faster.
+
+### Added
+
+- `wa unlink` signs the device out: the sidecar sends the unlink IQ and wipes the device store. The same flow is in the command center under "log in / log out", and `auth.state`/`auth.login`/`auth.logout` are now hub methods.
+- The chat list groups chats into collapsible sections (Pinned, Communities, Groups, Chats, Archived) with a sticky section header while scrolling, and type-to-jump between chats.
+- The command center scrolls with pageup/pagedown/home/end and answers the mouse: wheel scrolls, click selects a command, click outside closes.
+- Up-arrow at the top of the composer recalls what was sent, per chat.
+- A browser e2e rig (`pnpm -C hub e2e`) runs the compiled binary in a PTY behind a bridge, renders it through wterm in Chromium, and drives it with real keys and mouse. A sandbox sidecar emulator serves a seeded fixture, so the suite needs no WhatsApp account.
+
+### Changed
+
+- The chat list, the command center and the composer are built on the tui 0.5 behavior model (`createList`, `createInputHistory`), which also upgrades the library to 0.5.3.
+- The native build runs through `hub/vite.config.ts` (`pnpm -C hub build:native`); `scripts/build.mjs` is gone and the flags are environment variables.
+- The sidecar syncs the group directory on connect, so community groups appear without re-pairing.
+- The extracted sidecar binary is cached once per machine (`$XDG_CACHE_HOME/wa`, `~/Library/Caches/wa` on macOS, `%LOCALAPPDATA%\wa\cache` on Windows) instead of once per state dir.
+
+### Fixed
+
+- Messages you send appear in the transcript: the sidecar now records its own sends, and the composer echo is replaced by the real row when it arrives.
+- A mouse click can no longer leave keyboard focus on a pane that does not own the keys.
+- `wa daemon start` publishes the hub endpoint before the sidecar finishes extracting, and warm starts skip re-hashing the 18MB binary.
+
 ## 0.6.2 (2026-12-28)
 
 The release that fixes the TUI: group names, live refresh, health in the base screen, a working archive and a command palette.
