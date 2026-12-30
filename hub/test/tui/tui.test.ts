@@ -9,6 +9,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createTestApp, type Frame } from "tui"
 import { createTui, layoutFor } from "../../src/tui/main.ts"
+import { fmtTime } from "../../src/tui/model.ts"
 import { TUI_TOKEN, startFakeHubExt, type FakeHubExtOptions } from "./fake-hub-ext.ts"
 import { harness, palette, settle } from "./harness.ts"
 
@@ -86,7 +87,9 @@ test("chat list renders kind icons, unread badges and the pinned-first order", a
     assert.ok(groupLine.includes("[2]"), "unread badge")
     assert.ok(bossLine.includes("@"), "a one-to-one chat gets the chat glyph")
     assert.ok(!bossLine.includes("·"), "a read chat has no status dot")
-    assert.ok(bossLine.includes("08:43"), "the last time shows when there is no unread")
+    // fmtTime renders in the local zone, so the expectation is computed, not
+    // hardcoded: the runner's timezone must not decide the test.
+    assert.ok(bossLine.includes(fmtTime(1799999000)), "the last time shows when there is no unread")
     assert.ok(!groupLine.includes("see you monday"), "the v2 row has no preview column")
     assert.ok(listed.indexOf(groupLine) < listed.indexOf(bossLine), "pinned chat comes first")
     // The default layout is grouped: sections instead of a flat order.
