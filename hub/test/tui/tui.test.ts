@@ -24,6 +24,19 @@ function listLines(lines: string[]): string[] {
   return lines.slice(1, 24).map((line) => line.slice(0, 36))
 }
 
+/**
+ * Presses down until the chat list cursor names `chatId`. The grouped layout
+ * puts section headers between the chats, so the walk can take more than one
+ * press; the bound keeps a regression from looping forever.
+ */
+function pressDownTo(h: Awaited<ReturnType<typeof harness>>, chatId: string): void {
+  for (let step = 0; step < 12 && h.controller.state.highlighted !== chatId; step++) {
+    h.app.press("down")
+    h.app.settle()
+  }
+  assert.equal(h.controller.state.highlighted, chatId, `the cursor reaches ${chatId}`)
+}
+
 test("chat list renders kind icons, unread badges and the pinned-first order", async () => {
   const h = await harness({
     chats: [
@@ -76,10 +89,13 @@ test("chat list renders kind icons, unread badges and the pinned-first order", a
     assert.ok(bossLine.includes("08:43"), "the last time shows when there is no unread")
     assert.ok(!groupLine.includes("see you monday"), "the v2 row has no preview column")
     assert.ok(listed.indexOf(groupLine) < listed.indexOf(bossLine), "pinned chat comes first")
-    // The grouped layout replaces the flat order with sections.
-    await palette(h, "layout")
+    // The default layout is grouped: sections instead of a flat order.
     const grouped = listLines(h.screen())
     assert.ok(findLine(grouped, "Pinned").length > 0, "the pinned section shows")
+    // The toggle switches to the flat order, which has no sections.
+    await palette(h, "layout")
+    const flat = listLines(h.screen())
+    assert.equal(findLine(flat, "Pinned").length, 0, "the flat layout has no sections")
   } finally {
     await h.close()
   }
@@ -523,7 +539,7 @@ test("reaching the top of the thread loads older messages with before as a strin
   }))
   const h = await harness({ messages: { p_1: [], p_2: [...older, ...recent], p_3: [] } }, 120, 20)
   try {
-    h.app.press("down")
+    pressDownTo(h, "p_2")
     h.app.press("enter")
     await settle()
     h.app.settle()
@@ -577,11 +593,13 @@ test("keymap overrides from config.json replace the default keys", async () => {
     app.press("ctrl+n")
     await settle()
     app.settle()
-    assert.equal(controller.state.highlighted, "p_2", "the remapped down key moves the highlight")
+    // ctrl+n is also the list's own "down": the cursor lands on the Groups
+    // header, which the grouped layout puts between the first two chats.
+    assert.equal(controller.state.highlighted, "§groups§", "the remapped down key moves the highlight")
     app.press("f5")
     await settle()
     app.settle()
-    assert.equal(controller.state.selectedChat, "p_2", "the remapped open key opens the chat")
+    assert.equal(controller.state.selectedChat, "p_3", "the remapped open key opens the chat")
     controller.stop()
   } finally {
     await hub.close()
@@ -611,7 +629,7 @@ test("interaction contract: enter opens, tab cycles panes, escape backs out one 
   const h = await harness({}, 120, 24)
   try {
     assert.equal(h.controller.state.pane, "list")
-    h.app.press("down")
+    pressDownTo(h, "p_2")
     h.app.press("enter")
     await settle()
     h.app.settle()
@@ -683,7 +701,7 @@ test("wrapped transcript rows scroll to the true end and back to the start", asy
   }))
   const h = await harness({ messages: { p_1: [], p_2: long, p_3: [] } }, 80, 16)
   try {
-    h.app.press("down")
+    pressDownTo(h, "p_2")
     h.app.press("enter")
     await settle()
     h.app.settle()

@@ -555,12 +555,25 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
   }
 
-  /** Keeps the list's cursor on a chat that is visible: the open chat, else the first. */
+  /**
+   * Keeps the list's cursor on a row that is visible: a chat or, in the grouped
+   * layout, a section header — the Listbox navigates both, so a header value is
+   * a valid highlight, not something to reset. Chats inside a folded section
+   * are not rows, so they do not count either.
+   */
   function ensureHighlight(): void {
-    const list = visibleChats()
-    if (list.some((chat) => chat.id === state.highlighted)) return
-    const open = list.find((chat) => chat.id === state.selectedChat)
-    state.highlighted = open ? open.id : (list[0]?.id ?? "")
+    const rows = chatListRows()
+    const valid = new Set<string>()
+    let firstChat = ""
+    for (const row of rows) {
+      if (row.kind === "section") valid.add(sectionValue(row.section.id))
+      else {
+        valid.add(row.chat.id)
+        if (firstChat === "") firstChat = row.chat.id
+      }
+    }
+    if (valid.has(state.highlighted)) return
+    state.highlighted = state.selectedChat !== "" && valid.has(state.selectedChat) ? state.selectedChat : firstChat
   }
 
   /** The first chat id of a section, or null when the section is folded or empty. */
@@ -622,12 +635,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     redraw()
   }
 
-  /** Moves the list's cursor by `delta` chats; with `open`, opens the chat it lands on. */
+  /**
+   * Moves the list's cursor by `delta` chats; with `open`, opens the chat it
+   * lands on. The walk follows the rows on screen, so a section header counts
+   * as a position and a folded section's chats are skipped.
+   */
   function moveHighlight(delta: number, open: boolean): void {
-    const list = visibleChats()
-    if (list.length === 0) return
-    const at = Math.max(0, list.findIndex((chat) => chat.id === state.highlighted))
-    const chat = list[clamp(at + delta, 0, list.length - 1)]
+    const chats = chatListRows().flatMap((row) => (row.kind === "chat" ? [row.chat] : []))
+    if (chats.length === 0) return
+    const at = Math.max(0, chats.findIndex((chat) => chat.id === state.highlighted))
+    const chat = chats[clamp(at + delta, 0, chats.length - 1)]
     if (!chat) return
     state.highlighted = chat.id
     if (open) selectChat(chat.id)
@@ -1543,10 +1560,15 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = t("notice.copied", { count: chosen.length })
   }
 
+  /** The chat the list cursor names; a highlighted section header names the open chat instead. */
+  function cursorChatId(): string {
+    const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
+    return sectionIdOf(id) === null ? id : state.selectedChat
+  }
+
   function copyChatName(): void {
     if (state.pane === "composer") return
-    const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
-    const chat = state.chats.find((item) => item.id === id)
+    const chat = state.chats.find((item) => item.id === cursorChatId())
     if (!chat) return
     copyText(chat.name)
     state.notice = t("notice.copiedName")
@@ -1568,7 +1590,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    * one, the way WhatsApp does it on the phone.
    */
   async function archiveCurrent(): Promise<void> {
-    const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
+    const id = cursorChatId()
     if (!id) {
       state.notice = t("notice.noChatSelected")
       return
@@ -1597,7 +1619,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
 
   function openHighlighted(): void {
     ensureHighlight()
-    const chat = visibleChats().find((item) => item.id === state.highlighted)
+    let chat = visibleChats().find((item) => item.id === state.highlighted)
+    if (!chat) {
+      // A highlighted section header opens its first chat.
+      const sectionId = sectionIdOf(state.highlighted)
+      const firstId = sectionId === null ? null : firstChatIdOfSection(chatSections(), sectionId)
+      chat = firstId === null ? undefined : visibleChats().find((item) => item.id === firstId)
+    }
     if (!chat) return
     selectChat(chat.id)
     setPane("thread")

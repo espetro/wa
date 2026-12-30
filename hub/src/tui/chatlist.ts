@@ -1,4 +1,4 @@
-// The chat list layout: flat (the default) or grouped into sections.
+// The chat list layout: grouped into sections (the default) or flat.
 //
 // Pure functions, like model.ts: no I/O, so they compile statically and are
 // easy to test. The TUI owns the state; this module only decides what a row
@@ -24,7 +24,7 @@ export interface ChatListConfig {
 
 /** The configuration the TUI falls back to. */
 export const DEFAULT_CHAT_LIST: ChatListConfig = {
-  layout: "flat",
+  layout: "grouped",
   pinnedMax: 3,
   collapsed: [],
   unreadCount: true,
@@ -33,7 +33,7 @@ export const DEFAULT_CHAT_LIST: ChatListConfig = {
 /** The configuration read from the config file; a missing or wrong value means the default. */
 export function readChatListConfig(config: WaConfig): ChatListConfig {
   const raw = config.list ?? {}
-  const layout: ChatListLayout = raw.layout === "grouped" ? "grouped" : "flat"
+  const layout: ChatListLayout = raw.layout === "flat" ? "flat" : "grouped"
   const pinnedMax = typeof raw.pinnedMax === "number" && Number.isFinite(raw.pinnedMax)
     ? Math.max(0, Math.floor(raw.pinnedMax))
     : DEFAULT_CHAT_LIST.pinnedMax
