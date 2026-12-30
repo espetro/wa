@@ -11,7 +11,7 @@ WhatsApp from the terminal: a Node hub with a three-pane TUI built on vercel-lab
 
 ## The artifact is the product
 
-The shipped artifact is the native binary at `dist/wa`, built by `scripts/build.mjs`. The source-run Node CLI (`node hub/src/cli/main.ts`) is for development only.
+The shipped artifact is the native binary at `dist/wa`, built by `pnpm -C hub build:native` (the pipeline lives in `hub/vite.config.ts`). The source-run Node CLI (`node hub/src/cli/main.ts`) is for development only.
 
 Anything that has to hold in the release has to be checked in the compiled binary. scriptc compiles TypeScript to native code with value semantics at type boundaries, so behavior that works under Node can differ in the binary. A source-run test never counts as proof for the release.
 
@@ -31,7 +31,7 @@ Heavy suites and builds run through `coordinate run` (or `flock /tmp/tsc.lock` w
 Every one of these has to pass, and the gate has to run in CI or from a command nobody wrote in the same pass. A checklist in a prompt is a plan, not a gate.
 
 - The isolated hub suite and the isolated sidecar suite, zero failures.
-- `scripts/build.mjs` on the host.
+- `pnpm -C hub build:native` on the host.
 - `node scripts/release-diagnostics.mjs` end to end: build, warnings, copy semantics, key order, capabilities, pid validation, unknown command, compiled TUI.
 - Zero SC6001 and SC6014 product warnings. SC6101 is a performance warning and not a blocker.
 - The key-order probes match between Node and native.

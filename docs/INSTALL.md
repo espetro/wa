@@ -142,7 +142,7 @@ You need Go, Node 24, pnpm, and scriptc 0.5.2. No Python is required.
 git clone https://github.com/espetro/wa
 cd wa
 cd hub && pnpm install --frozen-lockfile && cd ..
-scripts/build.mjs
+pnpm -C hub build:native
 install -m 0755 dist/wa ~/.local/bin/wa
 ```
 
@@ -151,9 +151,9 @@ The build cross-compiles the Go sidecar with `CGO_ENABLED=0`, gzips and base64-e
 Cross-compiling from Linux:
 
 ```sh
-scripts/build.mjs --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
-scripts/build.mjs --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static -o dist/wa-linux-x64-musl
-scripts/build.mjs --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 -o dist/wa-linux-arm64-gnu
+WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa-linux-x64-gnu pnpm -C hub build:native
+WA_TARGET=x86_64-unknown-linux-musl GOOS=linux GOARCH=amd64 WA_STATIC=1 WA_OUT=dist/wa-linux-x64-musl pnpm -C hub build:native
+WA_TARGET=aarch64-unknown-linux-gnu GOOS=linux GOARCH=arm64 WA_OUT=dist/wa-linux-arm64-gnu pnpm -C hub build:native
 ```
 
 A cross-target build needs the matching scriptc runtime pack (`@scriptc/runtime-<target>` on npm, where `<target>` is the scriptc target triple such as `linux-x64-gnu`, `linux-x64-musl`, or `linux-arm64-gnu`). Unpack its `package/` directory and point `SCRIPTC_RUNTIME_PACK` at it:
@@ -161,7 +161,7 @@ A cross-target build needs the matching scriptc runtime pack (`@scriptc/runtime-
 ```sh
 curl -fsSL -o pack.tgz https://registry.npmjs.org/@scriptc/runtime-linux-x64-gnu/-/runtime-linux-x64-gnu-0.5.2.tgz
 tar -xzf pack.tgz
-SCRIPTC_RUNTIME_PACK="$PWD/package" scripts/build.mjs --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
+SCRIPTC_RUNTIME_PACK="$PWD/package" WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa-linux-x64-gnu pnpm -C hub build:native
 ```
 
 ## What the binary writes

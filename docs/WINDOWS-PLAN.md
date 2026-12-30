@@ -42,7 +42,8 @@ Cross-build command, run from the worktree root:
 ```
 export PATH="$HOME/.local/share/mise/installs/zig/0.14.1:$PATH"
 SCRIPTC_RUNTIME_PACK=/tmp/packs/win32/package \
-  node scripts/build.mjs --target x86_64-windows-gnu --goos windows --goarch amd64 -o /tmp/dist/wa.exe
+  WA_TARGET=x86_64-windows-gnu GOOS=windows GOARCH=amd64 WA_OUT=/tmp/dist/wa.exe \
+  pnpm -C hub build:native
 ```
 
 Output (exit 0):
@@ -95,8 +96,8 @@ No `Intl`/ICU blocker: the TUI's i18n uses an ICU-free MessageFormat subset, and
 Caveats on the above:
 
 - The `.exe` was never executed. There is no wine on this host (`which wine wine64` finds nothing), so only the file format and the import table are verified.
-- `scripts/build.mjs` must run before any direct `scriptc build`: `hub/src/sidecar/payload.ts` is generated and gitignored, and a bare `scriptc build hub/src/cli/main.ts` fails with `error SC0001: Cannot find module './payload.ts'`.
-- `scripts/build.mjs:58` already appends `.exe` to the sidecar binary name for `--goos windows`, and `hub/src/sidecar/supervisor.ts:46` already extracts it as `wa-sidecar.exe` on `win32`. The sidecar extraction and spawn path is Windows-aware today.
+- `pnpm -C hub build:native` must run before any direct `scriptc build`: `hub/src/sidecar/payload.ts` is generated and gitignored, and a bare `scriptc build hub/src/cli/main.ts` fails with `error SC0001: Cannot find module './payload.ts'`.
+- `hub/vite.config.ts` already appends `.exe` to the sidecar binary name for `GOOS=windows`, and `hub/src/sidecar/supervisor.ts:46` already extracts it as `wa-sidecar.exe` on `win32`. The sidecar extraction and spawn path is Windows-aware today.
 
 ## 3. Transport decision
 
@@ -206,9 +207,9 @@ These are POSIX assumptions that silently break on Windows, and they are separat
 
 Two viable CI shapes:
 
-**Cross-compile from Linux (fastest to stand up).** `scripts/build.mjs` already accepts `--target` and `--goos`/`--goarch`, and the Go sidecar cross-compiles cleanly, so a `windows-latest`-free pipeline is possible with the same zig and scriptc steps the linux job uses. Caveats: the Windows runtime pack is `@scriptc/runtime-win32-x64-msvc` (there is no win32-gnu pack), so the scriptc build links the MSVC runtime while the target triple is `x86_64-windows-gnu`; that combination worked here, but it is the thing to keep an eye on as scriptc and zig move.
+**Cross-compile from Linux (fastest to stand up).** `hub/vite.config.ts` already accepts `WA_TARGET` and `GOOS`/`GOARCH`, and the Go sidecar cross-compiles cleanly, so a `windows-latest`-free pipeline is possible with the same zig and scriptc steps the linux job uses. Caveats: the Windows runtime pack is `@scriptc/runtime-win32-x64-msvc` (there is no win32-gnu pack), so the scriptc build links the MSVC runtime while the target triple is `x86_64-windows-gnu`; that combination worked here, but it is the thing to keep an eye on as scriptc and zig move.
 
-**Native build on `windows-latest` (recommended for the release artifact).** scriptc publishes `scriptc-0.5.2-win32-x64-msvc.tar.gz` and the compiler itself runs on Windows x64, so the native job installs scriptc from the release asset, zig 0.14.1 via `npm i -g zig@0.14.1` or `choco`, and the win32 runtime pack from npm, then runs the same `scripts/build.mjs` with the host target. This removes the cross-linking question entirely and lets CI run the binary natively, which is the only way to satisfy the project's own rule that the artifact is the product.
+**Native build on `windows-latest` (recommended for the release artifact).** scriptc publishes `scriptc-0.5.2-win32-x64-msvc.tar.gz` and the compiler itself runs on Windows x64, so the native job installs scriptc from the release asset, zig 0.14.1 via `npm i -g zig@0.14.1` or `choco`, and the win32 runtime pack from npm, then runs the same `pnpm -C hub build:native` with the host target. This removes the cross-linking question entirely and lets CI run the binary natively, which is the only way to satisfy the project's own rule that the artifact is the product.
 
 Either way, the Windows job needs the same release battery the other platforms get: `go test ./...` and `go vet ./...` in `sidecar/` for the Windows target, the isolated hub suite, and a native smoke script. `.github/workflows/release.yml:284-323` currently hard-codes the expectation of 5 binaries, 20 assets and 23 files, so adding a Windows artifact means updating those three counts, and the packaging step has to produce a zip rather than a tarball for the Windows asset.
 

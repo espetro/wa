@@ -3,7 +3,7 @@ __pycache__/
 node_modules/
 *.db
 
-# Generated at build time: the embedded Go sidecar payload (see scripts/build.mjs).
+# Generated at build time: the embedded Go sidecar payload (see hub/vite.config.ts).
 hub/src/sidecar/payload.ts
 
 # Local build outputs

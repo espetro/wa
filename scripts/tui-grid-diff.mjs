@@ -47,7 +47,7 @@ const RECONNECT = process.argv.includes("--reconnect")
 const SETTLE_MS = int(arg("settle"), 200, 0, 5000)
 
 if (!existsSync(BINARY)) {
-  process.stderr.write(`binary ${BINARY} missing; build it with scripts/build.mjs\n`)
+  process.stderr.write(`binary ${BINARY} missing; build it with pnpm -C hub build:native\n`)
   process.exit(2)
 }
 mkdirSync(OUT, { recursive: true })

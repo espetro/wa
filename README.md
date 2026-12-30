@@ -210,7 +210,7 @@ Queued messages can be scheduled: `wa send <chat> <text> --send-after <seconds>`
 cd hub && pnpm install --frozen-lockfile && pnpm test
 cd ../sidecar && go test -count=1 ./... && go vet ./...
 cd .. && node scripts/scriptc-gate.mjs
-scripts/build.mjs
+pnpm -C hub build:native
 bash scripts/native-smoke.sh ./dist/wa
 ```
 

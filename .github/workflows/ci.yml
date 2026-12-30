@@ -19,7 +19,7 @@ env:
 
 jobs:
   # The version a binary reports is baked at build time. The tree declares
-  # it in the VERSION file at the root, node scripts/build.mjs reads that file
+  # it in the VERSION file at the root, hub/vite.config.ts reads that file
   # when WA_VERSION is not set, and a binary built that way has to report
   # exactly that version. The tag lives in the release workflow, which is
   # the workflow that runs on tags: it asserts that the tag and the
@@ -58,7 +58,7 @@ jobs:
         working-directory: hub
         run: pnpm install --frozen-lockfile
       - name: Build the linux-x64 binary
-        run: node scripts/build.mjs --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
+        run: WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa pnpm -C hub build:native
       - name: Assert the baked version matches the VERSION file
         run: |
           set -euo pipefail
@@ -449,7 +449,7 @@ jobs:
         run: echo "WA_VERSION=0.0.0-ci" >> "$GITHUB_ENV"
 
       - name: Build the linux-x64 binary
-        run: node scripts/build.mjs --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa
+        run: WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa pnpm -C hub build:native
 
       - name: Assert baked version (CI)
         run: scripts/assert-baked-version.sh ./dist/wa 0.0.0-ci
@@ -604,7 +604,7 @@ jobs:
           # The pack path is set here and not in an env block: the env block
           # does not expand $PWD, so the compiler would be pointed at a
           # directory named "$PWD" that does not exist and would island the
-          # whole npm tree. The triple comes from node scripts/build.mjs, which
+          # whole npm tree. The triple comes from hub/vite.config.ts, which
           # maps windows/amd64 to the MSVC triple the pack is built for.
           # pwd -W gives a Windows-native absolute path (D:/a/...): the
           # compiler is a native Windows binary and Node's path.isAbsolute
@@ -612,7 +612,7 @@ jobs:
           # it to D:\d\..., which does not exist, so the pack is not found
           # and the npm tree is islanded again.
           export SCRIPTC_RUNTIME_PACK="$(pwd -W)/packs/win32-x64-msvc/package"
-          node scripts/build.mjs --goos windows --goarch amd64 -o dist/wa.exe
+          GOOS=windows GOARCH=amd64 WA_OUT=dist/wa.exe pnpm -C hub build:native
 
       # The build above fails with SC1090 at the @chttp/mcp import sites on
       # the Windows host: the npm packages are islanded instead of compiled
