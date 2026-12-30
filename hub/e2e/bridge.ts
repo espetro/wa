@@ -115,6 +115,7 @@ ptyWss.on("connection", (ws, req) => {
     XDG_CONFIG_HOME: join(root, "config"),
     XDG_RUNTIME_DIR: join(root, "run"),
     XDG_DATA_HOME: join(root, "data"),
+    XDG_CACHE_HOME: join(root, "cache"),
     WA_SESSION_DB: join(root, "session.db"),
     WA_HUB_ADDR: join(root, "hub.addr"),
     // persona=seeded attaches the daemon to the shared sandbox emulator; the
