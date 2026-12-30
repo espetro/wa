@@ -89,7 +89,7 @@ test("the command center pages and scrolls with the wheel", async () => {
     assert.equal(h.controller.state.commandCenter.index, 6, "pagedown moves a page of rows")
     h.app.wheel(30, 12, "up")
     h.app.settle()
-    assert.equal(h.controller.state.commandCenter.index, 0, "the wheel scrolls back up")
+    assert.equal(h.controller.state.commandCenter.index, 5, "the wheel moves the cursor one row, like an arrow")
     h.app.press("end")
     h.app.settle()
     assert.ok(h.controller.state.commandCenter.index > 6, "end jumps to the last command")

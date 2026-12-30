@@ -252,6 +252,68 @@ test("composing and sending goes through the hub's send", async () => {
   }
 })
 
+test("up in the composer recalls what was sent, down restores the draft", async () => {
+  const h = await harness()
+  try {
+    await palette(h, "reply")
+    h.app.type("first message")
+    h.app.press("enter")
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    h.app.settle()
+    assert.equal(h.controller.state.composer, "")
+    h.app.type("draft in progress")
+    h.app.settle()
+    h.app.press("up")
+    h.app.settle()
+    assert.equal(h.controller.state.composer, "first message")
+    h.app.press("down")
+    h.app.settle()
+    assert.equal(h.controller.state.composer, "draft in progress")
+  } finally {
+    await h.close()
+  }
+})
+
+test("a sent message's real row replaces the composer echo", async () => {
+  const h = await harness()
+  try {
+    await palette(h, "reply")
+    h.app.type("echo check")
+    h.app.press("enter")
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    h.app.settle()
+    const chat = h.controller.state.selectedChat
+    assert.ok(chat)
+    const echoes = () => (h.controller.state.messages[chat] ?? []).filter((msg) => msg.text === "echo check")
+    assert.equal(echoes().length, 1)
+    assert.ok(echoes()[0]?.id.startsWith("local-"))
+    // The sidecar records the send, so the real row arrives as a live event.
+    h.hub.push({
+      type: "message",
+      data: {
+        chat,
+        message: {
+          id: "real-1",
+          chat,
+          chatName: "family-ppas",
+          sender: "me",
+          senderName: "Me",
+          fromMe: true,
+          text: "echo check",
+          time: Math.floor(Date.now() / 1000),
+          hasMedia: false,
+        },
+      },
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    h.app.settle()
+    assert.equal(echoes().length, 1, "the echo and the real row must not both show")
+    assert.equal(echoes()[0]?.id, "real-1")
+  } finally {
+    await h.close()
+  }
+})
+
 test("a multi-line composer: alt+enter adds a line, enter sends", async () => {
   const h = await harness()
   try {
@@ -501,6 +563,28 @@ test("the mouse picks a chat in the list and the wheel scrolls the thread", asyn
     h.app.click(at.x, at.y)
     h.app.settle()
     assert.equal(h.controller.state.selectedChat, "p_2")
+  } finally {
+    await h.close()
+  }
+})
+
+test("an empty chat list keeps a focusable part so the keys stay on the list pane", async () => {
+  const h = await harness({ chats: [] })
+  try {
+    h.app.settle()
+    await settle()
+    h.app.settle()
+    h.app.click(10, 5)
+    h.app.settle()
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "list")
+    // The list pane must own the focus: without a part there the focus stayed
+    // on the transcript viewport and the arrow keys scrolled it instead.
+    assert.equal(h.app.focused(), "chats/content")
+    h.app.press("down")
+    h.app.settle()
+    assert.equal(h.controller.state.pane, "list")
   } finally {
     await h.close()
   }
