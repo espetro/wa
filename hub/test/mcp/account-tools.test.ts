@@ -307,6 +307,96 @@ test("the human token cannot be revoked", async () => {
   }
 })
 
+test("the account in use cannot be deleted", async () => {
+  const iso = isoState()
+  try {
+    await withHub(HUMAN_TOKEN, async (hub) => {
+      const client = new HubClient({ socket: hub.path, token: HUMAN_TOKEN })
+      try {
+        await callTool(client, "wa_account_create", { account: "bot" })
+        await callTool(client, "wa_account_select", { account: "bot" })
+        const res = await callTool(client, "wa_account_delete", { account: "bot" })
+        assert.equal(res.isError, true)
+        assert.match(res.text, /in use/)
+        const profiles = JSON.parse(readFileSync(join(iso.config, "wa", "profiles.json"), "utf8"))
+        assert.ok(profiles.bot, "the account is still there")
+      } finally {
+        client.close()
+      }
+    })
+  } finally {
+    iso.cleanup()
+  }
+})
+
+test("wa_account_delete revokes the account's tokens before removing it", async () => {
+  const iso = isoState()
+  try {
+    writeFileSync(
+      join(iso.state, "wa", "tokens.json"),
+      JSON.stringify({
+        tokens: {
+          t9: { id: "t9", profile: "bot", createdAt: 1, revokedAt: null },
+          t8: { id: "t8", profile: "other", createdAt: 1, revokedAt: null },
+        },
+      }),
+      { mode: 0o600 },
+    )
+    await withHub(HUMAN_TOKEN, async (hub) => {
+      const client = new HubClient({ socket: hub.path, token: HUMAN_TOKEN })
+      try {
+        await callTool(client, "wa_account_create", { account: "bot" })
+        const res = await callTool(client, "wa_account_delete", { account: "bot" })
+        assert.equal(res.isError, false, res.text)
+        const body = JSON.parse(res.text) as { deleted: boolean; revokedTokens: string[] }
+        assert.equal(body.deleted, true)
+        assert.deepEqual(body.revokedTokens, ["t9"], "only the deleted account's token is revoked")
+        const revoke = hub.requests.find((r) => r.method === "token.revoke")
+        assert.ok(revoke, "the hub was asked to revoke")
+        assert.deepEqual(revoke.params, { id: "t9" })
+        const profiles = JSON.parse(readFileSync(join(iso.config, "wa", "profiles.json"), "utf8"))
+        assert.equal(profiles.bot, undefined, "the account is gone")
+      } finally {
+        client.close()
+      }
+    })
+  } finally {
+    iso.cleanup()
+  }
+})
+
+test("wa_account_update changes only the named capabilities", async () => {
+  const iso = isoState()
+  try {
+    await withHub(HUMAN_TOKEN, async (hub) => {
+      const client = new HubClient({ socket: hub.path, token: HUMAN_TOKEN })
+      try {
+        await callTool(client, "wa_account_create", {
+          account: "bot",
+          readChats: ["Team*"],
+          draftChats: ["Team*"],
+        })
+        const res = await callTool(client, "wa_account_update", {
+          account: "bot",
+          readWindow: "30d",
+          // An unknown field name is not a capability and must be dropped.
+          readFields: ["text", "bogus"],
+        })
+        assert.equal(res.isError, false, res.text)
+        const written = JSON.parse(readFileSync(join(iso.config, "wa", "profiles.json"), "utf8"))
+        assert.deepEqual(written.bot, {
+          read: { chats: ["Team*"], window: "30d", fields: ["text"] },
+          draft: { chats: ["Team*"] },
+        })
+      } finally {
+        client.close()
+      }
+    })
+  } finally {
+    iso.cleanup()
+  }
+})
+
 test("no account tool sends a message", async () => {
   const iso = isoState()
   try {
