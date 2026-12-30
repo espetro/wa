@@ -24,3 +24,6 @@ hub/.playwright-cli/
 
 # scriptc coverage/build output
 **/.scriptc/
+
+# e2e browser bundle (vite lib build output)
+hub/e2e/dist/
