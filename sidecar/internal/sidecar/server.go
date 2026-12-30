@@ -126,6 +126,11 @@ type Server struct {
 
 	sendMu    sync.Mutex
 	sendTimes []time.Time
+
+	// The directory sync from WhatsApp's group IQ: guarded so a flapping
+	// reconnect cannot stack calls, and throttled to one a minute.
+	directorySyncing bool
+	directorySyncAt  time.Time
 }
 
 // New creates a Server (does not open the session or listen yet).

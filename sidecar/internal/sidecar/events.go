@@ -57,6 +57,9 @@ func (s *Server) handleEvent(raw any) {
 		s.mu.Unlock()
 		s.healthSetState(healthReady)
 		s.logger().Sub("App").Infof("connected")
+		// The group directory learns names, topics and community membership
+		// from WhatsApp itself; without this pass the tables stay empty.
+		go s.syncGroupsFromWhatsApp()
 	case *events.Disconnected:
 		s.mu.Lock()
 		should := !s.loggedOut && !s.reconnecting && !s.stopping
