@@ -41,6 +41,10 @@ export class FakeNet implements NetworkPort {
   failNextSend = false
   /** When set, `health()` reports this state (an adapter without it falls back to `status`). */
   healthState: HealthState | null = null
+  /** The optional auth methods; unset means the adapter cannot link or unlink. */
+  authState?: NetworkPort["authState"]
+  authLogin?: NetworkPort["authLogin"]
+  authLogout?: NetworkPort["authLogout"]
   private queue: NetEvent[] = []
   private waiters: Array<() => void> = []
   private genDone = false

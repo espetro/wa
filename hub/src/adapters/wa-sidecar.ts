@@ -700,6 +700,20 @@ export class WaSidecar implements NetworkPort {
     return this.request("snapshot.import", params)
   }
 
+  async authState(): Promise<unknown> {
+    return this.request("auth.state")
+  }
+
+  async authLogin(mode: "qr" | "code", phone?: string): Promise<unknown> {
+    const params: Record<string, unknown> = { mode }
+    if (phone !== undefined) params.phone = phone
+    return this.request("auth.login", params)
+  }
+
+  async authLogout(): Promise<unknown> {
+    return this.request("auth.logout")
+  }
+
   private interruptibleSleep(ms: number): Promise<void> {
     return new Promise<void>((resolve) => {
       this.eventWakeResolve = resolve

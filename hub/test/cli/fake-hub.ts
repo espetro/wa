@@ -177,6 +177,9 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
       case "send":
         sock.write(JSON.stringify({ id: req.id, result: { sent: true } }) + "\n")
         return
+      case "auth.logout":
+        sock.write(JSON.stringify({ id: req.id, result: { state: "unlinked" } }) + "\n")
+        return
       case "token.create":
         sock.write(JSON.stringify({ id: req.id, result: { id: "tok_1", profile: req.params?.profile, token: "new-token" } }) + "\n")
         return
