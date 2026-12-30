@@ -60,10 +60,10 @@ The stored mode is part of that contract. `install.sh` runs `chmod 0755` on the 
 ## Local dry run
 
 ```sh
-scripts/build.sh --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
-scripts/build.sh --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static -o dist/wa-linux-x64-musl
-scripts/build.sh --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 -o dist/wa-linux-arm64-gnu
-scripts/build.sh --target arm64-apple-macosx14.0.0 --goos darwin --goarch arm64 -o dist/wa-darwin-arm64
+scripts/build.mjs --target x86_64-unknown-linux-gnu --goos linux --goarch amd64 -o dist/wa-linux-x64-gnu
+scripts/build.mjs --target x86_64-unknown-linux-musl --goos linux --goarch amd64 --static -o dist/wa-linux-x64-musl
+scripts/build.mjs --target aarch64-unknown-linux-gnu --goos linux --goarch arm64 -o dist/wa-linux-arm64-gnu
+scripts/build.mjs --target arm64-apple-macosx14.0.0 --goos darwin --goarch arm64 -o dist/wa-darwin-arm64
 ```
 
 On macOS, run `bash scripts/native-smoke.sh ./dist/wa-darwin-arm64` to exercise the binary you just built. Before pushing a release branch, also run `node scripts/release-diagnostics.mjs` and `node scripts/scriptc-gate.mjs`; both fail on compiler warnings (SC6001/SC6014), type-boundary copy regressions, key-order drift, untruthful capabilities, unsafe daemon PID handling, or compiled TUI divergence from the Node oracle.

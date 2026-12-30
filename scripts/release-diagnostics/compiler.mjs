@@ -44,14 +44,14 @@ export function parseScriptcWarnings(raw) {
 }
 
 export async function buildHost() {
-  const result = await execute(FLOCK, ["/tmp/tsc.lock", join(ROOT, "scripts", "build.sh"), "-o", BINARY], {
+  const result = await execute(FLOCK, ["/tmp/tsc.lock", process.execPath, join(ROOT, "scripts", "build.mjs"), "-o", BINARY], {
     timeoutMs: COMPILE_TIMEOUT_MS,
     allowFailure: true,
     env: { ...process.env, SCRIPTC, SCRIPTC_VERSION: "0.6.0", WA_VERSION: "0.1.0-observability" },
   })
   writeText("build.raw.log", result.combined)
   const artifact = {
-    command: "scripts/build.sh -o dist/wa-observability",
+    command: "node scripts/build.mjs -o dist/wa-observability",
     compiler: SCRIPTC,
     compilerVersion: (await execute(SCRIPTC, ["--version"])).stdout.trim(),
     exitCode: result.code,

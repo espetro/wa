@@ -41,7 +41,7 @@ const OUT = resolve(arg("out") ?? join(ROOT, "docs", "media"))
 const BINARY_PATH = resolve(arg("binary") ?? join(ROOT, "dist", "wa"))
 
 if (!existsSync(BINARY_PATH)) {
-  process.stderr.write(`binary ${BINARY_PATH} missing; build it with scripts/build.sh\n`)
+  process.stderr.write(`binary ${BINARY_PATH} missing; build it with scripts/build.mjs\n`)
   process.exit(2)
 }
 mkdirSync(OUT, { recursive: true })
