@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
@@ -36,6 +36,24 @@ test("extractSidecar is idempotent and reuses the cached binary", { skip }, asyn
     const second = await extractSidecar(dir)
     assert.equal(first, second)
     assert.equal(statSync(second).mtimeMs, stamp)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("extractSidecar re-extracts when the cached binary was replaced", { skip }, async () => {
+  const { extractSidecar } = await import("../../src/sidecar/supervisor.ts")
+  const { SIDECAR_SHA256 } = (await import("../../src/sidecar/payload.ts")) as { SIDECAR_SHA256: string }
+  const dir = mkdtempSync(join(tmpdir(), "wa-sidecar-bin-"))
+  try {
+    const path = await extractSidecar(dir)
+    // A `sidecar restart --binary` install or a corrupted file must not be
+    // trusted through the verified marker: the hash decides.
+    writeFileSync(path, "not the sidecar")
+    const again = await extractSidecar(dir)
+    assert.equal(again, path)
+    const digest = createHash("sha256").update(readFileSync(again)).digest("hex")
+    assert.equal(digest, SIDECAR_SHA256)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

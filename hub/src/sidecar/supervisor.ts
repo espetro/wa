@@ -13,7 +13,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { chmodSecure, mkdirSecure } from "../platform.ts"
 import { join } from "node:path"
@@ -48,14 +48,58 @@ async function loadPayload(): Promise<EmbeddedPayload> {
   return mod
 }
 
+/**
+ * The marker written next to an extracted sidecar once its content hash has
+ * been verified. It records the sha, size and mtime of the verified file, so
+ * a later start can trust the file without re-reading and re-hashing 18MB —
+ * under scriptc that hash alone costs ~150ms. Any change to the file (a
+ * `sidecar restart --binary` install, a corruption, a hand edit) changes its
+ * size or mtime and the marker stops matching, so the hash path still runs.
+ */
+interface VerifiedMarker {
+  sha: string
+  size: number
+  mtimeMs: number
+}
+
+function markerPath(dest: string): string {
+  return `${dest}.verified`
+}
+
+function readMarker(dest: string): VerifiedMarker | null {
+  try {
+    const m = JSON.parse(readFileSync(markerPath(dest), "utf8")) as Partial<VerifiedMarker>
+    if (typeof m.sha !== "string" || typeof m.size !== "number" || typeof m.mtimeMs !== "number") return null
+    return { sha: m.sha, size: m.size, mtimeMs: m.mtimeMs }
+  } catch {
+    return null
+  }
+}
+
+function writeMarker(dest: string, sha: string, size: number, mtimeMs: number): void {
+  try {
+    writeFileSync(markerPath(dest), JSON.stringify({ sha, size, mtimeMs }), { mode: 0o600 })
+  } catch {
+    // best effort: a missing marker only costs one hash on the next start
+  }
+}
+
 /** Extracts (once) and returns the path to the embedded sidecar binary. */
 export async function extractSidecar(state: string = stateDir()): Promise<string> {
   const { SIDECAR_SHA256, SIDECAR_GZIP_BASE64_CHUNKS } = await loadPayload()
   const dir = join(state, "bin", `${SIDECAR_SHA256.slice(0, 16)}`)
   const dest = join(dir, process.platform === "win32" ? "wa-sidecar.exe" : "wa-sidecar")
   if (existsSync(dest)) {
+    const st = statSync(dest)
+    const marker = readMarker(dest)
+    if (marker !== null && marker.sha === SIDECAR_SHA256 && marker.size === st.size && marker.mtimeMs === st.mtimeMs) {
+      return dest
+    }
     const digest = createHash("sha256").update(readFileSync(dest)).digest("hex")
-    if (digest === SIDECAR_SHA256) return dest
+    if (digest === SIDECAR_SHA256) {
+      writeMarker(dest, SIDECAR_SHA256, st.size, st.mtimeMs)
+      return dest
+    }
   }
   const bytes = gunzipSync(Buffer.from(SIDECAR_GZIP_BASE64_CHUNKS.join(""), "base64"))
   const digest = createHash("sha256").update(bytes).digest("hex")
@@ -72,6 +116,8 @@ export async function extractSidecar(state: string = stateDir()): Promise<string
     chmodSecure(tmp, 0o700)
   } catch {}
   renameSync(tmp, dest)
+  const st = statSync(dest)
+  writeMarker(dest, SIDECAR_SHA256, st.size, st.mtimeMs)
   return dest
 }
 
