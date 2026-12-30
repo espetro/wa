@@ -1,0 +1,96 @@
+{
+  "phone": "15550001111",
+  "pushName": "Sandbox User",
+  "contacts": [
+    { "id": "15550002222@s.whatsapp.net", "name": "Ana Ferreira", "short_name": "Ana", "phone": "15550002222", "is_my_contact": 1, "updated_at": 1700000000 },
+    { "id": "15550003333@s.whatsapp.net", "name": "Bruno Costa", "short_name": "Bruno", "phone": "15550003333", "is_my_contact": 1, "updated_at": 1700000000 },
+    { "id": "15550004444@s.whatsapp.net", "name": "Carla Mendes", "short_name": "Carla", "phone": "15550004444", "is_my_contact": 1, "updated_at": 1700000000 },
+    { "id": "15550005555@s.whatsapp.net", "name": "Diego Ramos", "short_name": "Diego", "phone": "15550005555", "updated_at": 1700000000 },
+    { "id": "15550006666@s.whatsapp.net", "name": "Elena Petrova", "short_name": "Elena", "phone": "15550006666", "is_my_contact": 1, "updated_at": 1700000000 },
+    { "id": "15550007777@s.whatsapp.net", "name": "Felipe Souza", "short_name": "Felipe", "phone": "15550007777", "updated_at": 1700000000 },
+    { "id": "15550008888@s.whatsapp.net", "name": "Gabriela Lima", "short_name": "Gabi", "phone": "15550008888", "is_my_contact": 1, "updated_at": 1700000000 },
+    { "id": "15550009999@s.whatsapp.net", "name": "Hugo Almeida", "short_name": "Hugo", "phone": "15550009999", "updated_at": 1700000000 },
+    { "id": "15550001112@s.whatsapp.net", "name": "Isabela Rocha", "short_name": "Isa", "phone": "15550001112", "updated_at": 1700000000 },
+    { "id": "15550001113@s.whatsapp.net", "name": "João Martins", "short_name": "João", "phone": "15550001113", "updated_at": 1700000000 }
+  ],
+  "groups": [
+    { "jid": "120363001111@g.us", "name": "Family", "topic": "Family chat", "owner": "15550002222@s.whatsapp.net", "created_at": 1690000000, "updated_at": 1700000000, "participant_count": 6 },
+    { "jid": "120363002222@g.us", "name": "Weekend Hikers", "topic": "Trail planning", "owner": "15550003333@s.whatsapp.net", "created_at": 1695000000, "updated_at": 1700000000, "participant_count": 8 },
+    { "jid": "120363003333@g.us", "name": "Book Club", "topic": "Monthly reads", "owner": "15550004444@s.whatsapp.net", "created_at": 1698000000, "updated_at": 1700000000, "participant_count": 12 },
+    { "jid": "120363004444@g.us", "name": "Neighborhood Watch", "topic": "Local alerts", "owner": "15550005555@s.whatsapp.net", "created_at": 1699000000, "updated_at": 1700000000, "participant_count": 24 },
+    { "jid": "120363005555@g.us", "name": "Running Club", "topic": "5k training", "owner": "15550006666@s.whatsapp.net", "created_at": 1700000000, "updated_at": 1700000000, "participant_count": 15, "community_jid": "120363009999@g.us" },
+    { "jid": "120363006666@g.us", "name": "Cycling Crew", "topic": "Weekend rides", "owner": "15550007777@s.whatsapp.net", "created_at": 1700000000, "updated_at": 1700000000, "participant_count": 10, "community_jid": "120363009999@g.us" },
+    { "jid": "120363007777@g.us", "name": "Trail Runners", "topic": "Mountain routes", "owner": "15550008888@s.whatsapp.net", "created_at": 1700000000, "updated_at": 1700000000, "participant_count": 9, "community_jid": "120363009999@g.us" },
+    { "jid": "120363009999@g.us", "name": "Outdoors Community", "topic": "All outdoor activities", "owner": "15550002222@s.whatsapp.net", "created_at": 1690000000, "updated_at": 1700000000, "participant_count": 0, "is_community": 1 }
+  ],
+  "participants": [
+    { "group_jid": "120363001111@g.us", "contact_id": "15550002222@s.whatsapp.net", "role": "admin", "added_at": 1690000000 },
+    { "group_jid": "120363001111@g.us", "contact_id": "15550003333@s.whatsapp.net", "role": "member", "added_at": 1690000000 },
+    { "group_jid": "120363001111@g.us", "contact_id": "15550004444@s.whatsapp.net", "role": "member", "added_at": 1690000000 },
+    { "group_jid": "120363002222@g.us", "contact_id": "15550003333@s.whatsapp.net", "role": "admin", "added_at": 1695000000 },
+    { "group_jid": "120363002222@g.us", "contact_id": "15550005555@s.whatsapp.net", "role": "member", "added_at": 1695000000 },
+    { "group_jid": "120363002222@g.us", "contact_id": "15550006666@s.whatsapp.net", "role": "member", "added_at": 1695000000 },
+    { "group_jid": "120363005555@g.us", "contact_id": "15550006666@s.whatsapp.net", "role": "admin", "added_at": 1700000000 },
+    { "group_jid": "120363005555@g.us", "contact_id": "15550002222@s.whatsapp.net", "role": "member", "added_at": 1700000000 },
+    { "group_jid": "120363006666@g.us", "contact_id": "15550007777@s.whatsapp.net", "role": "admin", "added_at": 1700000000 },
+    { "group_jid": "120363007777@g.us", "contact_id": "15550008888@s.whatsapp.net", "role": "admin", "added_at": 1700000000 }
+  ],
+  "communities": [
+    { "jid": "120363009999@g.us", "name": "Outdoors Community", "owner": "15550002222@s.whatsapp.net", "created_at": 1690000000, "group_count": 3 }
+  ],
+  "communityMembers": [
+    { "community_jid": "120363009999@g.us", "group_jid": "120363005555@g.us" },
+    { "community_jid": "120363009999@g.us", "group_jid": "120363006666@g.us" },
+    { "community_jid": "120363009999@g.us", "group_jid": "120363007777@g.us" }
+  ],
+  "conversations": [
+    { "jid": "15550002222@s.whatsapp.net", "name": "Ana Ferreira", "last_msg_time": 1700007200, "preview": "see you at the trailhead at 6", "unread": 2, "is_pinned": 1, "mentioned": 0 },
+    { "jid": "120363005555@g.us", "name": "Running Club", "last_msg_time": 1700007100, "preview": "Bruno: tempo run thursday?", "unread": 5, "is_pinned": 0, "mentioned": 1 },
+    { "jid": "15550003333@s.whatsapp.net", "name": "Bruno Costa", "last_msg_time": 1700007000, "preview": "sent you the route gpx", "unread": 0, "is_pinned": 0, "mentioned": 0 },
+    { "jid": "120363001111@g.us", "name": "Family", "last_msg_time": 1700006800, "preview": "Carla: sunday lunch at mine?", "unread": 12, "is_pinned": 0, "mentioned": 0 },
+    { "jid": "15550004444@s.whatsapp.net", "name": "Carla Mendes", "last_msg_time": 1700006500, "preview": "the book was great btw", "unread": 0, "is_pinned": 0, "mentioned": 0 },
+    { "jid": "120363002222@g.us", "name": "Weekend Hikers", "last_msg_time": 1700006200, "preview": "Diego: new trail near the lake", "unread": 3, "is_pinned": 0, "mentioned": 0 },
+    { "jid": "15550006666@s.whatsapp.net", "name": "Elena Petrova", "last_msg_time": 1700005900, "preview": "[IMAGE]", "unread": 0, "is_pinned": 0, "mentioned": 0 },
+    { "jid": "120363009999@g.us", "name": "Outdoors Community", "last_msg_time": 1700005600, "preview": "announcement: spring race results", "unread": 0, "is_pinned": 0, "is_archived": 1, "mentioned": 0 },
+    { "jid": "15550007777@s.whatsapp.net", "name": "Felipe Souza", "last_msg_time": 1700005000, "preview": "lol ok", "unread": 0, "is_pinned": 0, "is_archived": 1, "mentioned": 0 }
+  ],
+  "messages": [
+    { "id": "SBX-M001", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700006400, "from_me": 0, "text": "are we still on for saturday?" },
+    { "id": "SBX-M002", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006450, "from_me": 1, "text": "yes! which trail were you thinking" },
+    { "id": "SBX-M003", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700006500, "from_me": 0, "text": "the ridge loop, the moderate one" },
+    { "id": "SBX-M004", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006600, "from_me": 1, "text": "perfect, I'll bring the poles" },
+    { "id": "SBX-M005", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700007000, "from_me": 0, "text": "see you at the trailhead at 6" },
+    { "id": "SBX-M006", "chat_id": "15550002222@s.whatsapp.net", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700007100, "from_me": 0, "text": "and bring water this time" },
+    { "id": "SBX-M010", "chat_id": "120363005555@g.us", "contact_id": "15550006666@s.whatsapp.net", "contact_name": "Elena Petrova", "contact_short": "Elena", "timestamp": 1700006000, "from_me": 0, "text": "who's in for thursday tempo?" },
+    { "id": "SBX-M011", "chat_id": "120363005555@g.us", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700006100, "from_me": 0, "text": "me! what distance" },
+    { "id": "SBX-M012", "chat_id": "120363005555@g.us", "contact_id": "15550006666@s.whatsapp.net", "contact_name": "Elena Petrova", "contact_short": "Elena", "timestamp": 1700006200, "from_me": 0, "text": "6k easy, 6k tempo" },
+    { "id": "SBX-M013", "chat_id": "120363005555@g.us", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006300, "from_me": 1, "text": "count me in" },
+    { "id": "SBX-M014", "chat_id": "120363005555@g.us", "contact_id": "15550003333@s.whatsapp.net", "contact_name": "Bruno Costa", "contact_short": "Bruno", "timestamp": 1700007100, "from_me": 0, "text": "tempo run thursday?" },
+    { "id": "SBX-M020", "chat_id": "15550003333@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700005500, "from_me": 1, "text": "did you finish the gpx export?" },
+    { "id": "SBX-M021", "chat_id": "15550003333@s.whatsapp.net", "contact_id": "15550003333@s.whatsapp.net", "contact_name": "Bruno Costa", "contact_short": "Bruno", "timestamp": 1700005600, "from_me": 0, "text": "almost, fixing the elevation profile" },
+    { "id": "SBX-M022", "chat_id": "15550003333@s.whatsapp.net", "contact_id": "15550003333@s.whatsapp.net", "contact_name": "Bruno Costa", "contact_short": "Bruno", "timestamp": 1700007000, "from_me": 0, "text": "sent you the route gpx" },
+    { "id": "SBX-M030", "chat_id": "120363001111@g.us", "contact_id": "15550004444@s.whatsapp.net", "contact_name": "Carla Mendes", "contact_short": "Carla", "timestamp": 1700006600, "from_me": 0, "text": "sunday lunch at mine?" },
+    { "id": "SBX-M031", "chat_id": "120363001111@g.us", "contact_id": "15550003333@s.whatsapp.net", "contact_name": "Bruno Costa", "contact_short": "Bruno", "timestamp": 1700006700, "from_me": 0, "text": "works for me" },
+    { "id": "SBX-M032", "chat_id": "120363001111@g.us", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006750, "from_me": 1, "text": "I'll bring dessert" },
+    { "id": "SBX-M040", "chat_id": "15550004444@s.whatsapp.net", "contact_id": "15550004444@s.whatsapp.net", "contact_name": "Carla Mendes", "contact_short": "Carla", "timestamp": 1700006300, "from_me": 0, "text": "finished the novel you recommended" },
+    { "id": "SBX-M041", "chat_id": "15550004444@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006350, "from_me": 1, "text": "and? no spoilers but did the ending land" },
+    { "id": "SBX-M042", "chat_id": "15550004444@s.whatsapp.net", "contact_id": "15550004444@s.whatsapp.net", "contact_name": "Carla Mendes", "contact_short": "Carla", "timestamp": 1700006400, "from_me": 0, "text": "the book was great btw" },
+    { "id": "SBX-M050", "chat_id": "120363002222@g.us", "contact_id": "15550005555@s.whatsapp.net", "contact_name": "Diego Ramos", "contact_short": "Diego", "timestamp": 1700006100, "from_me": 0, "text": "new trail near the lake opened up" },
+    { "id": "SBX-M051", "chat_id": "120363002222@g.us", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700006150, "from_me": 1, "text": "how long is it" },
+    { "id": "SBX-M052", "chat_id": "120363002222@g.us", "contact_id": "15550005555@s.whatsapp.net", "contact_name": "Diego Ramos", "contact_short": "Diego", "timestamp": 1700006200, "from_me": 0, "text": "about 8k with a waterfall halfway" },
+    { "id": "SBX-M060", "chat_id": "15550006666@s.whatsapp.net", "contact_id": "15550006666@s.whatsapp.net", "contact_name": "Elena Petrova", "contact_short": "Elena", "timestamp": 1700005800, "from_me": 0, "text": "check this view from yesterday's run", "media_type": "image" },
+    { "id": "SBX-M061", "chat_id": "15550006666@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700005850, "from_me": 1, "text": "stunning, where is this" },
+    { "id": "SBX-M062", "chat_id": "15550006666@s.whatsapp.net", "contact_id": "15550006666@s.whatsapp.net", "contact_name": "Elena Petrova", "contact_short": "Elena", "timestamp": 1700005900, "from_me": 0, "text": "north ridge, 20 min from the parking lot" },
+    { "id": "SBX-M070", "chat_id": "120363009999@g.us", "contact_id": "15550002222@s.whatsapp.net", "contact_name": "Ana Ferreira", "contact_short": "Ana", "timestamp": 1700005400, "from_me": 0, "text": "announcement: spring race results are up" },
+    { "id": "SBX-M071", "chat_id": "120363009999@g.us", "contact_id": "15550008888@s.whatsapp.net", "contact_name": "Gabriela Lima", "contact_short": "Gabi", "timestamp": 1700005500, "from_me": 0, "text": "nice work everyone" },
+    { "id": "SBX-M072", "chat_id": "120363009999@g.us", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700005550, "from_me": 1, "text": "congrats to all the finishers" },
+    { "id": "SBX-M080", "chat_id": "15550007777@s.whatsapp.net", "contact_id": "15550007777@s.whatsapp.net", "contact_name": "Felipe Souza", "contact_short": "Felipe", "timestamp": 1700004800, "from_me": 0, "text": "you coming to the bbq?" },
+    { "id": "SBX-M081", "chat_id": "15550007777@s.whatsapp.net", "contact_id": "", "contact_name": "You", "contact_short": "You", "timestamp": 1700004850, "from_me": 1, "text": "depends, is there vegetarian option" },
+    { "id": "SBX-M082", "chat_id": "15550007777@s.whatsapp.net", "contact_id": "15550007777@s.whatsapp.net", "contact_name": "Felipe Souza", "contact_short": "Felipe", "timestamp": 1700005000, "from_me": 0, "text": "lol ok" }
+  ],
+  "reactions": [
+    { "msg_id": "SBX-M042", "sender": "15550004444@s.whatsapp.net", "emoji": "🔥", "timestamp": 1700006450 },
+    { "msg_id": "SBX-M013", "sender": "15550006666@s.whatsapp.net", "emoji": "👍", "timestamp": 1700006350 },
+    { "msg_id": "SBX-M060", "sender": "", "emoji": "😍", "timestamp": 1700005860 }
+  ]
+}

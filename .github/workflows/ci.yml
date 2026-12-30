@@ -96,6 +96,50 @@ jobs:
         timeout-minutes: 5
         run: pnpm test
 
+  # The browser e2e drives the compiled binary: wa runs in a PTY behind a
+  # bridge, renders through wterm in headless Chromium, and the tests send
+  # real keystrokes and mouse events. The seeded persona attaches to a
+  # sandbox sidecar, so the suite needs no WhatsApp account.
+  e2e:
+    name: browser e2e (compiled wa in wterm)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: sidecar/go.sum
+      - name: Install pnpm
+        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+      - name: Install scriptc ${{ env.SCRIPTC_VERSION }}
+        run: |
+          set -euo pipefail
+          tarball="scriptc-${SCRIPTC_VERSION}-linux-x64-gnu.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/vercel-labs/scriptc/releases/download/v${SCRIPTC_VERSION}/${tarball}"
+          echo "cc136a803a89bbec52a2816666a0bf0cdbe25cda1676ca89c7161b61fbc9458d  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          sudo mkdir -p /opt/scriptc
+          sudo cp -R bin lib LICENSE THIRD_PARTY_NOTICES /opt/scriptc/
+          sudo ln -sf /opt/scriptc/bin/scriptc /usr/local/bin/scriptc
+          scriptc --version
+      - name: Install dependencies
+        working-directory: hub
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium for playwright
+        working-directory: hub
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build the linux-x64 binary
+        run: WA_TARGET=x86_64-unknown-linux-gnu GOOS=linux GOARCH=amd64 WA_OUT=dist/wa pnpm -C hub build:native
+      - name: Browser e2e
+        working-directory: hub
+        timeout-minutes: 10
+        run: pnpm e2e
+
   go-test:
     name: go sidecar tests
     runs-on: ubuntu-latest

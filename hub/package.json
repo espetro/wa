@@ -12,7 +12,8 @@
     "i18n:validate": "intl-ai config validate",
     "i18n:check": "intl-ai config validate && intl-ai check",
     "i18n:fill": "node scripts/i18n-fill.mjs",
-    "build:native": "vite build"
+    "build:native": "vite build",
+    "e2e": "vite build --config e2e/vite.config.ts && node --test e2e/e2e.test.ts"
   },
   "dependencies": {
     "@chttp/mcp": "0.6.0",
@@ -22,8 +23,12 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@wterm/dom": "0.6.1",
     "intl-ai": "0.7.0",
     "intl-messageformat": "12.2.1",
-    "vite": "8.4.5"
+    "playwright": "1.66.1",
+    "pty-ts": "0.1.2",
+    "vite": "8.4.5",
+    "ws": "8.23.4"
   }
 }
