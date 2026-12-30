@@ -10,6 +10,7 @@ import { ICON_CHAT, ICON_COMMUNITY, ICON_GROUP, ICON_UNREAD } from "./icons.ts"
 import { waVersion } from "../version.ts"
 import type { TuiState } from "./main.ts"
 import { type HealthTone, healthLabel } from "./health-view.ts"
+import { restyle } from "./style.ts"
 
 function boxOf(rect: Rect): { x: number; y: number; columns: number; rows: number } {
   return { x: rect.x, y: rect.y, columns: rect.columns, rows: rect.rows }
@@ -318,7 +319,7 @@ export function drawTranscriptRows(frame: Frame, rect: Rect, rows: TranscriptRow
         break
       case "body": {
         const marked = marks !== undefined && row.msgId !== undefined && marks.selected.has(row.msgId)
-        text(frame, box.x + 2, y, row.text, marked ? { ...(theme.selected as StyleInput), inverse: true } : theme.selected, line)
+        text(frame, box.x + 2, y, row.text, marked ? restyle(theme.selected, { inverse: true }) : theme.selected, line)
         break
       }
     }
@@ -364,7 +365,7 @@ export function drawRule(
  * programmatic focus, since all of them end in `state.pane`.
  */
 export function focusStyle(theme: Theme): StyleInput {
-  return { ...(theme.primary as StyleInput), bold: true, inverse: true }
+  return restyle(theme.primary, { bold: true, inverse: true })
 }
 
 /** The glyph that marks the focused pane in the title row, so a monochrome terminal sees it too. */

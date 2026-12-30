@@ -10,6 +10,7 @@
 
 import { type Frame, type Rect, type StyleInput, text, truncate, widthOf, wrap } from "tui"
 import type { Theme } from "tui"
+import { restyle } from "./style.ts"
 
 /** How a toast reads: the tone of the border and the title. */
 export type ToastTone = "info" | "success" | "warning" | "error"
@@ -89,6 +90,7 @@ const TONE_BORDER: Record<ToastTone, (theme: Theme) => StyleInput> = {
   error: (theme) => theme.destructive,
 }
 
+
 /**
  * The toast, drawn in the top right corner.
  *
@@ -126,7 +128,7 @@ export function drawToast(frame: Frame, rect: Rect, toast: Toast | null, pending
   const contentWidth = Math.max(1, width - 4)
   let row = y
   if (toast.title !== "") {
-    text(frame, contentX, row, truncate(toast.title, contentWidth), { ...(border as StyleInput), bold: true }, line)
+    text(frame, contentX, row, truncate(toast.title, contentWidth), restyle(border, { bold: true }), line)
     row += 1
   }
   for (const bodyLine of bodyLines) {

@@ -59,6 +59,7 @@ import {
   normalizeParticipants,
 } from "./directory.ts"
 import { buildTheme, noColorRequested, shadeOf, shadeOfColorFgBg } from "./theme.ts"
+import { restyle } from "./style.ts"
 import {
   chatLabel,
   FOCUS_MARK,
@@ -2508,7 +2509,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     const shade = frame.background ? shadeOf(frame.background) : shadeOfColorFgBg(shadeOverride)
     const panelBg = noColor ? undefined : shade === "light" ? 7 : shade === "dark" ? 0 : 8
     const onPanel = (style: StyleInput | undefined): StyleInput | undefined =>
-      panelBg === undefined ? style : { ...(style ?? {}), bg: panelBg }
+      panelBg === undefined ? style : restyle(style, { bg: panelBg })
     CommandPalette.Root(
       frame,
       {
