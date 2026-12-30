@@ -15,6 +15,7 @@ declare global {
 const params = new URLSearchParams(location.search)
 const cols = Number(params.get("cols") ?? 120)
 const rows = Number(params.get("rows") ?? 36)
+const persona = params.get("persona") ?? "live"
 const proto = location.protocol === "https:" ? "wss" : "ws"
 const base = `${proto}://${location.host}`
 
@@ -34,7 +35,7 @@ ctl.onopen = () => {
 
 window.__waReady = term.init().then(() => {
   const ws = new WebSocketTransport({
-    url: `${base}/pty?cols=${term.cols}&rows=${term.rows}`,
+    url: `${base}/pty?cols=${term.cols}&rows=${term.rows}&persona=${persona}`,
     onData: (data) => term.write(data),
   })
   ws.connect()

@@ -16,6 +16,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { join } from "node:path"
+import WebSocket from "ws"
 
 const here = fileURLToPath(new URL(".", import.meta.url))
 const hubDir = join(here, "..")
@@ -25,11 +26,43 @@ const WA_BIN = process.env.WA_BIN ?? join(hubDir, "..", "dist", "wa")
 
 let bridge: ChildProcess | undefined
 let browser: Browser | undefined
+const sandboxPending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+let sandboxSeq = 0
 
-async function newWaPage(cols = 120, rows = 36): Promise<Page> {
+let sandboxReady: Promise<WebSocket> | null = null
+
+function sandboxSocket(): Promise<WebSocket> {
+  sandboxReady ??= new Promise((resolvePromise, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/sandbox`)
+    ws.on("open", () => resolvePromise(ws))
+    ws.on("error", reject)
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data)) as { id: number | null; result?: unknown; error?: string }
+      if (msg.id === null) return
+      const p = sandboxPending.get(msg.id)
+      if (!p) return
+      sandboxPending.delete(msg.id)
+      if (msg.error !== undefined) p.reject(new Error(msg.error))
+      else p.resolve(msg.result)
+    })
+  })
+  return sandboxReady
+}
+
+/** One call against the shared sandbox emulator over the bridge's /sandbox ws. */
+async function sandboxCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  const ws = await sandboxSocket()
+  const id = ++sandboxSeq
+  return new Promise((resolvePromise, reject) => {
+    sandboxPending.set(id, { resolve: resolvePromise, reject })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+}
+
+async function newWaPage(cols = 120, rows = 36, persona = "live"): Promise<Page> {
   const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } })
   page.on("pageerror", (err) => console.error("[pageerror]", err))
-  await page.goto(`${BASE}/?cols=${cols}&rows=${rows}`)
+  await page.goto(`${BASE}/?cols=${cols}&rows=${rows}&persona=${persona}`)
   // __waReady resolves after WASM init and the transport is wired; the PTY
   // spawn (daemon start + tui) continues behind it, so the screen polls.
   await page.evaluate(() => (window as unknown as { __waReady?: Promise<void> }).__waReady)
@@ -163,4 +196,66 @@ test("the mouse drives the palette: click picks, outside click closes", async ()
   }
   assert.doesNotMatch(closed, /Command center/)
   await page.close()
+})
+
+// ---------- seeded persona: the sandbox emulator serves a linked device ----------
+
+test("seeded: the chat list renders the fixture and the device reads linked", async () => {
+  await sandboxCall("sandbox.reset")
+  const page = await newWaPage(120, 36, "seeded")
+  const text = await waitForText(page, /Ana Ferreira/, 30000)
+  // The emulator reports a linked, connected device: no "not linked" hint.
+  assert.doesNotMatch(text, /wa not linked/i)
+  assert.match(text, /Running Club|Family|Weekend Hikers/)
+  await page.close()
+})
+
+test("seeded: open a chat, send a message, and an injected inbound arrives live", async () => {
+  await sandboxCall("sandbox.reset")
+  const page = await newWaPage(120, 36, "seeded")
+  await waitForText(page, /Ana Ferreira/, 30000)
+
+  // Ana is pinned first in the fixture; Enter opens her thread.
+  await page.keyboard.press("Enter")
+  const thread = await waitForText(page, /are we still on for saturday\?/i, 15000)
+  assert.match(thread, /see you at the trailhead at 6/)
+
+  // Tab moves thread -> composer; typing goes to the draft, Enter sends.
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(300)
+  await page.keyboard.type("e2e says hi", { delay: 20 })
+  await page.keyboard.press("Enter")
+  await waitForText(page, /e2e says hi/, 15000)
+
+  // An inbound message injected at the sidecar boundary arrives as a live
+  // event and lands in the open transcript.
+  await sandboxCall("sandbox.inject", {
+    chat: "15550002222@s.whatsapp.net",
+    sender: "15550002222@s.whatsapp.net",
+    sender_name: "Ana",
+    text: "got it, see you saturday",
+  })
+  await waitForText(page, /got it, see you saturday/, 15000)
+  await page.close()
+})
+
+test("seeded: sandbox state is durable and resettable", async () => {
+  await sandboxCall("sandbox.reset")
+  // Mutate through the protocol surface, then read the state back.
+  await sandboxCall("mark_read", { chat: "15550002222@s.whatsapp.net" })
+  const chats = (await sandboxCall("chats")) as { chat: string; unread: number }[]
+  const ana = chats.find((c) => c.chat === "15550002222@s.whatsapp.net")
+  assert.equal(ana?.unread, 0)
+
+  // A snapshot/restore pair rolls the mutation back.
+  await sandboxCall("sandbox.snapshot")
+  await sandboxCall("mark_unread", { chat: "15550002222@s.whatsapp.net" })
+  await sandboxCall("sandbox.restore")
+  const after = (await sandboxCall("chats")) as { chat: string; unread: number }[]
+  assert.equal(after.find((c) => c.chat === "15550002222@s.whatsapp.net")?.unread, 0)
+
+  // Reset returns the fixture: Ana is unread 2 again.
+  await sandboxCall("sandbox.reset")
+  const fresh = (await sandboxCall("chats")) as { chat: string; unread: number }[]
+  assert.equal(fresh.find((c) => c.chat === "15550002222@s.whatsapp.net")?.unread, 2)
 })
