@@ -110,6 +110,8 @@ export interface WaConfig {
   mode?: ModeConfig
   keys?: Record<string, unknown>
   list?: ChatListConfig
+  /** Chrome language (en, es, …). Wins over the locale env vars; `--locale` wins over this. */
+  locale?: string
 }
 
 /** The chat list layout configuration. */
@@ -117,6 +119,8 @@ export interface ChatListConfig {
   layout?: "flat" | "grouped"
   pinnedMax?: number
   collapsed?: string[]
+  /** Whether an unread chat's `[n]` count shows at the right edge. Default true. */
+  unreadCount?: boolean
 }
 
 /** The resolved modes, one per surface. */

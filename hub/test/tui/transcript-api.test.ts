@@ -70,7 +70,7 @@ test("plain Up and Down move the transcript cursor and marker without scrolling 
     const startMarker = startScreen.findIndex((line) => line.includes("◀"))
     assert.ok(startMarker > 0)
 
-    h.app.press("k")
+    h.app.input(UP)
     h.app.settle()
     assert.equal(h.controller.state.select.cursor, "c_team-m45")
     assert.ok(h.screen().findIndex((line) => line.includes("◀")) > 0)

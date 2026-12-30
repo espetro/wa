@@ -12,7 +12,7 @@ function chatOrder(h: Awaited<ReturnType<typeof harness>>): string[] {
   return h.controller.state.chats.filter((chat) => !chat.archived).map((chat) => chat.id)
 }
 
-test("arrow down and up (CSI and SS3) move the chat list highlight like j and k", async () => {
+test("arrow down and up (CSI and SS3) move the chat list highlight", async () => {
   const h = await harness(fixtureOptions(), 120, 30)
   try {
     const start = h.controller.state.highlighted
@@ -27,12 +27,12 @@ test("arrow down and up (CSI and SS3) move the chat list highlight like j and k"
     h.app.input("\x1bOA")
     h.app.settle()
     assert.equal(h.controller.state.highlighted, start, "two ups undo two downs")
-    h.app.press("j")
-    const viaJ = h.controller.state.highlighted
-    h.app.press("k")
+    h.app.press("down")
+    const viaDown = h.controller.state.highlighted
+    h.app.press("up")
     h.app.input("\x1b[B")
     h.app.settle()
-    assert.equal(h.controller.state.highlighted, viaJ, "arrow down lands where j does")
+    assert.equal(h.controller.state.highlighted, viaDown, "arrow down lands where the down action does")
   } finally {
     await h.close()
   }

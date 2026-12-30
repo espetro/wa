@@ -17,8 +17,9 @@ async function composer() {
   const h = await harness({}, 120, 24)
   h.app.press("enter")
   await settle()
-  h.app.press("i")
+  h.app.press("tab")
   h.app.settle()
+  assert.equal(h.controller.state.pane, "composer")
   return h
 }
 

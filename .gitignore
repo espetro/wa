@@ -21,3 +21,6 @@ hub/.intl-ai/check-cache.json
 
 # Local playwright-cli debug snapshots (browser debris, not product files).
 hub/.playwright-cli/
+
+# scriptc coverage/build output
+**/.scriptc/

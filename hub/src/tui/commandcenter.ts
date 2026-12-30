@@ -1,22 +1,28 @@
-// The command center: every command the TUI has, in one list, filtered by
-// what the user types.
+// The command center: the one place every command lives.
 //
-// The footer shows the commands that fit the current selection; the command
-// center shows all of them. A command carries the action it runs, the keys that
-// already run it, and the words that find it, so the list is written in one
-// place and both surfaces read the same thing.
+// The TUI's keyboard is deliberately small, so anything that is not a
+// keystroke is a command here. The dialog is drawn like opencode's: a
+// centered panel, a search line on top, and one row per command with its
+// shortcut on the right.
+//
+// A command carries the id it runs (a keymap action, or a command that only
+// exists here), the label the user reads, and the keys that already run it.
 
-import { type ActionId, type Keymap } from "./keymap.ts"
+import type { ActionId, Keymap } from "./keymap.ts"
 
 /** One command in the command center. */
 export interface Command {
-  /** The action the command runs. */
-  action: ActionId
+  /** The action or palette command the command runs. */
+  action: string
+  /** The keymap action the command runs, when it is one. */
+  actionId?: ActionId
   /** The label of the command, in the locale of the caller. */
   label: string
+  /** The description shown next to the title. */
+  description: string
   /** The words that find the command, besides its label. */
   keywords: string
-  /** The keys that already run the command; shown next to the label. */
+  /** The keys that already run the command; shown next to the label, "" when none. */
   keys: string
 }
 
@@ -38,48 +44,96 @@ export function emptyCommandCenter(): CommandCenterState {
 /**
  * The commands that match the query.
  *
- * A command matches when the query's letters appear in its label, its action
- * name or its keywords, in order and without case. An empty query matches
- * everything.
+ * A simple case-insensitive substring match over the label, description and
+ * keywords.
  */
 export function commandCenterMatches(commands: Command[], query: string): Command[] {
   if (query === "") return commands
-  const q = query.toLowerCase()
-  const out: Command[] = []
-  for (const command of commands) {
-    if (matches(`${command.label} ${command.action} ${command.keywords}`, q)) out.push(command)
-  }
-  return out
+  const needle = query.toLowerCase()
+  return commands.filter((command) =>
+    command.label.toLowerCase().includes(needle)
+    || command.description.toLowerCase().includes(needle)
+    || command.keywords.toLowerCase().includes(needle),
+  )
 }
 
-/** Whether the words of the query appear in the haystack, in order. */
-function matches(haystack: string, query: string): boolean {
-  const hay = haystack.toLowerCase()
-  let at = 0
-  for (const letter of query) {
-    const found = hay.indexOf(letter, at)
-    if (found < 0) return false
-    at = found + 1
+/** A command the palette offers: its id, and the English line shown under the label. */
+export interface CommandSpec {
+  id: string
+  description: string
+  /** The keymap action this command is, when it is one; its keys show on the row. */
+  actionId?: ActionId
+}
+
+/** A group of commands under one header in the command center. */
+export interface CommandSection {
+  /** Which section this is; the caller maps it to a title. */
+  id: "suggested" | "commands"
+  /** The commands of the section, in the order they draw. */
+  commands: Command[]
+}
+
+/** How many commands the Suggested section offers. */
+export const SUGGESTED_MAX = 3
+
+/**
+ * The sections the command center draws.
+ *
+ * With a query there is one section: the matches, under "commands". With an
+ * empty query there are two: "suggested" holds the commands the user runs
+ * most (`mru`, most recent first), filled out of `curated` to `SUGGESTED_MAX`
+ * when the memory is short; "commands" holds everything else.
+ */
+export function commandCenterSections(
+  commands: readonly Command[],
+  query: string,
+  mru: readonly string[],
+  curated: readonly string[],
+): CommandSection[] {
+  if (query !== "") {
+    return [{ id: "commands", commands: commandCenterMatches([...commands], query) }]
   }
-  return true
+  const byAction = new Map(commands.map((command) => [command.action, command]))
+  const suggested: Command[] = []
+  const taken = new Set<string>()
+  for (const id of [...mru, ...curated]) {
+    if (suggested.length >= SUGGESTED_MAX) break
+    const command = byAction.get(id)
+    if (!command || taken.has(id)) continue
+    taken.add(id)
+    suggested.push(command)
+  }
+  const rest = commands.filter((command) => !taken.has(command.action))
+  const sections: CommandSection[] = []
+  if (suggested.length > 0) sections.push({ id: "suggested", commands: suggested })
+  sections.push({ id: "commands", commands: rest })
+  return sections
 }
 
 /**
- * The commands of the command center, for the given keymap.
+ * The commands of the command center.
  *
- * The label of a command is the localized description of its action, so the
- * command center speaks the user's language and the keymap stays the one source
- * of truth for the keys.
+ * The label of a command is the localized catalog text of its id, so the
+ * command center speaks the user's language and the keymap stays the one
+ * source of truth for the keys: a command whose id is a keymap action shows
+ * the keys that already run it, a palette-only command shows none.
  */
-export function commandCenterCommands(keymap: Keymap, label: (action: ActionId) => string, keywords: (action: ActionId) => string): Command[] {
+export function commandCenterCommands(
+  keymap: Keymap,
+  specs: readonly CommandSpec[],
+  label: (id: string) => string,
+  keywords: (id: string) => string,
+): Command[] {
   const out: Command[] = []
-  for (const entry of keymap.help()) {
-    const action = entry.action
+  for (const spec of specs) {
+    const bound = spec.actionId === undefined ? [] : keymap.bindings[spec.actionId]
     out.push({
-      action,
-      label: label(action),
-      keywords: keywords(action),
-      keys: entry.keys.join(", "),
+      action: spec.id,
+      actionId: spec.actionId,
+      label: label(spec.id),
+      description: spec.description,
+      keywords: keywords(spec.id),
+      keys: bound.length > 0 ? bound.join(", ") : "",
     })
   }
   return out

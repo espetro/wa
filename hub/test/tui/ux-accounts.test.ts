@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { harness, settle } from "./harness.ts"
+import { harness, palette, settle } from "./harness.ts"
 
 /** An isolated config dir, so the switch writes nowhere near the real one. */
 function isoConfig(): { dir: string; cleanup: () => void } {
@@ -28,11 +28,11 @@ function isoConfig(): { dir: string; cleanup: () => void } {
   }
 }
 
-test("ctrl+a opens the accounts dialog with the accounts and their state", async () => {
+test("the accounts command opens the dialog with the accounts and their state", async () => {
   const iso = isoConfig()
   const h = await harness({}, 120, 30)
   try {
-    h.app.press("ctrl+a")
+    await palette(h, "accounts")
     await settle()
     h.app.settle()
     assert.equal(h.controller.state.mode, "accounts")
@@ -53,7 +53,7 @@ test("the accounts come from the hub, not from the profiles file", async () => {
   const iso = isoConfig()
   const h = await harness({ profiles: [{ name: "reader", readChats: ["*"], readWindowDays: null, readFields: ["text"], draftChats: [] }] }, 120, 30)
   try {
-    h.app.press("ctrl+a")
+    await palette(h, "accounts")
     await settle()
     h.app.settle()
     const text = h.screen().join("\n")
@@ -69,7 +69,7 @@ test("enter switches the account and writes the file the CLI reads", async () =>
   const iso = isoConfig()
   const h = await harness({}, 120, 30)
   try {
-    h.app.press("ctrl+a")
+    await palette(h, "accounts")
     await settle()
     h.app.settle()
     // The cursor starts on the current account (the human one); move it up to
@@ -93,7 +93,7 @@ test("escape closes the accounts dialog", async () => {
   const iso = isoConfig()
   const h = await harness({}, 120, 30)
   try {
-    h.app.press("ctrl+a")
+    await palette(h, "accounts")
     await settle()
     h.app.settle()
     assert.equal(h.controller.state.mode, "accounts")
@@ -107,16 +107,16 @@ test("escape closes the accounts dialog", async () => {
   }
 })
 
-test("the accounts dialog is in the help list", async () => {
+test("the accounts dialog is in the command center", async () => {
   const iso = isoConfig()
   const h = await harness({}, 120, 30)
   try {
-    h.app.press("?")
-    await settle()
+    h.app.press("ctrl+k")
+    h.app.settle()
+    h.app.type("accounts")
     h.app.settle()
     const text = h.screen().join("\n")
-    assert.ok(text.includes("ctrl+a"), "the help names the key")
-    assert.ok(text.includes("the accounts"), "the help names the accounts")
+    assert.ok(text.includes("the accounts and the one you act as"), "the palette names the command")
   } finally {
     await h.close()
     iso.cleanup()

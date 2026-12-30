@@ -5,7 +5,7 @@
     "agent": "agent, may read and draft",
     "token": "token",
     "noToken": "no token",
-    "switchHint": "enter switch \u00b7 esc close",
+    "switchHint": "enter switch · esc close",
     "switched": "the default account is now {account}",
     "fromConfig": "the hub did not serve the profile list; this is the configuration file",
     "none": "no accounts",
@@ -24,7 +24,6 @@
     "auth": "log in / log out (link WhatsApp)",
     "auto_compose": "compose",
     "bottom": "bottom",
-    "cancel": "back one level",
     "copy_msgs": "copy selection or current message",
     "copy_name": "copy chat name",
     "delete_msg": "delete msg",
@@ -50,7 +49,6 @@
     "select_mode": "visual mode: j/k extend the selection",
     "send_msg": "send",
     "toggle_archived": "active / archived chats",
-    "toggle_help": "help",
     "top": "top",
     "up": "up",
     "directory": "the directory: contacts, groups, communities",
@@ -67,7 +65,7 @@
     "placeholder": "Write a message",
     "placeholderReadOnly": "Write a message (read-only profile)",
     "queued": "queued, sends in {seconds}s",
-    "sending": "sending\u2026",
+    "sending": "sending…",
     "staleDraft": "new message since this draft",
     "staleDraftDiscard": "new message since this draft; discard it first (x)"
   },
@@ -76,32 +74,32 @@
     "authBigger": "Make the terminal larger to show the QR code",
     "authCode": "On the phone: Linked devices > Link with phone number, then enter",
     "authLinked": "Linked to WhatsApp {phone}",
-    "authLinkedKeys": "o log out \u00b7 esc close",
-    "authLoading": "asking the hub\u2026",
+    "authLinkedKeys": "o log out · esc close",
+    "authLoading": "asking the hub…",
     "authLogoutAsk": "Log out? This unlinks this device; linking again needs the phone.",
-    "authLogoutKeys": "y log out \u00b7 n or esc keep linked",
+    "authLogoutKeys": "y log out · n or esc keep linked",
     "authScan": "Scan with WhatsApp > Linked devices > Link a device",
     "authTitle": "WhatsApp login / logout",
     "authUnlinked": "Not linked. Press r for a QR code or c for a pairing code.",
-    "discardKeys": "y discard \u00b7 n or esc keep",
+    "discardKeys": "y discard · n or esc keep",
     "discardQuestion": "Discard the draft from {agent}?",
     "discardTitle": "discard draft",
     "healthTitle": "WhatsApp health",
-    "helpTitle": "wa keys",
     "nothingToDiscard": "Nothing to discard",
     "commandCenterTitle": "Command center",
-    "commandCenterEmpty": "no commands match"
+    "commandCenterEmpty": "no commands match",
+    "commandCenterSearch": "type to search…",
+    "suggested": "Suggested",
+    "commands": "Commands"
   },
   "footer": {
-    "auth": "r qr \u00b7 c code \u00b7 o log out \u00b7 esc close",
-    "back": "esc back",
-    "confirm": "y confirm \u00b7 n/esc cancel",
-    "emoji": "\u2191\u2193 pick \u00b7 enter insert \u00b7 esc dismiss",
+    "auth": "r qr · c code · o log out · esc close",
+    "commandCenter": "type to search · enter run · esc close",
+    "confirm": "y confirm · n/esc cancel",
+    "emoji": "↑↓ pick · enter insert · esc dismiss",
     "emojiHint": ":name emoji",
-    "filter": "type to filter \u00b7 enter pick \u00b7 esc clear",
-    "health": "r refresh \u00b7 esc close",
-    "helpClose": "\u2191\u2193 scroll \u00b7 esc close",
-    "newline": "shift+enter newline",
+    "filter": "type to filter · enter pick · esc clear",
+    "health": "r refresh · esc close",
     "send": "enter send"
   },
   "health": {
@@ -112,7 +110,7 @@
       "errorBanned": "WhatsApp temporarily banned this account. Stop sending and wait for the ban to expire.",
       "errorOutdated": "WhatsApp rejected this client version. Update wa and rebuild the sidecar.",
       "errorReplaced": "Another client took over this session. Close the other client using the same session, then restart the sidecar.",
-      "loggedOut": "No linked WhatsApp session. Press L to link this device and scan the QR code.",
+      "loggedOut": "No linked WhatsApp session. Link this device from the command center and scan the QR code.",
       "ready": "Connected and idle. Nothing to do.",
       "readyOld": "Connected. This sidecar is older and reports no sync or error detail.",
       "readyShaky": "Connected, but keepalive pings are failing: the link may drop soon. Check the network.",
@@ -144,34 +142,15 @@
     },
     "unknown": "This hub does not report client health. Update the hub (wa daemon) for details."
   },
-  "help": {
-    "emoji": "In the composer, type :sm (2+ letters) for the emoji picker; \u2191\u2193 pick, enter inserts.",
-    "nativeEmoji": "The system emoji picker (macOS ctrl+cmd+space) types into the composer as ordinary text."
-  },
   "hint": {
-    "archived": "archived",
-    "auth": "login/logout",
-    "back": "back",
-    "clear": "clear selection",
-    "compose": "compose",
     "copy": "copy",
     "copyName": "copy name",
     "copySelected": "copy {count}",
-    "discardDraft": "discard draft",
     "extend": "select",
-    "filter": "filter",
-    "health": "health",
-    "help": "help",
     "move": "move",
     "open": "open",
     "pane": "pane",
-    "quit": "quit",
-    "read": "read",
-    "unread": "unread",
-    "archive": "archive",
-    "palette": "commands",
-    "mark_read": "mark read",
-    "mark_unread": "mark as unread"
+    "palette": "commands"
   },
   "list": {
     "empty": "no chats",
@@ -183,17 +162,17 @@
     "titleArchived": "archived",
     "sectionPinned": "Pinned",
     "sectionCommunity": "Community",
-    "sectionChats": "Chats"
+    "sectionChats": "Chats",
+    "sectionGroups": "Groups"
   },
   "main": {
-    "loadingOlder": "loading older\u2026",
+    "loadingOlder": "loading older…",
     "noChat": "no chat open",
-    "older": "\u2191 older"
+    "older": "↑ older"
   },
   "notice": {
     "approved": "draft approved and sent",
     "approving": "approving draft...",
-    "archiveUnsupported": "archive is not supported by the hub yet",
     "authUnsupported": "this hub cannot link or unlink yet (use wa pair)",
     "copied": "{count, plural, one {# message copied} other {# messages copied}}",
     "copiedName": "copied chat name",
@@ -211,27 +190,26 @@
     "showingArchived": "showing archived chats",
     "archived": "chat archived",
     "unarchived": "chat unarchived",
-    "noChatSelected": "no chat selected"
+    "noChatSelected": "no chat selected",
+    "newMessage": "New message in {name}"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",
     "connected": "connected",
-    "connecting": "connecting\u2026",
+    "connecting": "connecting…",
     "hubDown": "hub up, whatsapp down",
     "offline": "offline",
-    "profileHuman": "human",
-    "profileReadOnly": "read-only",
     "queueBadge": "Q",
-    "reconnecting": "reconnecting\u2026",
+    "reconnecting": "reconnecting…",
     "wa": {
-      "connecting": "connecting to WhatsApp\u2026",
+      "connecting": "connecting to WhatsApp…",
       "disconnected": "disconnected",
       "error": "error",
       "loggedOut": "not linked",
       "ready": "ready",
       "readyShaky": "ready (link unstable)",
-      "reconnecting": "reconnecting\u2026",
-      "reconnectingAttempt": "reconnecting\u2026 (try {attempt})",
+      "reconnecting": "reconnecting…",
+      "reconnectingAttempt": "reconnecting… (try {attempt})",
       "sidecarDown": "WhatsApp sidecar down",
       "syncing": "syncing",
       "syncingPercent": "syncing {percent}%"
@@ -240,7 +218,7 @@
   },
   "transcript": {
     "empty": "no messages",
-    "loadingOlder": "loading older messages\u2026",
+    "loadingOlder": "loading older messages…",
     "media": "[media]",
     "replyTo": "reply to {id}",
     "today": "Today",
@@ -248,12 +226,10 @@
     "you": "you"
   },
   "directory": {
-    "title": "directory",
     "titleContacts": "contacts",
     "titleGroups": "groups",
     "titleCommunities": "communities",
     "loading": "loading",
-    "empty": "no entries",
-    "participants": "participants"
+    "empty": "no entries"
   }
 }

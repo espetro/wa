@@ -5,6 +5,9 @@ import { type Frame, type Rect, type StyleInput, type Theme, text, truncate, wid
 import { type I18n, type Translate, createI18n } from "./i18n/index.ts"
 import { type ActionId, type Keymap } from "./keymap.ts"
 import { type ChatView, type MessageView, dayKey, fmtDay, fmtTime } from "./model.ts"
+import { type ChatRow, type TreeMark, sectionTitle } from "./chatlist.ts"
+import { ICON_CHAT, ICON_COMMUNITY, ICON_GROUP, ICON_UNREAD } from "./icons.ts"
+import { waVersion } from "../version.ts"
 import type { TuiState } from "./main.ts"
 import { type HealthTone, healthLabel } from "./health-view.ts"
 
@@ -49,55 +52,118 @@ export function drawStatusBar(frame: Frame, rect: Rect, state: TuiState): void {
     const name = chat ? chat.name : state.selectedChat
     x = text(frame, x, box.y, `  ${name}`, theme.info, rect)
   }
-  // The health "last updated" stamp: the user sees when the client last moved
-  // without having to open the health dialog.
-  if (state.health && state.health.lastConnected) {
-    const lastAt = state.health.lastConnected
-    const now = state.now
-    const sameDay = dayKey(lastAt) === dayKey(now)
-    const when = sameDay
-      ? fmtTime(lastAt)
-      : `${fmtDay(lastAt, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), date: state.i18n.date })} ${fmtTime(lastAt)}`
-    x = text(frame, x, box.y, `  ${t("status.lastUpdated", { when })}`, theme.muted, rect)
-  }
-  const right = state.canSend ? t("status.profileHuman") : t("status.profileReadOnly")
-  const rightWidth = widthOf(right)
-  if (box.columns > rightWidth + 4) {
-    text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
-  }
   // Queue badge: a small Q:n indicator when there are pending messages. The
   // number is plain text, not a counted noun: the badge is a marker, not a
   // sentence, so it does not pluralize.
   const queueCount = state.queue.filter((item) => item.state === "queued" || item.state === "sending").length
-  if (queueCount > 0 && box.columns > rightWidth + 4 + 5) {
+  if (queueCount > 0 && box.columns > 4 + 5) {
     const badge = `${t("status.queueBadge")}:${queueCount}`
     const badgeWidth = widthOf(badge)
-    if (box.columns > rightWidth + 4 + badgeWidth + 1) {
-      text(frame, box.x + box.columns - rightWidth - badgeWidth - 1, box.y, badge, theme.muted, rect)
+    if (box.columns > badgeWidth + 1) {
+      text(frame, box.x + box.columns - badgeWidth, box.y, badge, theme.muted, rect)
     }
   }
 }
 
 /**
- * The one-line label of a chat in the list: markers, name, a preview when there is room, and
- * the unread badge or last time at the right edge. Listbox draws labels as plain text, so every
- * cue has to be a character here.
+ * The one-line label of a chat in the list: kind marker, name, and the unread
+ * badge or last time at the right edge. Listbox draws labels as plain text, so
+ * every cue has to be a character here.
+ *
+ * A pinned chat carries no marker of its own: it sits in the Pinned section,
+ * and the section says it already.
  */
-export function chatLabel(chat: ChatView, columns: number): string {
-  const markers = `${chat.pinned ? "*" : ""}${chat.mentioned ? "@" : ""}${chat.hasDraft ? "~" : ""}`
-  // The kind of the chat, so a group is told from a 1:1 at a glance: a filled
-  // diamond for a group, a hollow one for a 1:1, a circled one for a group
-  // that belongs to a community.
-  const kind = chat.communityJid !== "" ? "◎" : chat.group ? "◆" : "◇"
-  const markersWithKind = `${markers}${markers === "" ? "" : " "}${kind}`
-  const tail = chat.unread > 0 ? `[${chat.unread > 99 ? "99+" : chat.unread}]` : fmtTime(chat.lastTime)
-  const left = `${markersWithKind}${markersWithKind === "" ? "" : " "}${chat.name}`
+export function chatLabel(chat: ChatView, columns: number, unreadCount = true): string {
+  const kind = chat.communityJid !== "" ? ICON_COMMUNITY : chat.group ? ICON_GROUP : ICON_CHAT
+  const tail = chat.unread > 0 ? `${ICON_UNREAD} ${unreadCount ? `[${chat.unread > 99 ? "99+" : chat.unread}]` : fmtTime(chat.lastTime)}` : fmtTime(chat.lastTime)
+  const left = `${kind} ${chat.name}`
   const budget = Math.max(1, columns - widthOf(tail) - 1)
-  let line = left
-  if (chat.preview !== "" && widthOf(left) + 4 < budget) line = `${left}  ${chat.preview.replace(/\s+/g, " ")}`
-  line = truncate(line, budget)
+  const line = truncate(left, budget)
   const pad = Math.max(1, columns - widthOf(line) - widthOf(tail))
   return `${line}${" ".repeat(pad)}${tail}`
+}
+
+/** What `drawChatListRow` needs beyond the row itself. */
+export interface ChatListRowOptions {
+  /** The row is the highlighted one: it draws as a solid bar. */
+  highlighted: boolean
+  /** The unread `[n]` count shows; the status dot shows either way. */
+  unreadCount: boolean
+  /** Community jid to name, for community section headers. */
+  communityNames: ReadonlyMap<string, string>
+}
+
+const TREE_PREFIX: Record<TreeMark, string> = { none: "", mid: "  ├─ ", last: "  └─ " }
+
+/**
+ * One row of the chat list, drawn segment by segment so the parts can carry
+ * their own styles: the green unread dot, the bold name of an unread chat,
+ * the dim tail.
+ *
+ * The layout is WhatsApp's: an optional tree branch, the kind glyph
+ * (`@` chat, `#` group, `⌘` community), the name, and at the right edge the
+ * thin unread dot, the unread count or the last time. A community's children
+ * hang under its header on `├─`/`└─` branches; every row pads to the edge so
+ * nothing ghosts.
+ */
+export function drawChatListRow(
+  frame: Frame,
+  rect: Rect,
+  row: ChatRow,
+  t: Translate,
+  opts: ChatListRowOptions,
+): void {
+  const theme = frame.theme
+  const box = boxOf(rect)
+  const here = opts.highlighted
+  // The highlight is a solid bar: every segment of the row draws in the
+  // theme's highlight, the terminal's own fg/bg swapped, so the whole line
+  // inverts, text included.
+  const lift = (style: StyleInput | undefined): StyleInput | undefined => (here ? theme.highlight : style)
+  const pad = (from: number) => {
+    const width = box.x + box.columns - from
+    if (width > 0) text(frame, from, box.y, " ".repeat(width), lift({}), rect)
+  }
+  let x = box.x
+
+  if (row.kind === "section") {
+    const section = row.section
+    const community = section.kind === "community"
+    const name = community ? (opts.communityNames.get(section.communityJid) ?? "") : ""
+    const title = community && name !== "" ? `${ICON_COMMUNITY} ${name}` : sectionTitle(section, t, opts.communityNames)
+    const marker = section.collapsed ? "▸" : "▾"
+    const headerStyle: StyleInput = community ? { bold: true } : theme.muted
+    x = text(frame, x, box.y, `${marker} `, lift(headerStyle), rect)
+    x = text(frame, x, box.y, truncate(title, Math.max(1, box.columns - widthOf(marker) - 2)), lift(headerStyle), rect)
+    pad(x)
+    return
+  }
+
+  const chat = row.chat
+  const unread = chat.unread > 0
+  // The tree branch a community's child hangs on; top-level rows have none.
+  x = text(frame, x, box.y, TREE_PREFIX[row.tree], lift(theme.muted), rect)
+  // The kind glyph and the name. An unread name is bold, like WhatsApp's.
+  const kind = chat.communityJid !== "" ? ICON_COMMUNITY : chat.group ? ICON_GROUP : ICON_CHAT
+  x = text(frame, x, box.y, `${kind} `, lift(theme.info), rect)
+  const tail = unread && opts.unreadCount ? `[${chat.unread > 99 ? "99+" : chat.unread}]` : fmtTime(chat.lastTime)
+  // An unread chat carries the thin status dot before its count or time.
+  const dot = unread ? `${ICON_UNREAD} ` : ""
+  const tailWidth = widthOf(dot) + widthOf(tail)
+  const nameBudget = Math.max(1, box.columns - (x - box.x) - tailWidth - 1)
+  x = text(frame, x, box.y, truncate(chat.name, nameBudget), lift(unread ? { bold: true } : {}), rect)
+  // The tail sits at the right edge; the gap between name and tail is padding.
+  const tailX = box.x + box.columns - tailWidth - 1
+  if (tailX > x) {
+    text(frame, x, box.y, " ".repeat(tailX - x), lift({}), rect)
+    x = tailX
+  }
+  if (unread) {
+    x = text(frame, x, box.y, ICON_UNREAD, lift(theme.success), rect)
+    x = text(frame, x, box.y, " ", lift({}), rect)
+  }
+  x = text(frame, x, box.y, tail, lift(theme.muted), rect)
+  pad(x)
 }
 
 const defaultI18n: I18n = createI18n({ locale: "en" })
@@ -321,34 +387,51 @@ export function hintParts(keymap: Keymap, hints: readonly Hint[]): string[] {
 
 /**
  * Fits hints to a width: when the line is too long, drops hints from the end but keeps the last
- * one (help), so the way to the full key list is always on screen.
+ * one, so the way to the command center is always on screen.
  */
 export function fitHints(parts: readonly string[], columns: number, separator = " · "): string {
   const list = [...parts]
-  const help = list.length > 1 ? list.pop() : undefined
+  const last = list.length > 1 ? list.pop() : undefined
   while (list.length > 0) {
-    const line = [...list, ...(help ? [help] : [])].join(separator)
+    const line = [...list, ...(last ? [last] : [])].join(separator)
     if (widthOf(line) <= columns) return line
     list.pop()
   }
-  return help ?? ""
+  return last ?? ""
 }
 
-/** The first help key that can be pressed while typing: not a plain character (`?` is text there). */
-export function helpKeyIn(keymap: Keymap): string {
-  const keys = keymap.bindings.toggle_help
-  return keys.find((key) => key.includes("+") || /^f\d+$/.test(key)) ?? keys[0] ?? "ctrl+g"
-}
-
-/** The which-key footer: what the keys do in the focused pane. */
+/**
+ * The footer: the hints of the focused pane on the left, the version and the
+ * last update on the right.
+ *
+ * The footer is hidden in a narrow terminal, where there is no room for both
+ * the hints and the version.
+ */
 export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Keymap): void {
   const theme = frame.theme
   const box = boxOf(rect)
   const t = state.i18n.t
-  const room = box.columns - (state.notice === "" ? 0 : widthOf(state.notice) + 3)
+  // Hidden below 64 columns: there is no room for the hints and the version.
+  if (box.columns < 64) return
   const hint = (action: ActionId, label: string): Hint => [action, t(label)]
+  // The right side: when the client last moved, and which build this is. The
+  // hints are fitted to the room left of it, not the whole footer width.
+  const rightParts: string[] = []
+  if (state.health && state.health.lastConnected) {
+    const lastAt = state.health.lastConnected
+    const now = state.now
+    const sameDay = dayKey(lastAt) === dayKey(now)
+    const when = sameDay
+      ? fmtTime(lastAt)
+      : `${fmtDay(lastAt, now, { today: t("transcript.today"), yesterday: t("transcript.yesterday"), date: state.i18n.date })} ${fmtTime(lastAt)}`
+    rightParts.push(t("status.lastUpdated", { when }))
+  }
+  rightParts.push(`wa ${waVersion()}`)
+  const right = rightParts.join("  ")
+  const rightWidth = widthOf(right)
+  const room = box.columns - rightWidth - 2
   let line: string
-  if (state.mode === "help") line = t("footer.helpClose")
+  if (state.mode === "commandCenter") line = t("footer.commandCenter")
   else if (state.mode === "confirm") line = t("footer.confirm")
   else if (state.mode === "health") line = t("footer.health")
   else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")
@@ -356,25 +439,21 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
   else if (state.pane === "composer") {
     line = fitHints(
-      [t("footer.send"), t("footer.newline"), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")]), t("footer.back"), `${helpKeyIn(keymap)} ${t("hint.help")}`],
+      [t("footer.send"), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")])],
       room,
     )
   } else if (state.pane === "thread") {
     const picked = state.select.count
-    const copyKey = keymap.bindings.copy_msgs[0] ?? "c"
+    const copyKey = keymap.bindings.copy_msgs[0] ?? "ctrl+c"
     line = fitHints(
       [
         ...hintParts(keymap, [hint("down", "hint.move")]),
         `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
         `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
         ...hintParts(keymap, [
-          hint("auth", "hint.auth"),
-          hint("health", "hint.health"),
-          hint("auto_compose", "hint.compose"),
           hint("copy_name", "hint.copyName"),
           hint("next_pane", "hint.pane"),
-          hint("cancel", picked > 0 ? "hint.clear" : "hint.back"),
-          hint("toggle_help", "hint.help"),
+          hint("command_center", "hint.palette"),
         ]),
       ],
       room,
@@ -384,30 +463,15 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       hintParts(keymap, [
         hint("open", "hint.open"),
         hint("down", "hint.move"),
-        hint("find", "hint.filter"),
-        hint("auth", "hint.auth"),
-        hint("health", "hint.health"),
-        hint("auto_compose", "hint.compose"),
-        hint("toggle_archived", "hint.archived"),
-        hint("copy_name", "hint.copyName"),
-        hint("mark_read", "hint.read"),
-        hint("next_unread", "hint.unread"),
         hint("next_pane", "hint.pane"),
-        hint("quit", "hint.quit"),
-        hint("toggle_help", "hint.help"),
+        hint("command_center", "hint.palette"),
       ]),
       room,
     )
   }
   if (state.notice !== "") line = `${state.notice} · ${line}`
-  text(frame, box.x, box.y, truncate(line, box.columns), theme.muted, rect)
-}
-
-/** The lines of the help dialog: every binding and what it does. */
-export function helpLines(keymap: Keymap, t: Translate = defaultI18n.t): string[] {
-  const keys = keymap.help().map((entry) => {
-    const keys = entry.keys.join(", ")
-    return `${keys.padEnd(18)} ${t(`action.${entry.action}`)}`
-  })
-  return [...keys, "", t("help.emoji"), t("help.nativeEmoji")]
+  if (room > 8) {
+    text(frame, box.x, box.y, truncate(line, room), theme.muted, rect)
+    text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
+  }
 }

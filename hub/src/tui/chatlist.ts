@@ -18,6 +18,8 @@ export interface ChatListConfig {
   pinnedMax: number
   /** The ids of the folded sections. */
   collapsed: readonly string[]
+  /** Whether an unread chat's `[n]` count shows at the right edge. */
+  unreadCount: boolean
 }
 
 /** The configuration the TUI falls back to. */
@@ -25,6 +27,7 @@ export const DEFAULT_CHAT_LIST: ChatListConfig = {
   layout: "flat",
   pinnedMax: 3,
   collapsed: [],
+  unreadCount: true,
 }
 
 /** The configuration read from the config file; a missing or wrong value means the default. */
@@ -37,11 +40,12 @@ export function readChatListConfig(config: WaConfig): ChatListConfig {
   const collapsed = Array.isArray(raw.collapsed)
     ? raw.collapsed.filter((id): id is string => typeof id === "string")
     : []
-  return { layout, pinnedMax, collapsed }
+  const unreadCount = typeof raw.unreadCount === "boolean" ? raw.unreadCount : DEFAULT_CHAT_LIST.unreadCount
+  return { layout, pinnedMax, collapsed, unreadCount }
 }
 
 /** The kinds of section the grouped layout has. */
-export type SectionKind = "pinned" | "community" | "chats"
+export type SectionKind = "pinned" | "community" | "groups" | "chats"
 
 /** One section of the grouped chat list. */
 export interface ChatSection {
@@ -56,10 +60,13 @@ export interface ChatSection {
   collapsed: boolean
 }
 
+/** How a chat row hangs in the tree: top-level, or a community's child. */
+export type TreeMark = "none" | "mid" | "last"
+
 /** A row of the chat list: a section header or a chat. */
 export type ChatRow =
   | { kind: "section"; section: ChatSection }
-  | { kind: "chat"; chat: ChatView }
+  | { kind: "chat"; chat: ChatView; tree: TreeMark }
 
 /** The prefix that marks a section header's value, so it can never be a chat id. */
 export const SECTION_PREFIX = "§"
@@ -111,8 +118,13 @@ export function buildChatSections(
     sections.push({ id, kind: "community", communityJid: jid, chats: group, collapsed: collapsed.has(id) })
   }
   const loose = rest.filter((chat) => !chat.communityJid)
-  if (loose.length > 0) {
-    sections.push({ id: "chats", kind: "chats", communityJid: "", chats: loose, collapsed: collapsed.has("chats") })
+  const groups = loose.filter((chat) => chat.group)
+  const ones = loose.filter((chat) => !chat.group)
+  if (groups.length > 0) {
+    sections.push({ id: "groups", kind: "groups", communityJid: "", chats: groups, collapsed: collapsed.has("groups") })
+  }
+  if (ones.length > 0) {
+    sections.push({ id: "chats", kind: "chats", communityJid: "", chats: ones, collapsed: collapsed.has("chats") })
   }
   return sections
 }
@@ -127,7 +139,7 @@ export function chatRows(sections: ChatSection[], layout: ChatListLayout): ChatR
   if (layout === "flat") {
     const rows: ChatRow[] = []
     for (const section of sections) {
-      for (const chat of section.chats) rows.push({ kind: "chat", chat })
+      for (const chat of section.chats) rows.push({ kind: "chat", chat, tree: "none" })
     }
     return rows
   }
@@ -135,7 +147,13 @@ export function chatRows(sections: ChatSection[], layout: ChatListLayout): ChatR
   for (const section of sections) {
     rows.push({ kind: "section", section })
     if (section.collapsed) continue
-    for (const chat of section.chats) rows.push({ kind: "chat", chat })
+    // A community's chats hang under its header as a tree: every child but
+    // the last gets ├─, the last └─.
+    const tree = section.kind === "community"
+    section.chats.forEach((chat, index) => {
+      const mark: TreeMark = !tree ? "none" : index === section.chats.length - 1 ? "last" : "mid"
+      rows.push({ kind: "chat", chat, tree: mark })
+    })
   }
   return rows
 }
@@ -144,12 +162,13 @@ export function chatRows(sections: ChatSection[], layout: ChatListLayout): ChatR
 export function sectionTitle(
   section: ChatSection,
   t: (key: string, values?: Record<string, string | number>) => string,
-  communityNames: Record<string, string>,
+  communityNames: ReadonlyMap<string, string>,
 ): string {
   if (section.kind === "pinned") return t("list.sectionPinned")
   if (section.kind === "community") {
-    const name = communityNames[section.communityJid] ?? ""
+    const name = communityNames.get(section.communityJid) ?? ""
     return t("list.sectionCommunity", { name })
   }
+  if (section.kind === "groups") return t("list.sectionGroups")
   return t("list.sectionChats")
 }

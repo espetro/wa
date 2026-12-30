@@ -1,18 +1,29 @@
 // Copying messages: an always-visible cursor (`◀` and a gutter bar), Shift+Up/Down to extend a range,
-// `c` to copy the selection or the current message, `v` as the fallback for terminals that cannot
-// send Shift+arrow, and `Y` for the chat name.
+// `c` to copy the selection or the current message, and the command center for visual mode,
+// message marking and the chat name.
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fixtureOptions } from "./fixture.ts"
-import { harness, settle } from "./harness.ts"
+import { harness, settle, type Harness } from "./harness.ts"
 
 const SHIFT_UP = "\x1b[1;2A"
 const SHIFT_DOWN = "\x1b[1;2B"
 const UP = "\x1b[A"
 const DOWN = "\x1b[B"
 
-async function openFirst(h: Awaited<ReturnType<typeof harness>>): Promise<void> {
+async function openFirst(h: Harness): Promise<void> {
+  h.app.press("enter")
+  await settle()
+  h.app.settle()
+}
+
+/** Runs a command-center command: ctrl+k, type the query, enter. */
+async function palette(h: Harness, query: string): Promise<void> {
+  h.app.press("ctrl+k")
+  h.app.settle()
+  h.app.type(query)
+  h.app.settle()
   h.app.press("enter")
   await settle()
   h.app.settle()
@@ -45,7 +56,7 @@ test("c copies the message under the cursor when nothing is selected, in WhatsAp
   const h = await harness({}, 120, 24)
   try {
     await openFirst(h)
-    h.app.press("k")
+    h.app.input(UP)
     h.app.press("c")
     h.app.settle()
     assert.equal(h.app.copied().length, 1)
@@ -115,35 +126,32 @@ test("Shift+Down shrinks the range back, a plain arrow clears it, and escape cle
   }
 })
 
-test("v is the fallback: j and k extend a range, space marks single messages, y still copies", async () => {
+test("the command center reaches visual mode and message marking", async () => {
   const h = await harness({}, 120, 24)
   try {
     await openFirst(h)
-    h.app.press("v")
-    h.app.press("k")
+    await palette(h, "visual")
     h.app.settle()
-    assert.equal(h.controller.state.select.count, 2)
-    h.app.press("y")
-    const both = (h.app.copied()[0] ?? "").split("\n")
-    assert.equal(both.length, 2)
-    assert.ok(both[0]?.includes("Ana: hi") && both[1]?.includes("see you monday"))
-    h.app.press("k")
-    h.app.press("space")
-    h.app.press("j")
-    h.app.press("space")
+    assert.equal(h.controller.state.select.visual, true, "visual mode is on")
+    h.app.input(UP)
     h.app.settle()
-    assert.deepEqual(h.controller.state.select.marked, ["m1", "m2"])
+    assert.equal(h.controller.state.select.count, 2, "a plain move extends the range in visual mode")
+    await palette(h, "mark message")
+    h.app.settle()
+    assert.deepEqual(h.controller.state.select.marked, [h.controller.state.select.cursor])
     h.app.press("c")
-    assert.equal((h.app.copied()[1] ?? "").split("\n").length, 2)
+    h.app.settle()
+    const copied = (h.app.copied().at(-1) ?? "").split("\n")
+    assert.ok(copied.length >= 2, "the range and the marked message were copied")
   } finally {
     await h.close()
   }
 })
 
-test("keeping the cursor on a long thread scrolls it into view; Y copies only the chat name", async () => {
+test("keeping the cursor on a long thread scrolls it into view; ctrl+shift+c copies only the chat name", async () => {
   const h = await harness(fixtureOptions(), 120, 24)
   try {
-    h.app.press("Y")
+    h.app.press("ctrl+shift+c")
     assert.equal(h.app.copied().at(-1), h.controller.state.chats.find((c) => c.id === h.controller.state.highlighted)?.name)
     await openFirst(h)
     for (let i = 0; i < 12; i++) h.app.input(UP)
@@ -151,7 +159,7 @@ test("keeping the cursor on a long thread scrolls it into view; Y copies only th
     const cursorRow = h.screen().findIndex((line) => line.includes("◀"))
     assert.ok(cursorRow > 0, "the cursor message stays in view while moving up")
     h.app.press("escape")
-    h.app.press("Y")
+    h.app.press("ctrl+shift+c")
     assert.equal(h.app.copied().at(-1), "Sample Team", "no message text, just the name")
   } finally {
     await h.close()

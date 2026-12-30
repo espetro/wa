@@ -160,16 +160,8 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."action.cancel"]
-value = "返回上一级"
-source_hash = "a4b38c2c4e3369c4f9063f47cd134ba5fdca4786"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."action.command_center"]
-value = "the command center"
+value = "命令中心"
 source_hash = "88b7da367d2fbfb1c47f3d987c43ae91e5d44550"
 origin = "human"
 reviewed = false
@@ -200,18 +192,20 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."action.directory"]
-value = "the directory: contacts, groups, communities"
+value = "通讯录：联系人、群组、社群"
 source_hash = "928b42c332671fdd5fcb68988acb6539008e10a8"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."action.directory_tab"]
-value = "next directory tab"
+value = "下一个通讯录标签"
 source_hash = "95b77dd5e6342cd26ddcd7226d65f7629f2331ff"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."action.discard_draft"]
 value = "丢弃草稿"
@@ -294,7 +288,7 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."action.mark_unread"]
-value = "mark as unread"
+value = "标记为未读"
 source_hash = "ccf1603cb9e11843c7ab174a4c25e8a3b9df14d2"
 origin = "human"
 reviewed = false
@@ -391,14 +385,6 @@ updated_at = "2026-12-14T21:21:02Z"
 [entries."action.toggle_archived"]
 value = "活跃 / 已存档的聊天"
 source_hash = "75587f068da9734e4e0ce471291426207fa5d26a"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."action.toggle_help"]
-value = "帮助"
-source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -597,18 +583,36 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."dialog.commandCenterEmpty"]
-value = "no commands match"
+value = "没有匹配的命令"
 source_hash = "4b6f69a8e1aa3df566486d507638405dc42dffc8"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
+[entries."dialog.commandCenterSearch"]
+value = "输入以搜索…"
+source_hash = "714a23b52b4772c868d82e72135e98489d494a93"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
 
 [entries."dialog.commandCenterTitle"]
-value = "Command center"
+value = "命令中心"
 source_hash = "8e0197f4c3fd40a61562a6308ae254e34dae1546"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
+
+[entries."dialog.commands"]
+value = "命令"
+source_hash = "45e5f3f72e961cb70134ba35f7a27a9620e515f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
 
 [entries."dialog.discardKeys"]
 value = "y 丢弃 · n 或 esc 保留"
@@ -642,14 +646,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."dialog.helpTitle"]
-value = "wa 按键"
-source_hash = "7fe819414b2db46942daffeee721918940607792"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."dialog.nothingToDiscard"]
 value = "没有可丢弃的内容"
 source_hash = "4649e47a972f67379dfc623e7bd8d380e484fe4f"
@@ -657,6 +653,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."dialog.suggested"]
+value = "建议"
+source_hash = "7fcd8d44c6f295423534073543e6050ddd8cf497"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-30T12:40:39Z"
 
 [entries."directory.empty"]
 value = "no entries"
@@ -668,20 +672,6 @@ updated_at = "2026-12-28T22:06:16Z"
 [entries."directory.loading"]
 value = "loading"
 source_hash = "14b85fa8e87f846f757eaccda09761641b397f01"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
-
-[entries."directory.participants"]
-value = "participants"
-source_hash = "a94a46cccee07af75404c6af57d5303af43fe3a6"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
-
-[entries."directory.title"]
-value = "directory"
-source_hash = "8d392f56d616a516ceabb82ed8906418bce4647d"
 origin = "human"
 reviewed = false
 updated_at = "2026-12-28T22:06:16Z"
@@ -715,13 +705,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."footer.back"]
-value = "esc 返回"
-source_hash = "f5347b58e0cb5a494772b7886a722092b331a71f"
+[entries."footer.commandCenter"]
+value = "输入以搜索 · enter 运行 · esc 关闭"
+source_hash = "9970e65f0aa028a7fea9b92b0ce3475529715846"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2026-12-29T16:33:59Z"
 
 [entries."footer.confirm"]
 value = "y 确认 · n/esc 取消"
@@ -762,22 +752,6 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
-
-[entries."footer.helpClose"]
-value = "↑↓ 滚动 · esc 关闭"
-source_hash = "a56b751231438058a5d0027be7c582da8fdd6916"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."footer.newline"]
-value = "shift+enter 换行"
-source_hash = "09fbd2c2c7aa270d946fcf587224ec02f9b1a53d"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
 
 [entries."footer.send"]
 value = "enter 发送"
@@ -836,12 +810,12 @@ model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
 [entries."health.hint.loggedOut"]
-value = "没有已关联的 WhatsApp 会话。按 L 关联此设备并扫描二维码。"
-source_hash = "d2c19fb0e1785c3647e7a04347da395d646ac35b"
+value = "没有已关联的 WhatsApp 会话。从命令中心关联此设备并扫描二维码。"
+source_hash = "5a0b718c1dec82dcff762fa6dd266976f96b09af"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
+updated_at = "2026-12-29T16:29:46Z"
 
 [entries."health.hint.ready"]
 value = "已连接且空闲。无需操作。"
@@ -1057,69 +1031,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
 
-[entries."help.emoji"]
-value = "在输入框中输入 :sm（至少 2 个字母）打开表情选择器；↑↓ 选择，enter 插入。"
-source_hash = "7a920e25e2b508cdb93c7393a84ee6a36d10f5e1"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."help.nativeEmoji"]
-value = "系统表情选择器（macOS ctrl+cmd+空格）会像普通文本一样输入到输入框中。"
-source_hash = "261b7f738fb0bae7072d5ea41a438b0e782335f3"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.archive"]
-value = "archive"
-source_hash = "ebfb55f4432b592119a10592e4f26272cc72359e"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
-
-[entries."hint.archived"]
-value = "已存档"
-source_hash = "48f0f92b349bd93701c099522beb009b85f43956"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.auth"]
-value = "登录"
-source_hash = "757a381d595165882f054f914a95aef9e67fc9a0"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.back"]
-value = "返回"
-source_hash = "61bb8d29b5be7db307cb29005bff087ebe300454"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.clear"]
-value = "清除选择"
-source_hash = "1ba6ed1811f74b995babf0d3fac72ce2505fc704"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.compose"]
-value = "撰写"
-source_hash = "537bac49fb381519e179be6b0008c6ba0263e54a"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."hint.copy"]
 value = "复制"
 source_hash = "f84e2e2dadd87384fb55f25886926b777e8378f1"
@@ -1144,14 +1055,6 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."hint.discardDraft"]
-value = "丢弃草稿"
-source_hash = "23a78cb45e3e2995bf2accf1b2fb22be1ff84319"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
 [entries."hint.extend"]
 value = "选择"
 source_hash = "81448fe273247b533b9f018e96c158cab7901247"
@@ -1159,44 +1062,6 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.filter"]
-value = "筛选"
-source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.health"]
-value = "健康"
-source_hash = "834b34f16f451e00f268dd5c8c81d16e3c020275"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-15T13:08:41Z"
-
-[entries."hint.help"]
-value = "帮助"
-source_hash = "92005ecf3788faea8346a7919fba0232188561ab"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.mark_read"]
-value = "mark read"
-source_hash = "59664e6cc84286c0d82b894ff851e02b0dccadf8"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
-
-[entries."hint.mark_unread"]
-value = "mark as unread"
-source_hash = "ccf1603cb9e11843c7ab174a4c25e8a3b9df14d2"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
 
 [entries."hint.move"]
 value = "移动"
@@ -1215,39 +1080,16 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."hint.palette"]
-value = "commands"
+value = "命令"
 source_hash = "37929e0a3b9a27eb82473ae04ede11fbc9f9b00a"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."hint.pane"]
 value = "面板"
 source_hash = "61747d255f4a6a715394cd36cb8acf19674d0075"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.quit"]
-value = "退出"
-source_hash = "f59118712ff45e3f8132cdd3ecfcfc6d3d2fa490"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.read"]
-value = "已读"
-source_hash = "a7afddb68260a60f86c02a021efba7f216c2e7cf"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."hint.unread"]
-value = "未读"
-source_hash = "1b9aebd6c04d25979fd542b8fac744ac3abc3972"
 origin = "ai"
 reviewed = false
 model = "replay"
@@ -1308,6 +1150,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-28T22:06:16Z"
+
+[entries."list.sectionGroups"]
+value = "群组"
+source_hash = "ae9629f4ebb82c6331c0809fa9a0e54b00e578e6"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T14:53:29Z"
 
 [entries."list.sectionPinned"]
 value = "已置顶"
@@ -1373,20 +1223,13 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."notice.archiveUnsupported"]
-value = "hub 暂不支持存档"
-source_hash = "7fbc9615cc845dcf14f5596c49846f6019ef8a5c"
+[entries."notice.archived"]
+value = "聊天已归档"
+source_hash = "8d152c59a5200b385a8a7ccd19b956dbf1a5feab"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."notice.archived"]
-value = "chat archived"
-source_hash = "8d152c59a5200b385a8a7ccd19b956dbf1a5feab"
-origin = "human"
-reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."notice.authUnsupported"]
 value = "此 hub 暂时无法关联或取消关联（请使用 wa pair）"
@@ -1444,6 +1287,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.newMessage"]
+value = "{name} 中有新消息"
+source_hash = "653f6aa556b63f16870e6f806f278c8fe48bac6a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-29T14:53:29Z"
+
 [entries."notice.noAgentDraft"]
 value = "此聊天中没有智能体草稿"
 source_hash = "7e779300151b1b0865e3a0605f9987135c024017"
@@ -1453,11 +1304,12 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."notice.noChatSelected"]
-value = "no chat selected"
+value = "未选择聊天"
 source_hash = "5175e405073f2f6d01a27a98ff158378672be427"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."notice.noMessages"]
 value = "没有可选择的消息"
@@ -1516,11 +1368,12 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."notice.unarchived"]
-value = "chat unarchived"
+value = "聊天已取消归档"
 source_hash = "a8bd46b0a740b4d173de81160e964e7c777efb8f"
-origin = "human"
+origin = "ai"
 reviewed = false
-updated_at = "2026-12-28T22:06:16Z"
+model = "replay"
+updated_at = "2026-12-29T16:34:23Z"
 
 [entries."status.chats"]
 value = "{count, plural, other {# 个聊天}}"
@@ -1564,22 +1417,6 @@ updated_at = "2026-12-28T22:06:16Z"
 [entries."status.offline"]
 value = "离线"
 source_hash = "d1ffda5dc9903c9a42d66636aea9405e311c6f85"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."status.profileHuman"]
-value = "人类"
-source_hash = "d787f56b080945c1ec0b3343cbf962ca427bb8ef"
-origin = "ai"
-reviewed = false
-model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
-
-[entries."status.profileReadOnly"]
-value = "只读"
-source_hash = "1d8d39a6e91a5d579d831544fb5c2b08d7ea8d5d"
 origin = "ai"
 reviewed = false
 model = "replay"

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { harness, settle } from "./harness.ts"
+import { harness, palette, settle } from "./harness.ts"
 
-test("L on a hub without auth methods says so and opens nothing", async () => {
+// The auth dialog opens from the command center: the L key is gone.
+
+test("log in / log out on a hub without auth methods says so and opens nothing", async () => {
   const h = await harness({}, 120, 40)
   try {
-    h.app.press("L")
-    await settle()
-    h.app.settle()
+    await palette(h, "login")
     assert.equal(h.controller.state.mode, "normal")
     assert.ok(h.screen().join("\n").includes("cannot link or unlink yet"))
   } finally {
@@ -18,9 +18,7 @@ test("L on a hub without auth methods says so and opens nothing", async () => {
 test("log out is confirmed, then login shows a half-block QR that links itself and a pairing code", async () => {
   const h = await harness({ auth: { state: "linked", autoLinkMs: 1500 } }, 120, 44)
   try {
-    h.app.press("L")
-    await settle()
-    h.app.settle()
+    await palette(h, "login")
     assert.equal(h.controller.state.mode, "auth")
     assert.ok(h.screen().join("\n").includes("Linked to WhatsApp +00 000 000 000"))
     h.app.press("o")

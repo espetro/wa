@@ -1,45 +1,16 @@
 // The TUI's tests: the app is drawn with createTestApp against a fake hub on
 // a unix socket. Nothing here touches the real WhatsApp daemon.
+//
+// The keyboard is the v2 surface: Tab cycles the panes, ctrl+k opens the
+// command center, the arrows move, enter opens, ctrl+c copies, shift+up/down
+// extend a selection and escape backs out. Everything else is a command.
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createTestApp, type Frame } from "tui"
-import { createTui, layoutFor, type TuiController } from "../../src/tui/main.ts"
-import { TUI_TOKEN, startFakeHubExt, type FakeHubExt, type FakeHubExtOptions } from "./fake-hub-ext.ts"
-
-interface Harness {
-  hub: FakeHubExt
-  controller: TuiController
-  app: ReturnType<typeof createTestApp>
-  screen(): string[]
-  close(): Promise<void>
-}
-
-async function harness(opts: FakeHubExtOptions = {}, columns = 120, rows = 24): Promise<Harness> {
-  const hub = await startFakeHubExt(opts)
-  const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN })
-  let app!: ReturnType<typeof createTestApp>
-  app = createTestApp({
-    columns,
-    rows,
-    mouse: { motion: false },
-    surfaces: false,
-    view: (frame: Frame) => controller.view(frame),
-    keys: (key) => controller.keys(key, () => {}),
-  })
-  await controller.start()
-  app.settle()
-  return {
-    hub,
-    controller,
-    app,
-    screen: () => app.screen(),
-    close: async () => {
-      controller.stop()
-      await hub.close()
-    },
-  }
-}
+import { createTui, layoutFor } from "../../src/tui/main.ts"
+import { TUI_TOKEN, startFakeHubExt, type FakeHubExtOptions } from "./fake-hub-ext.ts"
+import { harness, palette, settle } from "./harness.ts"
 
 function findLine(lines: string[], needle: string): string {
   for (const line of lines) {
@@ -53,12 +24,7 @@ function listLines(lines: string[]): string[] {
   return lines.slice(1, 24).map((line) => line.slice(0, 36))
 }
 
-/** Waits until the pending hub calls have landed. */
-async function settle(): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 120))
-}
-
-test("chat list renders pinned first, badges, mentions, drafts and previews", async () => {
+test("chat list renders kind icons, unread badges and the pinned-first order", async () => {
   const h = await harness({
     chats: [
       {
@@ -99,16 +65,21 @@ test("chat list renders pinned first, badges, mentions, drafts and previews", as
     ],
   })
   try {
-    const lines = h.screen()
-    const listed = listLines(lines)
-    const pinnedLine = findLine(listed, "family-ppas")
+    const listed = listLines(h.screen())
+    const groupLine = findLine(listed, "family-ppas")
     const bossLine = findLine(listed, "boss")
-    assert.ok(pinnedLine.includes("*"), "pinned marker")
-    assert.ok(pinnedLine.includes("@"), "mention marker")
-    assert.ok(pinnedLine.includes("~"), "draft marker")
-    assert.ok(pinnedLine.includes("[2]"), "unread badge")
-    assert.ok(pinnedLine.includes("see y"), "preview")
-    assert.ok(listed.indexOf(pinnedLine) < listed.indexOf(bossLine), "pinned chat comes first")
+    assert.ok(groupLine.includes("#"), "a group gets the group glyph")
+    assert.ok(groupLine.includes("·"), "an unread chat gets the status dot")
+    assert.ok(groupLine.includes("[2]"), "unread badge")
+    assert.ok(bossLine.includes("@"), "a one-to-one chat gets the chat glyph")
+    assert.ok(!bossLine.includes("·"), "a read chat has no status dot")
+    assert.ok(bossLine.includes("08:43"), "the last time shows when there is no unread")
+    assert.ok(!groupLine.includes("see you monday"), "the v2 row has no preview column")
+    assert.ok(listed.indexOf(groupLine) < listed.indexOf(bossLine), "pinned chat comes first")
+    // The grouped layout replaces the flat order with sections.
+    await palette(h, "layout")
+    const grouped = listLines(h.screen())
+    assert.ok(findLine(grouped, "Pinned").length > 0, "the pinned section shows")
   } finally {
     await h.close()
   }
@@ -117,7 +88,7 @@ test("chat list renders pinned first, badges, mentions, drafts and previews", as
 test("the filter keeps the chats that match and opens one", async () => {
   const h = await harness()
   try {
-    h.app.press("/")
+    await palette(h, "filter")
     h.app.type("boss")
     h.app.settle()
     const lines = h.screen()
@@ -212,8 +183,7 @@ test("a live message for another chat raises its unread count", async () => {
 test("composing and sending goes through the hub's send", async () => {
   const h = await harness()
   try {
-    h.app.press("i")
-    h.app.settle()
+    await palette(h, "reply")
     assert.equal(h.controller.state.pane, "composer")
     h.app.type("hello there")
     h.app.settle()
@@ -233,7 +203,7 @@ test("composing and sending goes through the hub's send", async () => {
 test("a multi-line composer: alt+enter adds a line, enter sends", async () => {
   const h = await harness()
   try {
-    h.app.press("i")
+    await palette(h, "reply")
     h.app.type("one")
     h.app.press("alt+enter")
     h.app.type("two")
@@ -254,7 +224,7 @@ test("a rate-limit error from the hub is shown inline and does not crash", async
     errors: { send: { code: "denied", message: "rate limit: 12/min reached" } },
   })
   try {
-    h.app.press("i")
+    await palette(h, "reply")
     h.app.type("too fast")
     h.app.press("enter")
     await new Promise<void>((resolve) => setTimeout(resolve, 100))
@@ -287,8 +257,7 @@ test("an agent draft lands in the composer, is labelled, and Enter approves it",
     assert.equal(h.controller.state.composer, "see you monday at 8")
     const lines = h.screen()
     assert.ok(lines.join("\n").includes("draft from planner"))
-    h.app.press("i")
-    h.app.settle()
+    await palette(h, "reply")
     h.app.press("enter")
     await new Promise<void>((resolve) => setTimeout(resolve, 100))
     h.app.settle()
@@ -317,7 +286,7 @@ test("an edited draft is approved with the edited text", async () => {
     ],
   })
   try {
-    h.app.press("i")
+    await palette(h, "reply")
     h.app.press("backspace")
     h.app.type("9")
     h.app.settle()
@@ -332,7 +301,7 @@ test("an edited draft is approved with the edited text", async () => {
   }
 })
 
-test("x discards a draft", async () => {
+test("the discard draft command asks first, then discards", async () => {
   const h = await harness({
     drafts: [
       {
@@ -349,8 +318,7 @@ test("x discards a draft", async () => {
     ],
   })
   try {
-    h.app.press("x")
-    h.app.settle()
+    await palette(h, "discard draft")
     assert.equal(h.controller.state.mode, "confirm", "a confirmation comes first")
     assert.ok(h.screen().join("\n").includes("Discard the draft from planner?"))
     assert.equal(h.hub.requests.find((request) => request.method === "draft.discard"), undefined)
@@ -385,7 +353,7 @@ test("a stale draft says so and is not approved", async () => {
   try {
     const lines = h.screen()
     assert.ok(lines.join("\n").includes("new message since this draft"))
-    h.app.press("i")
+    await palette(h, "reply")
     h.app.press("enter")
     await new Promise<void>((resolve) => setTimeout(resolve, 100))
     h.app.settle()
@@ -466,8 +434,7 @@ test("the narrow layout draws one pane at a time", async () => {
     assert.equal(h.controller.state.pane, "thread")
     const thread = h.screen().join("\n")
     assert.ok(thread.includes("Ana:"))
-    h.app.press("i")
-    h.app.settle()
+    await palette(h, "reply")
     assert.equal(h.controller.state.pane, "composer")
   } finally {
     await h.close()
@@ -501,30 +468,28 @@ test("the connection state is in the status bar and a dropped hub reconnects", a
   }
 })
 
-test("e marks the chat read and J goes to the next unread chat", async () => {
+test("mark read and next unread are command center commands", async () => {
   const h = await harness()
   try {
-    h.app.press("e")
-    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    await palette(h, "mark read")
     const marked = h.hub.requests.find((request) => request.method === "mark_read")
     assert.ok(marked)
     assert.deepEqual(marked.params, { chat: "p_1", read: true })
     const before = h.controller.state.selectedChat
-    h.app.press("J")
-    h.app.settle()
+    await palette(h, "next unread")
     assert.notEqual(h.controller.state.selectedChat, before)
   } finally {
     await h.close()
   }
 })
 
-test("? opens the help overlay and escape closes it", async () => {
+test("ctrl+k opens the command center and escape closes it", async () => {
   const h = await harness()
   try {
-    h.app.press("?")
+    h.app.press("ctrl+k")
     h.app.settle()
-    assert.equal(h.controller.state.mode, "help")
-    assert.ok(h.screen().join("\n").includes("wa keys"))
+    assert.equal(h.controller.state.mode, "commandCenter")
+    assert.ok(h.screen().join("\n").includes("Command center"))
     h.app.press("escape")
     h.app.settle()
     assert.equal(h.controller.state.mode, "normal")
@@ -558,7 +523,7 @@ test("reaching the top of the thread loads older messages with before as a strin
   }))
   const h = await harness({ messages: { p_1: [], p_2: [...older, ...recent], p_3: [] } }, 120, 20)
   try {
-    h.app.press("j")
+    h.app.press("down")
     h.app.press("enter")
     await settle()
     h.app.settle()
@@ -566,9 +531,7 @@ test("reaching the top of the thread loads older messages with before as a strin
     assert.equal(h.controller.state.messages.p_2?.length, 50)
     assert.equal(h.controller.state.pane, "thread", "enter opens the chat and focuses its transcript")
     const totalBefore = h.controller.state.transcript.total
-    h.app.press("g")
-    await settle()
-    h.app.settle()
+    await palette(h, "top")
     const readOlder = h.hub.requests.find(
       (request) => request.method === "read" && request.params.before !== undefined,
     )
@@ -583,7 +546,7 @@ test("reaching the top of the thread loads older messages with before as a strin
     assert.ok(prepended > older.length, "the wrapped older message adds more rows than messages")
     assert.equal(h.controller.state.transcript.offset, prepended, "the view stays on the row it was reading")
     assert.ok(!h.screen().join("\n").includes("older 4"))
-    for (let step = 0; step < 3; step++) h.app.press("k")
+    for (let step = 0; step < 3; step++) h.app.press("up")
     h.app.settle()
     assert.ok(h.screen().join("\n").includes("older 4"), "scrolling up reveals the loaded rows")
   } finally {
@@ -597,7 +560,7 @@ test("keymap overrides from config.json replace the default keys", async () => {
   const { join } = await import("node:path")
   const dir = mkdtempSync(join(tmpdir(), "wa-tui-cfg-"))
   const path = join(dir, "config.json")
-  writeFileSync(path, JSON.stringify({ keys: { next_chat: ["ctrl+k"], mark_read: ["ctrl+e"] } }))
+  writeFileSync(path, JSON.stringify({ keys: { select_chat: ["f5"], down: ["ctrl+n"] } }))
   const hub = await startFakeHubExt()
   const controller = createTui({ locale: "en", socket: hub.path, token: TUI_TOKEN, configPath: path })
   try {
@@ -605,21 +568,20 @@ test("keymap overrides from config.json replace the default keys", async () => {
       columns: 120,
       rows: 24,
       surfaces: false,
-      view: (frame) => controller.view(frame),
+      view: (frame: Frame) => controller.view(frame),
       keys: (key) => controller.keys(key, () => {}),
     })
     await controller.start()
     app.settle()
     assert.equal(controller.state.selectedChat, "p_1")
-    app.press("ctrl+k")
+    app.press("ctrl+n")
     await settle()
     app.settle()
-    assert.equal(controller.state.selectedChat, "p_2")
-    app.press("ctrl+e")
+    assert.equal(controller.state.highlighted, "p_2", "the remapped down key moves the highlight")
+    app.press("f5")
     await settle()
-    const marked = hub.requests.find((request) => request.method === "mark_read")
-    assert.ok(marked)
-    assert.deepEqual(marked.params, { chat: "p_2", read: true })
+    app.settle()
+    assert.equal(controller.state.selectedChat, "p_2", "the remapped open key opens the chat")
     controller.stop()
   } finally {
     await hub.close()
@@ -630,7 +592,7 @@ test("keymap overrides from config.json replace the default keys", async () => {
 test("a slow send shows the pending state and then completes", async () => {
   const h = await harness({ delays: { send: 200 } })
   try {
-    h.app.press("i")
+    await palette(h, "reply")
     h.app.type("slow send")
     h.app.press("enter")
     h.app.settle()
@@ -645,17 +607,17 @@ test("a slow send shows the pending state and then completes", async () => {
   }
 })
 
-test("interaction contract: enter opens, i composes, tab cycles panes, escape backs out one level", async () => {
+test("interaction contract: enter opens, tab cycles panes, escape backs out one level", async () => {
   const h = await harness({}, 120, 24)
   try {
     assert.equal(h.controller.state.pane, "list")
-    h.app.press("j")
+    h.app.press("down")
     h.app.press("enter")
     await settle()
     h.app.settle()
     assert.equal(h.controller.state.selectedChat, "p_2", "enter opens the highlighted chat")
     assert.equal(h.controller.state.pane, "thread")
-    h.app.press("i")
+    h.app.press("tab")
     h.app.settle()
     assert.equal(h.controller.state.pane, "composer")
     const screen = h.screen()
@@ -721,19 +683,17 @@ test("wrapped transcript rows scroll to the true end and back to the start", asy
   }))
   const h = await harness({ messages: { p_1: [], p_2: long, p_3: [] } }, 80, 16)
   try {
-    h.app.press("j")
+    h.app.press("down")
     h.app.press("enter")
     await settle()
     h.app.settle()
     const t = h.controller.state.transcript
     assert.ok(t.total > long.length * 3, "wrapping makes many more rows than messages")
     assert.ok(t.atEnd && h.screen().join("\n").includes("END11"), "opens at the newest row")
-    h.app.press("g")
-    h.app.settle()
+    await palette(h, "top")
     assert.equal(h.controller.state.transcript.offset, 0)
     assert.ok(h.screen().join("\n").includes("wrapped 0"))
-    h.app.press("G")
-    h.app.settle()
+    await palette(h, "bottom")
     assert.ok(h.controller.state.transcript.atEnd)
     assert.ok(h.screen().join("\n").includes("END11"), "the last wrapped row is reachable")
   } finally {

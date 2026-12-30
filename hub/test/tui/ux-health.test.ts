@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { HEALTH_STATES, type HealthState } from "../../src/health.ts"
-import { harness, settle } from "./harness.ts"
+import { harness, palette, settle } from "./harness.ts"
 
 // The status bar and the health dialog per client state, in English and in two other languages.
+// The dialog opens from the command center: the health key is gone.
 
 const BAR: Record<HealthState, string> = {
   ready: "ready",
@@ -36,12 +37,10 @@ test("the status bar names every client state, not just connected or not", async
   }
 })
 
-test("H opens the health dialog with the state, hint, last error and diagnostics; r refreshes, esc closes", async () => {
+test("the command center opens the health dialog with the state, hint, last error and diagnostics; r refreshes, esc closes", async () => {
   const h = await harness({ health: "reconnecting" }, 120, 40)
   try {
-    h.app.press("H")
-    await settle()
-    h.app.settle()
+    await palette(h, "health")
     assert.equal(h.controller.state.mode, "health")
     const text = h.screen().join("\n")
     assert.ok(text.includes("WhatsApp health"))
@@ -67,18 +66,14 @@ test("H opens the health dialog with the state, hint, last error and diagnostics
   }
 })
 
-test("logged_out hint points at the link key; error states pick the sentence by code", async () => {
+test("logged_out hint points at the command center; error states pick the sentence by code", async () => {
   const h = await harness({ health: "logged_out" }, 120, 40)
   try {
-    h.app.press("H")
-    await settle()
-    h.app.settle()
-    assert.ok(h.screen().join("\n").includes("Press L to link this device"))
+    await palette(h, "health")
+    assert.ok(h.screen().join("\n").includes("command center"))
     h.app.press("escape")
     await until(h, "error")
-    h.app.press("H")
-    await settle()
-    h.app.settle()
+    await palette(h, "health")
     assert.ok(h.screen().join("\n").includes("Another client took over this session"))
   } finally {
     await h.close()
@@ -88,9 +83,7 @@ test("logged_out hint points at the link key; error states pick the sentence by 
 test("counts use plurals: offline events and history chunks", async () => {
   const h = await harness({ health: "syncing" }, 120, 40)
   try {
-    h.app.press("H")
-    await settle()
-    h.app.settle()
+    await palette(h, "health")
     const text = h.screen().join("\n")
     assert.ok(text.includes("12 offline events pending"))
     assert.ok(text.includes("2 history chunks received"))
@@ -105,9 +98,7 @@ test("a hub without health keeps the binary bar and the dialog says so", async (
   try {
     assert.equal(h.controller.state.health, null)
     assert.ok(h.screen()[0]!.includes("connected"))
-    h.app.press("H")
-    await settle()
-    h.app.settle()
+    await palette(h, "health")
     assert.ok(h.screen().join("\n").includes("does not report client health"))
   } finally {
     await h.close()
@@ -123,9 +114,7 @@ test("the health state is translated: es status bar and de dialog", async () => 
   }
   const de = await harness({ health: "reconnecting" }, 120, 40, "de")
   try {
-    de.app.press("H")
-    await settle()
-    de.app.settle()
+    await palette(de, "health")
     const text = de.screen().join("\n")
     assert.ok(text.includes("WhatsApp-Zustand"))
     assert.ok(text.includes("verbinde neu… (Versuch 3)"))
@@ -134,13 +123,16 @@ test("the health state is translated: es status bar and de dialog", async () => 
   }
 })
 
-test("the footer and the help list the health key", async () => {
+test("the command center lists the health command", async () => {
   const h = await harness({}, 160, 40)
   try {
-    assert.ok(h.screen().join("\n").includes("H health"), "footer hint")
-    h.app.press("?")
+    h.app.press("ctrl+k")
     h.app.settle()
-    assert.ok(h.screen().join("\n").includes("client health and diagnostics"), "help entry")
+    h.app.type("health")
+    h.app.settle()
+    assert.ok(h.screen().join("\n").includes("client health and diagnostics"), "command center entry")
+    h.app.press("escape")
+    h.app.settle()
   } finally {
     await h.close()
   }

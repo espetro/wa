@@ -234,13 +234,15 @@ test("the TUI speaks Spanish in its chrome and never translates chat data", asyn
     const text = app.screen().join("\n")
     assert.ok(text.includes("listo"), "status")
     assert.ok(/\d+ chats/.test(text), "plural count")
-    assert.ok(text.includes("abrir") && text.includes("ayuda"), "footer hints")
+    assert.ok(text.includes("abrir") && text.includes("comandos"), "footer hints")
     assert.ok(text.includes("family-ppas"), "chat names are data")
-    app.press("?")
+    app.press("ctrl+k")
+    app.settle()
+    assert.ok(app.screen().join("\n").includes("Centro de comandos"), "command center title")
+    app.type("read")
     app.settle()
     const help = app.screen().join("\n")
-    assert.ok(help.includes("teclas de wa"), "dialog title")
-    assert.ok(help.includes("marcar como leído"), "action descriptions")
+    assert.ok(help.includes("marcar como leído"), "command labels")
   } finally {
     controller.stop()
     await hub.close()
@@ -308,6 +310,7 @@ test("the native ICU subset formatter matches intl-messageformat on every catalo
     path: "/tmp/wa.log",
     percent: 40,
     when: "2026-03-03 12:00",
+    name: "Test Chat",
   }
   for (const locale of ALL) {
     const catalog = catalogFor(locale)
