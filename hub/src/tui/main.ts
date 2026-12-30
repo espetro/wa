@@ -2393,9 +2393,15 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    */
   function drawCommandCenterDialog(frame: Frame): void {
     const open = state.mode === "commandCenter"
-    // The panel's surface: a palette-index background over the dialog's own
-    // fill, so the main screen stays visible around it like opencode's.
-    const panelBg = noColor ? undefined : 8
+    // The panel's surface: a palette-index background, dark gray on dark
+    // terminals and light gray on light ones, so the main screen stays
+    // visible around it like opencode's. Every cell the dialog draws has to
+    // carry it: a style without a bg resets the cell to the default
+    // background, which is what made the text look patchy.
+    const shade = frame.background ? shadeOf(frame.background) : shadeOfColorFgBg(shadeOverride)
+    const panelBg = noColor ? undefined : shade === "light" ? 7 : 8
+    const onPanel = (style: StyleInput | undefined): StyleInput | undefined =>
+      panelBg === undefined ? style : { ...(style ?? {}), bg: panelBg }
     Dialog.Root(
       frame,
       {
@@ -2436,16 +2442,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           const theme = frame.theme
           const query = state.commandCenter.query
           // Row 1: the search line — `›` plus the query, or the placeholder.
-          text(frame, box.x, box.y, "› ", theme.primary, box)
+          text(frame, box.x, box.y, "› ", onPanel(theme.primary), box)
           if (query === "") {
-            text(frame, box.x + 2, box.y, truncate(t("dialog.commandCenterSearch"), Math.max(1, box.columns - 2)), theme.muted, box)
+            text(frame, box.x + 2, box.y, truncate(t("dialog.commandCenterSearch"), Math.max(1, box.columns - 2)), onPanel(theme.muted), box)
           } else {
-            text(frame, box.x + 2, box.y, truncate(query, Math.max(1, box.columns - 2)), theme.primary, box)
+            text(frame, box.x + 2, box.y, truncate(query, Math.max(1, box.columns - 2)), onPanel(theme.primary), box)
           }
           // Row 2 stays empty; the sections start on row 3.
           const listTop = box.y + 2
           if (flat.length === 0) {
-            text(frame, box.x, listTop, truncate(t("dialog.commandCenterEmpty"), box.columns), theme.muted, { x: box.x, y: listTop, columns: box.columns, rows: 1 })
+            text(frame, box.x, listTop, truncate(t("dialog.commandCenterEmpty"), box.columns), onPanel(theme.muted), { x: box.x, y: listTop, columns: box.columns, rows: 1 })
             return
           }
           const at = clamp(state.commandCenter.index, 0, flat.length - 1)
@@ -2460,15 +2466,16 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
             const line = { x: box.x, y, columns: box.columns, rows: 1 }
             if (row.kind === "header") {
               const title = row.section.id === "suggested" ? t("dialog.suggested") : t("dialog.commands")
-              text(frame, box.x, y, ` ${title}`, theme.muted, line)
+              text(frame, box.x, y, ` ${title}`, onPanel(theme.muted), line)
               return
             }
             const command = row.command
             const here = row.at === at
-            // The highlight is a solid bar the whole row wide.
+            // The highlight is a solid bar the whole row wide; it keeps the
+            // plain inverse so it reads as a bar over the panel, not a patch.
             if (here) text(frame, box.x, y, " ".repeat(box.columns), focusStyle(theme), line)
-            const style: StyleInput | undefined = here ? focusStyle(theme) : undefined
-            const dimStyle = here ? focusStyle(theme) : theme.muted
+            const style: StyleInput | undefined = here ? focusStyle(theme) : onPanel(undefined)
+            const dimStyle = here ? focusStyle(theme) : onPanel(theme.muted)
             const keys = command.keys
             const keysWidth = widthOf(keys)
             const keysX = box.x + box.columns - keysWidth
