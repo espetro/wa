@@ -276,17 +276,41 @@ func (s *Server) contactName(ctx context.Context, jid types.JID) string {
 
 func (s *Server) chatName(ctx context.Context, jid types.JID) string {
 	if jid.Server == types.GroupServer {
+		// The directory is the cheap answer: the joined-groups sync and the
+		// group events keep it current, and a lookup here costs no IQ. Only
+		// a group the directory has never named pays for a live query.
+		if name := s.groupNameFromDirectory(jid.String()); name != "" {
+			return name
+		}
 		s.mu.RLock()
 		client := s.client
 		s.mu.RUnlock()
 		if client != nil {
-			if g, err := client.GetGroupInfo(ctx, jid); err == nil && g != nil && g.Name != "" {
+			// The IQ is bounded: a slow WhatsApp must not stall `chats`,
+			// which resolves a name for every unnamed row in one call.
+			gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			g, err := client.GetGroupInfo(gctx, jid)
+			cancel()
+			if err == nil && g != nil && g.Name != "" {
 				return g.Name
 			}
 		}
 		return "Group: " + jid.User
 	}
 	return s.contactName(ctx, jid)
+}
+
+// groupNameFromDirectory reads the name the group directory already holds.
+func (s *Server) groupNameFromDirectory(groupJID string) string {
+	db, err := s.directoryDB()
+	if err != nil {
+		return ""
+	}
+	var name string
+	if err := db.QueryRow(`SELECT COALESCE(name, '') FROM groups WHERE jid = ?`, groupJID).Scan(&name); err != nil {
+		return ""
+	}
+	return name
 }
 
 func (s *Server) mentionsMe(msg *waE2E.Message) bool {
