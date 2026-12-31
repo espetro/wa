@@ -90,7 +90,8 @@
     "move": "mover",
     "open": "abrir",
     "pane": "panel",
-    "palette": "comandos"
+    "palette": "comandos",
+    "filter": "filtrar"
   },
   "list": {
     "empty": "sin chats",

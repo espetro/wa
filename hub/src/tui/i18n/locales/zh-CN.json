@@ -90,7 +90,8 @@
     "move": "移动",
     "open": "打开",
     "pane": "面板",
-    "palette": "命令"
+    "palette": "命令",
+    "filter": "筛选"
   },
   "list": {
     "empty": "没有聊天",

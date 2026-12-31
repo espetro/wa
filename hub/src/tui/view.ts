@@ -413,22 +413,51 @@ export function hintParts(keymap: Keymap, hints: readonly Hint[]): string[] {
 
 /**
  * Fits hints to a width: when the line is too long, drops hints from the end but keeps the last
- * one, so the way to the command center is always on screen.
+ * one, so the way to the command center is always on screen. Returns the parts that fit.
  */
-export function fitHints(parts: readonly string[], columns: number, separator = " · "): string {
+export function fitHintParts(parts: readonly string[], columns: number, separator = " · "): string[] {
   const list = [...parts]
   const last = list.length > 1 ? list.pop() : undefined
   while (list.length > 0) {
     const line = [...list, ...(last ? [last] : [])].join(separator)
-    if (widthOf(line) <= columns) return line
+    if (widthOf(line) <= columns) return [...list, ...(last ? [last] : [])]
     list.pop()
   }
-  return last ?? ""
+  return last !== undefined ? [last] : []
+}
+
+export function fitHints(parts: readonly string[], columns: number, separator = " · "): string {
+  return fitHintParts(parts, columns, separator).join(separator)
+}
+
+/** One run of footer text: `key` marks the shortcut itself, drawn in the accent color. */
+interface FooterSeg {
+  text: string
+  key: boolean
 }
 
 /**
- * The footer: the hints of the focused pane on the left, the version and the
- * last update on the right.
+ * Turns fitted hint parts ("ctrl+k commands") into styled runs: the shortcut
+ * in the accent color, its label muted, parts joined by a muted separator.
+ */
+function hintSegments(parts: readonly string[]): FooterSeg[] {
+  const segs: FooterSeg[] = []
+  parts.forEach((part, index) => {
+    if (index > 0) segs.push({ text: " · ", key: false })
+    const space = part.indexOf(" ")
+    if (space > 0) {
+      segs.push({ text: part.slice(0, space), key: true })
+      segs.push({ text: part.slice(space), key: false })
+    } else {
+      segs.push({ text: part, key: false })
+    }
+  })
+  return segs
+}
+
+/**
+ * The footer: the hints of the focused pane centered over the width, the
+ * shortcuts color-coded, and the version and the last update on the right.
  *
  * The footer is hidden in a narrow terminal, where there is no room for both
  * the hints and the version.
@@ -456,22 +485,25 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   const right = rightParts.join("  ")
   const rightWidth = widthOf(right)
   const room = box.columns - rightWidth - 2
-  let line: string
-  if (state.mode === "commandCenter") line = t("footer.commandCenter")
-  else if (state.mode === "confirm") line = t("footer.confirm")
-  else if (state.mode === "health") line = t("footer.health")
-  else if (state.mode === "auth") line = state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")
-  else if (state.mode === "filter") line = t("footer.filter")
-  else if (state.pane === "composer" && state.emojiOpen) line = t("footer.emoji")
+  let parts: string[]
+  // Mode lines are prose, not key hints: they stay one muted run. Pane lines
+  // are "key label" parts and get the color-coded shortcut treatment.
+  let keyed = true
+  if (state.mode === "commandCenter") { parts = [t("footer.commandCenter")]; keyed = false }
+  else if (state.mode === "confirm") { parts = [t("footer.confirm")]; keyed = false }
+  else if (state.mode === "health") { parts = [t("footer.health")]; keyed = false }
+  else if (state.mode === "auth") { parts = [state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")]; keyed = false }
+  else if (state.mode === "filter") { parts = [t("footer.filter")]; keyed = false }
+  else if (state.pane === "composer" && state.emojiOpen) { parts = [t("footer.emoji")]; keyed = false }
   else if (state.pane === "composer") {
-    line = fitHints(
+    parts = fitHintParts(
       [t("footer.send"), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")])],
       room,
     )
   } else if (state.pane === "thread") {
     const picked = state.select.count
     const copyKey = keymap.bindings.copy_msgs[0] ?? "ctrl+c"
-    line = fitHints(
+    parts = fitHintParts(
       [
         ...hintParts(keymap, [hint("down", "hint.move")]),
         `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
@@ -485,9 +517,10 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       room,
     )
   } else {
-    line = fitHints(
+    parts = fitHintParts(
       hintParts(keymap, [
         hint("open", "hint.open"),
+        hint("find", "hint.filter"),
         hint("down", "hint.move"),
         hint("next_pane", "hint.pane"),
         hint("command_center", "hint.palette"),
@@ -495,9 +528,23 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
       room,
     )
   }
-  if (state.notice !== "") line = `${state.notice} · ${line}`
-  if (room > 8) {
-    text(frame, box.x, box.y, truncate(line, room), theme.muted, rect)
-    text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
+  const notice = state.notice !== "" ? `${state.notice} · ` : ""
+  const segs: FooterSeg[] = notice !== "" ? [{ text: notice, key: false }] : []
+  segs.push(...(keyed ? hintSegments(parts) : [{ text: parts.join(" · "), key: false }]))
+  const total = segs.reduce((sum, seg) => sum + widthOf(seg.text), 0)
+  // A notice can push the line past the fitted room: fall back to one muted,
+  // truncated run rather than draw under the version block.
+  if (total === 0 || room <= 8 || total > room) {
+    text(frame, box.x, box.y, truncate(notice + parts.join(" · "), Math.max(0, room)), theme.muted, rect)
+  } else {
+    // Centered on the footer, but never under the right-side version block.
+    const centered = box.x + Math.floor((box.columns - total) / 2)
+    const x = Math.max(box.x, Math.min(centered, box.x + Math.max(0, room - total)))
+    let cx = x
+    for (const seg of segs) {
+      text(frame, cx, box.y, seg.text, seg.key ? theme.primary : theme.muted, rect)
+      cx += widthOf(seg.text)
+    }
   }
+  text(frame, box.x + box.columns - rightWidth, box.y, right, theme.muted, rect)
 }

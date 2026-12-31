@@ -1,7 +1,7 @@
 {
   "version": "0.6.0",
-  "statementsAnalyzed": 20343,
-  "compileStatically": 20343,
+  "statementsAnalyzed": 20373,
+  "compileStatically": 20373,
   "dynamicTier": 2072,
   "npmPackages": [
     "@cutils/cli  static",

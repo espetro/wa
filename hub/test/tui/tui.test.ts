@@ -140,6 +140,27 @@ test("a scrolled chat list keeps the section header pinned on top", async () => 
   }
 })
 
+test("the / key opens the chat filter from the list pane", async () => {
+  const h = await harness()
+  try {
+    await settle()
+    h.app.input("/")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "filter")
+    h.app.type("boss")
+    h.app.settle()
+    const listed = listLines(h.screen())
+    assert.ok(findLine(listed, "boss").includes("boss"))
+    assert.equal(findLine(listed, "family-ppas"), "", "the other chats are filtered out")
+    h.app.press("escape")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "normal")
+    assert.equal(h.controller.state.filter, "", "escape clears the filter")
+  } finally {
+    await h.close()
+  }
+})
+
 test("the filter keeps the chats that match and opens one", async () => {
   const h = await harness()
   try {

@@ -90,7 +90,8 @@
     "move": "bewegen",
     "open": "öffnen",
     "pane": "Bereich",
-    "palette": "Befehle"
+    "palette": "Befehle",
+    "filter": "filtern"
   },
   "list": {
     "empty": "keine Chats",

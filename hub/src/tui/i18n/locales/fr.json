@@ -90,7 +90,8 @@
     "move": "déplacer",
     "open": "ouvrir",
     "pane": "panneau",
-    "palette": "commandes"
+    "palette": "commandes",
+    "filter": "filtrer"
   },
   "list": {
     "empty": "aucune discussion",

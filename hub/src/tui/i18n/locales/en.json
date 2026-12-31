@@ -146,6 +146,7 @@
     "copyName": "copy name",
     "copySelected": "copy {count}",
     "extend": "select",
+    "filter": "filter",
     "move": "move",
     "open": "open",
     "pane": "pane",

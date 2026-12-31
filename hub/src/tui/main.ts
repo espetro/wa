@@ -1857,6 +1857,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "command_center":
         openCommandCenter()
         return true
+      case "find":
+        setPane("list")
+        state.mode = "filter"
+        focusDirty = true
+        return true
       case "copy_msgs":
         if (inList) state.notice = t("notice.selectFirst")
         else copySelection()
