@@ -34,6 +34,7 @@ export const ACTIONS = {
   next_pane: { nchat: "next_pane", keys: ["tab"], description: "next pane", scope: "normal" },
   open: { nchat: "select_chat", keys: ["enter"], description: "open chat", scope: "normal" },
   command_center: { nchat: "command_palette", keys: ["ctrl+k"], description: "the command center", scope: "normal" },
+  find: { nchat: "find", keys: ["/"], description: "filter", scope: "normal" },
   // Transcript selection: shift+up/down extend a range from the cursor.
   extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
   extend_up: { nchat: "extend_up", keys: ["shift+up"], description: "extend selection up", scope: "normal" },

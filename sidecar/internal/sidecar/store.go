@@ -230,7 +230,15 @@ func (s *Server) conversations(limit int) ([]Chat, error) {
 	if db == nil {
 		return nil, fmt.Errorf("metadata store not open")
 	}
-	rows, err := db.Query(`SELECT c.jid, COALESCE(c.name, ''), COALESCE(c.last_msg_time, 0), COALESCE(c.preview, ''),
+	// The directory is the fresher source of a name: a group's name comes
+	// from the joined-groups sync, which the conversation row only learns
+	// when a message happens to carry it. A stale fallback like
+	// "Group: <jid>" must not hide the real name the directory already has.
+	rows, err := db.Query(`SELECT c.jid,
+		CASE WHEN c.jid LIKE '%@g.us'
+			THEN COALESCE(NULLIF(g.name, ''), c.name)
+			ELSE COALESCE(c.name, '') END,
+		COALESCE(c.last_msg_time, 0), COALESCE(c.preview, ''),
 		COALESCE(c.unread, 0), COALESCE(c.is_pinned, 0), COALESCE(c.is_archived, 0), COALESCE(c.mentioned, 0),
 		COALESCE(g.community_jid, '')
 		FROM conversations c LEFT JOIN groups g ON g.jid = c.jid

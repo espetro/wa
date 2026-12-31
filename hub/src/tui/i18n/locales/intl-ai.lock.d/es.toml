@@ -1055,6 +1055,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.filter"]
+value = "filtrar"
+source_hash = "4bb4ca75941b7bbc5bc6a12be44b22fc9c8d234e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T12:34:48Z"
+
 [entries."hint.move"]
 value = "mover"
 source_hash = "379d6ce99a8a95a7096ab579d454784c82a994d8"
@@ -1190,6 +1198,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."main.preview"]
+value = "vista previa"
+source_hash = "1aa787fe0cfb373575fc2c0f6f826e7c6dc9fd41"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T10:06:14Z"
 
 [entries."notice.approved"]
 value = "borrador aprobado y enviado"

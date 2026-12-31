@@ -72,9 +72,9 @@ export function normalizeGroup(raw: unknown): GroupView | null {
     name: str(r.name) || id,
     topic: str(r.topic),
     owner: str(r.owner),
-    participantCount: num(r.participant_count),
-    communityJid: str(r.community_jid),
-    isCommunity: bool(r.is_community),
+    participantCount: num(r.participantCount !== undefined ? r.participantCount : r.participant_count),
+    communityJid: str(r.communityJid !== undefined ? r.communityJid : r.community_jid),
+    isCommunity: bool(r.isCommunity !== undefined ? r.isCommunity : r.is_community),
   }
 }
 
@@ -100,7 +100,7 @@ export function normalizeCommunity(raw: unknown): CommunityView | null {
   return {
     id,
     name: str(r.name) || id,
-    groupCount: num(r.group_count),
+    groupCount: num(r.groupCount !== undefined ? r.groupCount : r.group_count),
   }
 }
 
@@ -108,7 +108,7 @@ export function normalizeCommunity(raw: unknown): CommunityView | null {
 export function normalizeCommunityGroup(raw: unknown): CommunityGroupView | null {
   if (!raw || typeof raw !== "object") return null
   const r = raw as Record<string, unknown>
-  const groupJid = str(r.group) || str(r.group_jid)
+  const groupJid = str(r.group) || str(r.group_jid) || str(r.groupJid)
   if (!groupJid) return null
   return { groupJid, name: str(r.name) || groupJid }
 }

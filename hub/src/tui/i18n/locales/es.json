@@ -90,7 +90,8 @@
     "move": "mover",
     "open": "abrir",
     "pane": "panel",
-    "palette": "comandos"
+    "palette": "comandos",
+    "filter": "filtrar"
   },
   "list": {
     "empty": "sin chats",
@@ -107,7 +108,8 @@
   "main": {
     "loadingOlder": "cargando anteriores…",
     "noChat": "ningún chat abierto",
-    "older": "↑ anteriores"
+    "older": "↑ anteriores",
+    "preview": "vista previa"
   },
   "notice": {
     "approved": "borrador aprobado y enviado",

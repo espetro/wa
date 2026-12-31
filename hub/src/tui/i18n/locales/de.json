@@ -90,7 +90,8 @@
     "move": "bewegen",
     "open": "öffnen",
     "pane": "Bereich",
-    "palette": "Befehle"
+    "palette": "Befehle",
+    "filter": "filtern"
   },
   "list": {
     "empty": "keine Chats",
@@ -107,7 +108,8 @@
   "main": {
     "loadingOlder": "ältere werden geladen…",
     "noChat": "kein Chat geöffnet",
-    "older": "↑ ältere"
+    "older": "↑ ältere",
+    "preview": "Vorschau"
   },
   "notice": {
     "approved": "Entwurf genehmigt und gesendet",

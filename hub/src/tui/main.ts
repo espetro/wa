@@ -768,7 +768,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       state.chats = sortChats(chats)
       syncDraftMarkers()
       ensureHighlight()
-      if (state.selectedChat) await loadMessages(state.selectedChat)
+      const viewId = viewChatId()
+      if (viewId) await loadMessages(viewId)
     } catch {
       // A poll that fails is not an error the user has to see: the next one
       // tries again, and the live events still land.
@@ -864,7 +865,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   async function loadOlder(): Promise<void> {
-    const chatId = state.selectedChat
+    const chatId = viewChatId()
     if (!chatId || state.loadingOlder || state.hasMore[chatId] === false) return
     const list = state.messages[chatId] ?? []
     const first = list[0]
@@ -1595,7 +1596,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function openMessages(): MessageView[] {
-    return state.messages[state.selectedChat] ?? []
+    return state.messages[viewChatId()] ?? []
   }
 
   /** Keeps the cursor on a message of the open chat: the newest one until the user moves it. */
@@ -1711,6 +1712,43 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     return sectionIdOf(id) === null ? id : state.selectedChat
   }
 
+  /**
+   * The chat the transcript shows. While the list has the focus the cursor's
+   * chat is only a preview: it is not the open chat, so nothing about it is
+   * marked read — wa never sends a read receipt on a view anyway. Anywhere
+   * else the transcript keeps showing the open chat.
+   */
+  function viewChatId(): string {
+    if (state.pane !== "list" || state.mode !== "normal") return state.selectedChat
+    const id = state.highlighted
+    if (id === "") return state.selectedChat
+    const sectionId = sectionIdOf(id)
+    if (sectionId !== null) {
+      return firstChatIdOfSection(chatSections(), sectionId) ?? state.selectedChat
+    }
+    return chatSource.has(id) ? id : state.selectedChat
+  }
+
+  /** The chat the transcript was last asked to preview; "" before the first draw. */
+  let previewChat = ""
+  /** Chats already asked for a preview read, so an empty chat is not re-read every frame. */
+  const previewAsked = new Set<string>()
+
+  /**
+   * Follows the viewed chat: a switch jumps the transcript to the newest
+   * message, and a chat never read gets its first page. Live events keep a
+   * previewed chat current on their own; the chat poll refreshes it too.
+   */
+  function syncPreview(viewId: string): void {
+    if (viewId === previewChat) return
+    previewChat = viewId
+    scrollToEnd = true
+    if (viewId === "" || viewId === state.selectedChat) return
+    if ((state.messages[viewId]?.length ?? 0) > 0 || previewAsked.has(viewId)) return
+    previewAsked.add(viewId)
+    void loadMessages(viewId)
+  }
+
   function copyChatName(): void {
     if (state.pane === "composer") return
     const chat = state.chats.find((item) => item.id === cursorChatId())
@@ -1818,6 +1856,11 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         return true
       case "command_center":
         openCommandCenter()
+        return true
+      case "find":
+        setPane("list")
+        state.mode = "filter"
+        focusDirty = true
         return true
       case "copy_msgs":
         if (inList) state.notice = t("notice.selectFirst")
@@ -2275,14 +2318,17 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function drawMainPane(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
     const [titleRect, rest] = split(rect, "rows", [1, -1])
     if (!titleRect || !rest) return
-    const chat = state.chats.find((item) => item.id === state.selectedChat)
-    const title = chat ? chat.name : state.selectedChat ? state.selectedChat : t("main.noChat")
+    const viewId = viewChatId()
+    const chat = state.chats.find((item) => item.id === viewId)
+    const previewing = viewId !== state.selectedChat
+    const title = chat ? chat.name : viewId ? viewId : t("main.noChat")
     const older = state.loadingOlder
       ? t("main.loadingOlder")
-      : state.hasMore[state.selectedChat] !== false && state.transcript.offset === 0 && (state.messages[state.selectedChat]?.length ?? 0) > 0
+      : state.hasMore[viewId] !== false && state.transcript.offset === 0 && (state.messages[viewId]?.length ?? 0) > 0
         ? t("main.older")
         : ""
-    drawTitle(frame, titleRect, title, older, state.pane === "thread")
+    const right = [older, previewing ? t("main.preview") : ""].filter((part) => part !== "").join(" · ")
+    drawTitle(frame, titleRect, title, right, state.pane === "thread")
     const draft = currentDraft()
     const status = composerStatus(draft)
     Textarea.Root(
@@ -2370,7 +2416,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function drawTranscript(frame: Frame, rect: { x: number; y: number; columns: number; rows: number }): void {
-    const list = state.messages[state.selectedChat] ?? []
+    const viewId = viewChatId()
+    syncPreview(viewId)
+    const list = state.messages[viewId] ?? []
     const lines = transcriptRows(list, Math.max(4, rect.columns - 1), state.now, state.i18n)
     transcriptLines = lines
     ScrollArea.Root(
@@ -2397,7 +2445,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           const offset = viewport.api.offset()
           state.transcript = { offset, total: lines.length, rows: viewport.rect.rows, atEnd: viewport.api.isAtEnd() }
           if (lines.length === 0) {
-            const message = state.loadingOlder ? t("transcript.loadingOlder") : state.selectedChat ? t("transcript.empty") : t("main.noChat")
+            const message = state.loadingOlder ? t("transcript.loadingOlder") : viewId ? t("transcript.empty") : t("main.noChat")
             text(frame, viewport.rect.x + 1, viewport.rect.y, message, frame.theme.muted, viewport.rect)
             return
           }

@@ -140,6 +140,27 @@ test("a scrolled chat list keeps the section header pinned on top", async () => 
   }
 })
 
+test("the / key opens the chat filter from the list pane", async () => {
+  const h = await harness()
+  try {
+    await settle()
+    h.app.input("/")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "filter")
+    h.app.type("boss")
+    h.app.settle()
+    const listed = listLines(h.screen())
+    assert.ok(findLine(listed, "boss").includes("boss"))
+    assert.equal(findLine(listed, "family-ppas"), "", "the other chats are filtered out")
+    h.app.press("escape")
+    h.app.settle()
+    assert.equal(h.controller.state.mode, "normal")
+    assert.equal(h.controller.state.filter, "", "escape clears the filter")
+  } finally {
+    await h.close()
+  }
+})
+
 test("the filter keeps the chats that match and opens one", async () => {
   const h = await harness()
   try {
@@ -837,6 +858,30 @@ test("wrapped transcript rows scroll to the true end and back to the start", asy
     await palette(h, "bottom")
     assert.ok(h.controller.state.transcript.atEnd)
     assert.ok(h.screen().join("\n").includes("END11"), "the last wrapped row is reachable")
+  } finally {
+    await h.close()
+  }
+})
+
+test("the list cursor previews a chat's messages without opening it or marking it read", async () => {
+  const h = await harness(undefined, 120, 30)
+  try {
+    await settle()
+    const selected = h.controller.state.selectedChat
+    // p_2 has messages in the fixture and is not the open chat.
+    pressDownTo(h, "p_2")
+    const previewed = h.controller.state.highlighted
+    assert.notEqual(previewed, selected, "the cursor is on another chat")
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.selectedChat, selected, "previewing does not open the chat")
+    assert.ok((h.controller.state.messages[previewed]?.length ?? 0) > 0, "the preview loads the chat's messages")
+    assert.equal(
+      h.hub.requests.filter((r) => r.method === "mark_read" && r.params.chat === previewed).length,
+      0,
+      "a preview never sends a read receipt",
+    )
+    assert.ok(h.screen().join("\n").includes("preview"), "the title marks the pane as a preview")
   } finally {
     await h.close()
   }

@@ -90,7 +90,8 @@
     "move": "移动",
     "open": "打开",
     "pane": "面板",
-    "palette": "命令"
+    "palette": "命令",
+    "filter": "筛选"
   },
   "list": {
     "empty": "没有聊天",
@@ -107,7 +108,8 @@
   "main": {
     "loadingOlder": "正在加载更早的消息…",
     "noChat": "未打开聊天",
-    "older": "↑ 更早"
+    "older": "↑ 更早",
+    "preview": "预览"
   },
   "notice": {
     "approved": "草稿已批准并发送",

@@ -146,6 +146,7 @@
     "copyName": "copy name",
     "copySelected": "copy {count}",
     "extend": "select",
+    "filter": "filter",
     "move": "move",
     "open": "open",
     "pane": "pane",
@@ -166,6 +167,7 @@
   "main": {
     "loadingOlder": "loading older…",
     "noChat": "no chat open",
+    "preview": "preview",
     "older": "↑ older"
   },
   "notice": {

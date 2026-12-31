@@ -2,6 +2,27 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.7.1 (2026-12-31)
+
+A fix release for the chat directory and the TUI: real group names, communities, a sidebar preview, and faster startup.
+
+### Added
+
+- The chat list previews the highlighted chat: moving the cursor shows that conversation's latest messages in the transcript pane without opening it and without marking it read. The title bar marks the pane as a preview.
+- Communities appear in the chat list and the directory tab with their real names and group counts; `communities` and `community.info` are now hub methods.
+- `/` in the list pane opens the chat filter again.
+- Footer hints are centered and color-coded: the shortcut key in the accent color, the label muted.
+
+### Fixed
+
+- Groups that were left show `Group <jid>` even after the directory learned their name; the directory name now wins, unnamed groups get one bounded `GetGroupInfo` backfill per sync instead of an IQ per row, and `chatName` checks the directory before asking WhatsApp.
+- `group_count` counted the wrong table and always reported 0.
+
+### Changed
+
+- `wa daemon start` no longer blocks on sidecar extraction: the hub endpoint publishes first and the sidecar comes up in parallel behind a mutex.
+- Warm sidecar starts skip the 18 MB re-hash through a `.verified` marker, and the extracted sidecar lives in a per-machine cache (`$XDG_CACHE_HOME/wa`, `~/Library/Caches/wa`) shared by every profile instead of per state directory.
+
 ## 0.7.0 (2026-12-30)
 
 The release that rebuilds the TUI around the tui 0.5 behavior model, adds `wa unlink`, and makes startup and testing faster.
