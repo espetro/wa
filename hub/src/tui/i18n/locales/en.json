@@ -166,6 +166,7 @@
   "main": {
     "loadingOlder": "loading older…",
     "noChat": "no chat open",
+    "preview": "preview",
     "older": "↑ older"
   },
   "notice": {

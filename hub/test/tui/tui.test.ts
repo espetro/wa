@@ -841,3 +841,27 @@ test("wrapped transcript rows scroll to the true end and back to the start", asy
     await h.close()
   }
 })
+
+test("the list cursor previews a chat's messages without opening it or marking it read", async () => {
+  const h = await harness(undefined, 120, 30)
+  try {
+    await settle()
+    const selected = h.controller.state.selectedChat
+    // p_2 has messages in the fixture and is not the open chat.
+    pressDownTo(h, "p_2")
+    const previewed = h.controller.state.highlighted
+    assert.notEqual(previewed, selected, "the cursor is on another chat")
+    await settle()
+    h.app.settle()
+    assert.equal(h.controller.state.selectedChat, selected, "previewing does not open the chat")
+    assert.ok((h.controller.state.messages[previewed]?.length ?? 0) > 0, "the preview loads the chat's messages")
+    assert.equal(
+      h.hub.requests.filter((r) => r.method === "mark_read" && r.params.chat === previewed).length,
+      0,
+      "a preview never sends a read receipt",
+    )
+    assert.ok(h.screen().join("\n").includes("preview"), "the title marks the pane as a preview")
+  } finally {
+    await h.close()
+  }
+})

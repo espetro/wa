@@ -107,7 +107,8 @@
   "main": {
     "loadingOlder": "ältere werden geladen…",
     "noChat": "kein Chat geöffnet",
-    "older": "↑ ältere"
+    "older": "↑ ältere",
+    "preview": "Vorschau"
   },
   "notice": {
     "approved": "Entwurf genehmigt und gesendet",

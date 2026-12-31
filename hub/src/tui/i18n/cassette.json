@@ -182,7 +182,8 @@
     "Suggested": "Sugeridos",
     "Commands": "Comandos",
     "All Chats": "Todos los chats",
-    "Archived": "Archivados"
+    "Archived": "Archivados",
+    "preview": "vista previa"
   },
   "de": {
     "archive": "archivieren",
@@ -367,7 +368,8 @@
     "Suggested": "Vorgeschlagen",
     "Commands": "Befehle",
     "All Chats": "Alle Chats",
-    "Archived": "Archiviert"
+    "Archived": "Archiviert",
+    "preview": "Vorschau"
   },
   "fr": {
     "archive": "archiver",
@@ -552,7 +554,8 @@
     "Suggested": "Suggérés",
     "Commands": "Commandes",
     "All Chats": "Toutes les discussions",
-    "Archived": "Archivées"
+    "Archived": "Archivées",
+    "preview": "aperçu"
   },
   "pt-BR": {
     "archive": "arquivar",
@@ -737,7 +740,8 @@
     "Suggested": "Sugeridos",
     "Commands": "Comandos",
     "All Chats": "Todas as conversas",
-    "Archived": "Arquivadas"
+    "Archived": "Arquivadas",
+    "preview": "prévia"
   },
   "hi": {
     "archive": "आर्काइव करें",
@@ -922,7 +926,8 @@
     "Suggested": "सुझाए गए",
     "Commands": "कमांड",
     "All Chats": "सभी चैट",
-    "Archived": "आर्काइव की गईं"
+    "Archived": "आर्काइव की गईं",
+    "preview": "पूर्वावलोकन"
   },
   "zh-CN": {
     "archive": "归档",
@@ -1107,6 +1112,7 @@
     "Suggested": "建议",
     "Commands": "命令",
     "All Chats": "所有聊天",
-    "Archived": "已存档"
+    "Archived": "已存档",
+    "preview": "预览"
   }
 }

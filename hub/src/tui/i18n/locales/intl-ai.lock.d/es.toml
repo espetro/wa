@@ -1191,6 +1191,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."main.preview"]
+value = "vista previa"
+source_hash = "1aa787fe0cfb373575fc2c0f6f826e7c6dc9fd41"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T10:06:14Z"
+
 [entries."notice.approved"]
 value = "borrador aprobado y enviado"
 source_hash = "234465d31c8504d916ed3a8c8fa73c757b5499d3"

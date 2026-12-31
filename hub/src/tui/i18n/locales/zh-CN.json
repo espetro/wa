@@ -107,7 +107,8 @@
   "main": {
     "loadingOlder": "正在加载更早的消息…",
     "noChat": "未打开聊天",
-    "older": "↑ 更早"
+    "older": "↑ 更早",
+    "preview": "预览"
   },
   "notice": {
     "approved": "草稿已批准并发送",

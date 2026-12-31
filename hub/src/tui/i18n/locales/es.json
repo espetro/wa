@@ -107,7 +107,8 @@
   "main": {
     "loadingOlder": "cargando anteriores…",
     "noChat": "ningún chat abierto",
-    "older": "↑ anteriores"
+    "older": "↑ anteriores",
+    "preview": "vista previa"
   },
   "notice": {
     "approved": "borrador aprobado y enviado",

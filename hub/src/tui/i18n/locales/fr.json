@@ -107,7 +107,8 @@
   "main": {
     "loadingOlder": "chargement des plus anciens…",
     "noChat": "aucune discussion ouverte",
-    "older": "↑ plus anciens"
+    "older": "↑ plus anciens",
+    "preview": "aperçu"
   },
   "notice": {
     "approved": "brouillon approuvé et envoyé",
