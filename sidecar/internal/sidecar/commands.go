@@ -3,6 +3,7 @@ package sidecar
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.mau.fi/whatsmeow/appstate"
@@ -190,6 +191,37 @@ func (s *Server) markRead(p map[string]any, read bool) (any, error) {
 		}
 	}
 	return "ok", nil
+}
+
+// sync forces a full app-state resync against WhatsApp: pins, archives,
+// mutes, read marks, labels and blocks are refetched for every collection,
+// then the group directory is refreshed. It is the "refresh" a user asks
+// for when the chat list disagrees with the phone. Per-collection failures
+// (rate limits, offline collections) are reported, not fatal.
+func (s *Server) sync() (any, error) {
+	s.mu.RLock()
+	client := s.client
+	loggedOut := s.loggedOut
+	s.mu.RUnlock()
+	if loggedOut {
+		return nil, errors.New("logged out of WhatsApp; run `wa pair` to re-link")
+	}
+	if client == nil || !client.IsConnected() {
+		return nil, errors.New("not connected to WhatsApp")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	failed := []string{}
+	for _, name := range appstate.AllPatchNames {
+		if err := client.FetchAppState(ctx, name, true, false); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", name, err))
+		}
+	}
+	// Group names, topics and community membership come from their own IQs,
+	// not app state: refresh the directory in the background like a connect.
+	go s.syncGroupsFromWhatsApp()
+	s.emit(Event{Event: "chats"})
+	return map[string]any{"synced": true, "failed": failed}, nil
 }
 
 // archiveChat archives or unarchives one chat.

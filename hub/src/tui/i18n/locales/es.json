@@ -35,7 +35,8 @@
     "directory_tab": "siguiente pestaña del directorio",
     "command_center": "el centro de comandos",
     "mark_unread": "marcar como no leído",
-    "toggle_layout": "cambiar diseño (plano/agrupado)"
+    "toggle_layout": "cambiar diseño (plano/agrupado)",
+    "sync": "sincronizar chats con WhatsApp"
   },
   "composer": {
     "compose": "redactar",
@@ -130,7 +131,9 @@
     "archived": "chat archivado",
     "unarchived": "chat desarchivado",
     "noChatSelected": "no hay chat seleccionado",
-    "newMessage": "Nuevo mensaje en {name}"
+    "newMessage": "Nuevo mensaje en {name}",
+    "synced": "sincronizado con WhatsApp",
+    "syncing": "sincronizando con WhatsApp..."
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",

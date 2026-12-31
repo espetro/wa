@@ -118,7 +118,76 @@ func (s *Server) handleEvent(raw any) {
 		s.healthSetError("connect_failure", "the connection to WhatsApp failed: "+v.Reason.String(), false)
 	case *events.Contact, *events.PushName:
 		// Contact names are resolved lazily from client.Store.Contacts.
+	case *events.Pin:
+		s.applyChatPatch(v.JID, "is_pinned", boolInt(v.Action.GetPinned()))
+	case *events.Archive:
+		s.applyChatPatch(v.JID, "is_archived", boolInt(v.Action.GetArchived()))
+	case *events.Mute:
+		mutedUntil := int64(0)
+		if v.Action.GetMuted() {
+			mutedUntil = v.Action.GetMuteEndTimestamp()
+		}
+		s.applyChatPatch(v.JID, "muted_until", mutedUntil)
+	case *events.MarkChatAsRead:
+		s.applyChatReadState(v.JID, v.Action.GetRead())
+	case *events.AppStateSyncComplete:
+		// One batched signal per sync: the chat list may have learned pins,
+		// archives, read marks and mutes, so subscribers re-read it once
+		// instead of once per patch.
+		s.emit(Event{Event: "chats"})
 	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// applyChatPatch writes one app-state-driven column on the conversation row.
+// The JID arrives in whichever form WhatsApp sent it, so both the raw and
+// the non-AD form are tried: the store keeps whichever one history sync used.
+func (s *Server) applyChatPatch(jid types.JID, column string, value any) {
+	if jid.IsEmpty() {
+		return
+	}
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return
+	}
+	a, b := jid.String(), jid.ToNonAD().String()
+	if a == b {
+		_, _ = db.Exec(fmt.Sprintf(`UPDATE conversations SET %s = ? WHERE jid = ?`, column), value, a)
+		return
+	}
+	_, _ = db.Exec(fmt.Sprintf(`UPDATE conversations SET %s = ? WHERE jid IN (?, ?)`, column), value, a, b)
+}
+
+// applyChatReadState mirrors a mark-read or mark-unread app-state patch:
+// reading clears the badge and the mention flag, unreading raises the badge.
+func (s *Server) applyChatReadState(jid types.JID, read bool) {
+	if jid.IsEmpty() {
+		return
+	}
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return
+	}
+	a, b := jid.String(), jid.ToNonAD().String()
+	unread, mentioned := 1, 0
+	if read {
+		unread, mentioned = 0, 0
+	}
+	if a == b {
+		_, _ = db.Exec(`UPDATE conversations SET unread = ?, mentioned = ? WHERE jid = ?`, unread, mentioned, a)
+		return
+	}
+	_, _ = db.Exec(`UPDATE conversations SET unread = ?, mentioned = ? WHERE jid IN (?, ?)`, unread, mentioned, a, b)
 }
 
 func (s *Server) reconnect() {

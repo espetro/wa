@@ -35,7 +35,8 @@
     "directory_tab": "下一个通讯录标签",
     "command_center": "命令中心",
     "mark_unread": "标记为未读",
-    "toggle_layout": "切换布局（平铺/分组）"
+    "toggle_layout": "切换布局（平铺/分组）",
+    "sync": "与 WhatsApp 同步聊天"
   },
   "composer": {
     "compose": "撰写",
@@ -130,7 +131,9 @@
     "archived": "聊天已归档",
     "unarchived": "聊天已取消归档",
     "noChatSelected": "未选择聊天",
-    "newMessage": "{name} 中有新消息"
+    "newMessage": "{name} 中有新消息",
+    "synced": "已与 WhatsApp 同步",
+    "syncing": "正在与 WhatsApp 同步..."
   },
   "status": {
     "chats": "{count, plural, other {# 个聊天}}",

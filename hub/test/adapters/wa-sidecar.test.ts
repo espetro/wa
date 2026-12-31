@@ -248,6 +248,16 @@ test(
 )
 
 test(
+  "sync calls the sidecar's sync method",
+  withCtx(async ({ fake, adapter }) => {
+    fake.on("sync", () => ({ synced: true, failed: [] }))
+    const out = (await adapter.sync()) as { synced?: boolean }
+    assert.equal(out.synced, true)
+    assert.equal(fake.calls("sync").length, 1)
+  }),
+)
+
+test(
   "error envelope rejects the call",
   withCtx(async ({ fake, adapter }) => {
     fake.on("chats", () => {
@@ -276,7 +286,7 @@ test(
 
       const sub = fake.calls("subscribe")
       assert.equal(sub.length, 1)
-      assert.deepEqual(sub[0].params.events, ["message", "mention", "reaction"])
+      assert.deepEqual(sub[0].params.events, ["message", "mention", "reaction", "chats"])
 
       fake.emit({ event: "message", message: wireMsg })
       const msg = await next(it)
@@ -319,6 +329,11 @@ test(
       if (own.type === "reaction") {
         assert.equal(own.from, "me")
       }
+
+      // A chats event means the list may have moved; it maps through as-is.
+      fake.emit({ event: "chats" })
+      const chatsEv = await next(it)
+      assert.deepEqual(chatsEv, { type: "chats" })
 
       // Unknown event kinds are dropped.
       fake.emit({ event: "reminder", reminder: { chat: wireMsg.chat, text: "fake" } })

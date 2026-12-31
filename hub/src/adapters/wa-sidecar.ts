@@ -388,7 +388,7 @@ class PushQueue<T> {
   }
 }
 
-const SUBSCRIBE_EVENTS = ["message", "mention", "reaction"]
+const SUBSCRIBE_EVENTS = ["message", "mention", "reaction", "chats"]
 
 function toChatSummary(c: WireChat): ChatSummary {
   return {
@@ -441,6 +441,9 @@ function toNetEvent(msg: Record<string, unknown>): NetEvent | null {
       emoji: r.emoji ?? "",
       from: sender !== "" ? sender : r.from_me === true ? "me" : "",
     }
+  }
+  if (ev === "chats") {
+    return { type: "chats" }
   }
   return null // reminder and anything unknown: no NetEvent equivalent
 }
@@ -742,6 +745,10 @@ export class WaSidecar implements NetworkPort {
       community: toNetCommunity(raw?.community ?? {}),
       groups: groups.map(toNetCommunityGroup),
     }
+  }
+
+  async sync(): Promise<unknown> {
+    return this.request("sync")
   }
 
   async snapshotExport(opts: { out?: string } = {}): Promise<unknown> {

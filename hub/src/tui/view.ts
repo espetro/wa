@@ -469,6 +469,8 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   // Hidden below 64 columns: there is no room for the hints and the version.
   if (box.columns < 64) return
   const hint = (action: ActionId, label: string): Hint => [action, t(label)]
+  // Movement is a pair of keys, so the hint names both: "up/down move".
+  const moveHint = `${keymap.bindings.up[0] ?? "up"}/${keymap.bindings.down[0] ?? "down"} ${t("hint.move")}`
   // The right side: when the client last moved, and which build this is. The
   // hints are fitted to the room left of it, not the whole footer width.
   const rightParts: string[] = []
@@ -505,7 +507,7 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
     const copyKey = keymap.bindings.copy_msgs[0] ?? "ctrl+c"
     parts = fitHintParts(
       [
-        ...hintParts(keymap, [hint("down", "hint.move")]),
+        moveHint,
         `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
         `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
         ...hintParts(keymap, [
@@ -518,13 +520,17 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
     )
   } else {
     parts = fitHintParts(
-      hintParts(keymap, [
-        hint("open", "hint.open"),
-        hint("find", "hint.filter"),
-        hint("down", "hint.move"),
-        hint("next_pane", "hint.pane"),
-        hint("command_center", "hint.palette"),
-      ]),
+      [
+        ...hintParts(keymap, [
+          hint("open", "hint.open"),
+          hint("find", "hint.filter"),
+        ]),
+        moveHint,
+        ...hintParts(keymap, [
+          hint("next_pane", "hint.pane"),
+          hint("command_center", "hint.palette"),
+        ]),
+      ],
       room,
     )
   }

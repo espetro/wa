@@ -35,7 +35,8 @@
     "directory_tab": "nächster Verzeichnis-Tab",
     "command_center": "die Befehlszentrale",
     "mark_unread": "als ungelesen markieren",
-    "toggle_layout": "Layout wechseln (flach/gruppiert)"
+    "toggle_layout": "Layout wechseln (flach/gruppiert)",
+    "sync": "Chats mit WhatsApp synchronisieren"
   },
   "composer": {
     "compose": "schreiben",
@@ -130,7 +131,9 @@
     "archived": "Chat archiviert",
     "unarchived": "Chat wiederhergestellt",
     "noChatSelected": "kein Chat ausgewählt",
-    "newMessage": "Neue Nachricht in {name}"
+    "newMessage": "Neue Nachricht in {name}",
+    "synced": "mit WhatsApp synchronisiert",
+    "syncing": "synchronisiere mit WhatsApp..."
   },
   "status": {
     "chats": "{count, plural, one {# Chat} other {# Chats}}",

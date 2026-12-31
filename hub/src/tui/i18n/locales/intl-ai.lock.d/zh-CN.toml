@@ -382,6 +382,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.sync"]
+value = "与 WhatsApp 同步聊天"
+source_hash = "bf48767c5bd2ebe416a6a5cb5de3ae1c3b41f3ba"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
+
 [entries."action.toggle_layout"]
 value = "切换布局（平铺/分组）"
 source_hash = "c446c54c3473e1775eb86eb5eb0328f73af5d0d5"
@@ -1350,6 +1358,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.synced"]
+value = "已与 WhatsApp 同步"
+source_hash = "90e7392116e0d02207615bd88766f60d6818b907"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
+
+[entries."notice.syncing"]
+value = "正在与 WhatsApp 同步..."
+source_hash = "34d02bbc9050971b76dc4ff64cfda2e325948953"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
 
 [entries."notice.unarchived"]
 value = "聊天已取消归档"

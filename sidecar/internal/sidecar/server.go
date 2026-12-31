@@ -550,6 +550,8 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 			archive = v
 		}
 		return s.archiveChat(p, archive)
+	case "sync":
+		return s.sync()
 	case "contacts":
 		return s.contacts(intParam(p, "limit"))
 	case "groups":

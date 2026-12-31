@@ -35,7 +35,8 @@
     "directory_tab": "अगला निर्देशिका टैब",
     "command_center": "कमांड सेंटर",
     "mark_unread": "अपठित के रूप में चिह्नित करें",
-    "toggle_layout": "लेआउट बदलें (सपाट/समूहित)"
+    "toggle_layout": "लेआउट बदलें (सपाट/समूहित)",
+    "sync": "WhatsApp के साथ चैट सिंक करें"
   },
   "composer": {
     "compose": "लिखें",
@@ -130,7 +131,9 @@
     "archived": "चैट आर्काइव किया गया",
     "unarchived": "चैट अनआर्काइव किया गया",
     "noChatSelected": "कोई चैट चयनित नहीं",
-    "newMessage": "{name} में नया संदेश"
+    "newMessage": "{name} में नया संदेश",
+    "synced": "WhatsApp के साथ सिंक हो गया",
+    "syncing": "WhatsApp के साथ सिंक हो रहा है..."
   },
   "status": {
     "chats": "{count, plural, one {# चैट} other {# चैट}}",

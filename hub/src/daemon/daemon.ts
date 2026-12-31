@@ -137,6 +137,7 @@ const KNOWN_EVENTS = [
   "mention",
   "reaction",
   "connection",
+  "chats",
   "draft.put",
   "draft.approved",
   "draft.discarded",
@@ -429,6 +430,9 @@ export class Daemon {
       case "connection":
         this.fanout("connection", () => ({ connected: e.connected }))
         break
+      case "chats":
+        this.fanout("chats", () => ({ refreshed: true }))
+        break
     }
   }
 
@@ -685,6 +689,8 @@ export class Daemon {
         return this.mHealth(ctx)
       case "chats":
         return this.mChats(ctx, params)
+      case "sync":
+        return this.mSync(ctx)
       case "groups":
         return this.mGroups(ctx, params)
       case "group.info":
@@ -1112,6 +1118,17 @@ export class Daemon {
         name: g.name,
       })),
     }
+  }
+
+  /**
+   * Forces the network to resync its app state: pins, archives, read marks
+   * and the group directory are refetched from WhatsApp. Like the directory
+   * reads it is account metadata, not message content.
+   */
+  private async mSync(ctx: ClientCtx): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.sync) throw new HubError("unavailable", "the network adapter cannot sync")
+    return this.netCall(() => net.sync!())
   }
 
   private async mRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {

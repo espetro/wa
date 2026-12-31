@@ -35,7 +35,8 @@
     "directory_tab": "onglet suivant de l'annuaire",
     "command_center": "le centre de commandes",
     "mark_unread": "marquer comme non lu",
-    "toggle_layout": "changer la disposition (plat/groupé)"
+    "toggle_layout": "changer la disposition (plat/groupé)",
+    "sync": "synchroniser les discussions avec WhatsApp"
   },
   "composer": {
     "compose": "rédiger",
@@ -130,7 +131,9 @@
     "archived": "discussion archivée",
     "unarchived": "discussion désarchivée",
     "noChatSelected": "aucune discussion sélectionnée",
-    "newMessage": "Nouveau message dans {name}"
+    "newMessage": "Nouveau message dans {name}",
+    "synced": "synchronisé avec WhatsApp",
+    "syncing": "synchronisation avec WhatsApp..."
   },
   "status": {
     "chats": "{count, plural, one {# discussion} other {# discussions}}",

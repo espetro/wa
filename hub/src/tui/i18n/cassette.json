@@ -183,7 +183,10 @@
     "Commands": "Comandos",
     "All Chats": "Todos los chats",
     "Archived": "Archivados",
-    "preview": "vista previa"
+    "preview": "vista previa",
+    "sync chats with WhatsApp": "sincronizar chats con WhatsApp",
+    "syncing with WhatsApp...": "sincronizando con WhatsApp...",
+    "synced with WhatsApp": "sincronizado con WhatsApp"
   },
   "de": {
     "archive": "archivieren",
@@ -369,7 +372,10 @@
     "Commands": "Befehle",
     "All Chats": "Alle Chats",
     "Archived": "Archiviert",
-    "preview": "Vorschau"
+    "preview": "Vorschau",
+    "sync chats with WhatsApp": "Chats mit WhatsApp synchronisieren",
+    "syncing with WhatsApp...": "synchronisiere mit WhatsApp...",
+    "synced with WhatsApp": "mit WhatsApp synchronisiert"
   },
   "fr": {
     "archive": "archiver",
@@ -555,7 +561,10 @@
     "Commands": "Commandes",
     "All Chats": "Toutes les discussions",
     "Archived": "Archivées",
-    "preview": "aperçu"
+    "preview": "aperçu",
+    "sync chats with WhatsApp": "synchroniser les discussions avec WhatsApp",
+    "syncing with WhatsApp...": "synchronisation avec WhatsApp...",
+    "synced with WhatsApp": "synchronisé avec WhatsApp"
   },
   "pt-BR": {
     "archive": "arquivar",
@@ -741,7 +750,10 @@
     "Commands": "Comandos",
     "All Chats": "Todas as conversas",
     "Archived": "Arquivadas",
-    "preview": "prévia"
+    "preview": "prévia",
+    "sync chats with WhatsApp": "sincronizar conversas com o WhatsApp",
+    "syncing with WhatsApp...": "sincronizando com o WhatsApp...",
+    "synced with WhatsApp": "sincronizado com o WhatsApp"
   },
   "hi": {
     "archive": "आर्काइव करें",
@@ -927,7 +939,10 @@
     "Commands": "कमांड",
     "All Chats": "सभी चैट",
     "Archived": "आर्काइव की गईं",
-    "preview": "पूर्वावलोकन"
+    "preview": "पूर्वावलोकन",
+    "sync chats with WhatsApp": "WhatsApp के साथ चैट सिंक करें",
+    "syncing with WhatsApp...": "WhatsApp के साथ सिंक हो रहा है...",
+    "synced with WhatsApp": "WhatsApp के साथ सिंक हो गया"
   },
   "zh-CN": {
     "archive": "归档",
@@ -1113,6 +1128,9 @@
     "Commands": "命令",
     "All Chats": "所有聊天",
     "Archived": "已存档",
-    "preview": "预览"
+    "preview": "预览",
+    "sync chats with WhatsApp": "与 WhatsApp 同步聊天",
+    "syncing with WhatsApp...": "正在与 WhatsApp 同步...",
+    "synced with WhatsApp": "已与 WhatsApp 同步"
   }
 }

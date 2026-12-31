@@ -34,6 +34,8 @@ export type NetEvent =
   | { type: "mention"; message: NetMessage }
   | { type: "reaction"; chat: string; messageId: string; emoji: string; from: string }
   | { type: "connection"; connected: boolean }
+  /** The chat list may have changed (app-state sync, manual sync); re-read it. */
+  | { type: "chats" }
 
 export interface NetworkCapabilities {
   send: boolean // false when the session is read-only
@@ -134,6 +136,12 @@ export interface NetworkPort {
   communities?(opts?: { limit?: number }): Promise<NetCommunity[]>
   /** One community and its groups. Optional, like `communities`. */
   communityInfo?(community: string): Promise<NetCommunityInfo>
+  /**
+   * Forces a resync of the account's app state against WhatsApp: pins,
+   * archives, read marks, mutes and the group directory are refetched.
+   * Optional: an adapter without it has no server-side state to refresh.
+   */
+  sync?(): Promise<unknown>
   /** Writes the metadata store to a directory. Optional. */
   snapshotExport?(opts: { out?: string }): Promise<unknown>
   /** Reads a snapshot directory into the metadata store. Optional. */

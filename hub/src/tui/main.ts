@@ -296,6 +296,7 @@ const PALETTE_KEYWORDS: Partial<Record<string, string>> = {
   auth: "login logout unlink link qr pair whatsapp sign out",
   health: "status diagnostics",
   accounts: "profile switch",
+  sync: "refresh sync whatsapp update resync",
 }
 
 /**
@@ -332,6 +333,7 @@ const COMMAND_SPECS: CommandSpec[] = [
   { id: "auth", description: "Log in or out of WhatsApp" },
   { id: "health", description: "Client health and diagnostics" },
   { id: "accounts", description: "The accounts and the one you act as" },
+  { id: "sync", description: "Sync chats with WhatsApp" },
   { id: "quit", description: "Quit", actionId: "quit" },
 ]
 
@@ -909,7 +911,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   }
 
   function handleEvent(ev: Record<string, unknown>): void {
-    const type = str(ev.type)
+    // The wire names the frame `event`; `type` is accepted too so a fixture
+    // that predates the protocol spelling still drives the same path.
+    const type = str(ev.event) || str(ev.type)
     if (type === "connection") {
       const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
       state.hubConnected = bool(data.connected)
@@ -946,6 +950,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           toast(t("notice.newMessage", { name: otherChat.name ?? otherChat.id }), msg.text ?? "", "info")
         }
       }
+      return
+    }
+    if (type === "chats") {
+      // App state moved on WhatsApp's side (or a sync ran): the chat list is
+      // the truth again, so re-read it. The open transcript follows through
+      // pollChats like the timer does.
+      void pollChats()
       return
     }
     if (type === "send.queued") {
@@ -1148,6 +1159,25 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     } catch (err) {
       if (!stopped) state.error = describeError(err)
     }
+  }
+
+  /**
+   * Forces a resync of the account's app state against WhatsApp: pins,
+   * archives, read marks and the group directory are refetched, then the
+   * chat list is re-read. The sidecar reports per-collection failures in
+   * the result; the list refresh happens either way through the chats event.
+   */
+  async function syncNow(): Promise<void> {
+    state.notice = t("notice.syncing")
+    redraw()
+    try {
+      await conn.call("sync")
+      await pollChats()
+      if (!stopped) state.notice = t("notice.synced")
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
   }
 
   function nextUnread(): void {
@@ -1500,6 +1530,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     auth: () => void openAuth(),
     health: () => void openHealth(),
     accounts: () => void openAccounts(),
+    sync: () => void syncNow(),
   }
 
   /** Runs the command under the command center's cursor. */
@@ -2695,9 +2726,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         // A command row knows its place in `flat`, the list the cursor walks.
         const paletteRows = paletteRowsNow()
         const flat = paletteRows.flatMap((row) => (row.kind === "command" ? [row.command] : []))
-        const width = Math.min(frame.rect.columns - 2, 64)
+        const width = Math.min(frame.rect.columns - 2, 96)
         const topGap = Math.floor(frame.rect.rows / 4)
-        const maxListRows = Math.max(1, Math.min(16, Math.floor(frame.rect.rows / 2) - 6))
+        const maxListRows = Math.max(1, Math.min(22, Math.floor(frame.rect.rows / 2) - 4))
         const listRows = Math.min(maxListRows, Math.max(1, paletteRows.length))
         const height = Math.min(frame.rect.rows - 2, 5 + listRows)
         const rect = center(frame.rect, width, height)

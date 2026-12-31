@@ -35,7 +35,8 @@
     "directory_tab": "próxima aba do diretório",
     "command_center": "o centro de comandos",
     "mark_unread": "marcar como não lida",
-    "toggle_layout": "alternar layout (plano/agrupado)"
+    "toggle_layout": "alternar layout (plano/agrupado)",
+    "sync": "sincronizar conversas com o WhatsApp"
   },
   "composer": {
     "compose": "escrever",
@@ -130,7 +131,9 @@
     "archived": "chat arquivado",
     "unarchived": "chat desarquivado",
     "noChatSelected": "nenhum chat selecionado",
-    "newMessage": "Nova mensagem em {name}"
+    "newMessage": "Nova mensagem em {name}",
+    "synced": "sincronizado com o WhatsApp",
+    "syncing": "sincronizando com o WhatsApp..."
   },
   "status": {
     "chats": "{count, plural, one {# conversa} other {# conversas}}",

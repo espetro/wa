@@ -54,6 +54,7 @@
     "directory_tab": "next directory tab",
     "command_center": "the command center",
     "mark_unread": "mark as unread",
+    "sync": "sync chats with WhatsApp",
     "toggle_layout": "toggle layout (flat/grouped)"
   },
   "composer": {
@@ -189,7 +190,9 @@
     "archived": "chat archived",
     "unarchived": "chat unarchived",
     "noChatSelected": "no chat selected",
-    "newMessage": "New message in {name}"
+    "newMessage": "New message in {name}",
+    "syncing": "syncing with WhatsApp...",
+    "synced": "synced with WhatsApp"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",

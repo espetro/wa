@@ -37,9 +37,10 @@ Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 `logged_out` is the same fact as the health state `logged_out`: true when there is no linked session (`was_linked` or `never_linked`). `action` names the command that repairs it: `wa pair --force` when a device was linked once (the onboarding record is there, or the live fact says a device is linked), plain `wa pair` otherwise. The store file is not evidence of anything: every sidecar start creates it, so on a fresh install it is there and holds no device.
 - `health` -> structured client health (below). Read-only, every profile.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
+- `sync` -> forces a resync of the account's app state against WhatsApp (pins, archives, read marks, mutes, group directory); returns `{synced, failed[]}`
 - `read {chat, limit?, before?}` -> messages
 - `search {query, chat?, limit?}` -> messages
-- `subscribe {events?}` -> ack, then one JSON event per line (`message`, `mention`, `reaction`, `draft.*`), filtered like reads
+- `subscribe {events?}` -> ack, then one JSON event per line (`message`, `mention`, `reaction`, `chats`, `draft.*`), filtered like reads. `chats` means the chat list may have changed; re-read `chats`.
 
 Drafts (agent-safe writes):
 

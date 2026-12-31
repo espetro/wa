@@ -190,6 +190,24 @@ test("subscribe fan-out filters events per profile", async () => {
   }
 })
 
+test("chats net event fans out and sync reaches the port", async () => {
+  const rig = await setup()
+  try {
+    const c = await Client.connect(rig.addrFile)
+    await c.request("subscribe", { events: ["chats"] }, rig.humanToken)
+    rig.net.push({ type: "chats" })
+    const ev = await c.nextEvent()
+    assert.equal(ev.event, "chats")
+
+    const res = (await c.request("sync", {}, rig.humanToken)) as { synced?: boolean }
+    assert.equal(res.synced, true)
+    assert.equal(rig.net.syncCalls, 1)
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
 test("sendguard rate limit rejects the second send inside the window", async () => {
   const guard = new SendGuard({
     policy: { minIntervalS: 0, jitterS: 0, maxPerMinute: 1 },
