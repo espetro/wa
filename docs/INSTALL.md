@@ -46,7 +46,7 @@ The installer downloads the release `SHA256SUMS` manifest and verifies the archi
 ## Install with mise
 
 ```sh
-mise use -g github:espetro/wa@0.7.0
+mise use -g github:espetro/wa@0.7.1
 ```
 
 mise queries the GitHub release for `espetro/wa`, selects the matching archive for your OS and architecture, verifies the release digest, extracts `wa`, and links it into your global mise shims. mise extracts the archive exactly as it is stored, so every release archive stores `wa` with the executable bit set and the binary mise installs runs as it is. Use `mise ls-remote github:espetro/wa` to list published versions.
