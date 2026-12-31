@@ -258,9 +258,12 @@ func (s *Server) communities(limit int) ([]Community, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT jid, COALESCE(name, ''), COALESCE(owner, ''),
-		COALESCE(created_at, 0), COALESCE(group_count, 0)
-		FROM communities ORDER BY COALESCE(name, '') COLLATE NOCASE, jid`)
+	// group_count is not written by the sync: the member rows are the truth,
+	// so the count is read from them rather than trusted from the column.
+	rows, err := db.Query(`SELECT c.jid, COALESCE(c.name, ''), COALESCE(c.owner, ''),
+		COALESCE(c.created_at, 0),
+		(SELECT COUNT(*) FROM community_members m WHERE m.community_jid = c.jid)
+		FROM communities c ORDER BY COALESCE(c.name, '') COLLATE NOCASE, c.jid`)
 	if err != nil {
 		return nil, err
 	}
@@ -429,24 +432,46 @@ func (s *Server) syncGroupsFromWhatsApp() {
 		if !gi.LinkedParentJID.IsEmpty() {
 			communityJID = gi.LinkedParentJID.String()
 		}
-		owner := ""
+		// The joined-groups answer can carry a group with no name at all
+		// (a group the account can see but not fully sync). One targeted
+		// query per nameless group is cheaper than a nameless row forever.
+		name, topic, owner := gi.Name, gi.Topic, ""
+		created, participants := gi.GroupCreated, gi.ParticipantCount
 		if !gi.OwnerJID.IsEmpty() {
 			owner = gi.OwnerJID.ToNonAD().String()
 		}
-		created := gi.GroupCreated.Unix()
-		if gi.GroupCreated.IsZero() {
-			created = now
+		if name == "" {
+			if ggi, err := client.GetGroupInfo(ctx, gi.JID); err == nil && ggi != nil {
+				name = ggi.Name
+				if topic == "" {
+					topic = ggi.Topic
+				}
+				if owner == "" && !ggi.OwnerJID.IsEmpty() {
+					owner = ggi.OwnerJID.ToNonAD().String()
+				}
+				if ggi.GroupCreated.IsZero() == false {
+					created = ggi.GroupCreated
+				}
+				if participants == 0 {
+					participants = ggi.ParticipantCount
+					if participants == 0 {
+						participants = len(ggi.Participants)
+					}
+				}
+			}
 		}
-		participants := gi.ParticipantCount
+		if created.IsZero() {
+			created = time.Unix(now, 0)
+		}
 		if participants == 0 {
 			participants = len(gi.Participants)
 		}
 		if err := s.upsertGroup(tx, Group{
 			JID:              jidStr,
-			Name:             gi.Name,
-			Topic:            gi.Topic,
+			Name:             name,
+			Topic:            topic,
 			Owner:            owner,
-			CreatedAt:        created,
+			CreatedAt:        created.Unix(),
 			UpdatedAt:        now,
 			ParticipantCount: participants,
 			CommunityJID:     communityJID,
@@ -458,9 +483,9 @@ func (s *Server) syncGroupsFromWhatsApp() {
 		if gi.IsParent {
 			if err := s.upsertCommunity(tx, Community{
 				JID:       jidStr,
-				Name:      gi.Name,
+				Name:      name,
 				Owner:     owner,
-				CreatedAt: created,
+				CreatedAt: created.Unix(),
 			}); err != nil {
 				s.logger().Sub("Directory").Warnf("community sync write failed: %v", err)
 				return
