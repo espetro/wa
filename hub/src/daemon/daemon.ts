@@ -691,6 +691,10 @@ export class Daemon {
         return this.mGroupInfo(ctx, params)
       case "group.participants":
         return this.mGroupParticipants(ctx, params)
+      case "communities":
+        return this.mCommunities(ctx, params)
+      case "community.info":
+        return this.mCommunityInfo(ctx, params)
       case "snapshot.export":
         return this.mSnapshotExport(ctx, params)
       case "snapshot.import":
@@ -1058,6 +1062,56 @@ export class Daemon {
       addedAt: p.addedAt,
       name: p.name,
     }))
+  }
+
+  /**
+   * The communities the account may see.
+   *
+   * Like the group directory, a community is metadata about how chats are
+   * organized, not message content, so it is not gated on read capabilities.
+   */
+  private async mCommunities(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.communities) throw new HubError("unavailable", "the network adapter has no community directory")
+    const limit = typeof params.limit === "number" ? params.limit : undefined
+    const communities = await this.netCall(() => net.communities!(limit !== undefined ? { limit } : undefined))
+    if (ctx.isHuman) return communities
+    return communities.map((c) => ({
+      jid: this.alias(c.jid),
+      name: c.name,
+      owner: c.owner,
+      createdAt: c.createdAt,
+      groupCount: c.groupCount,
+    }))
+  }
+
+  /**
+   * One community and the groups that belong to it.
+   *
+   * The community is addressed by its JID; like a group, an agent account
+   * sees the aliased ids.
+   */
+  private async mCommunityInfo(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.communityInfo) throw new HubError("unavailable", "the network adapter has no community info")
+    const community = typeof params.community === "string" ? params.community : ""
+    if (community === "") throw new HubError("bad_request", "community required")
+    const info = await this.netCall(() => net.communityInfo!(community))
+    if (ctx.isHuman) return info
+    return {
+      community: {
+        jid: this.alias(info.community.jid),
+        name: info.community.name,
+        owner: info.community.owner,
+        createdAt: info.community.createdAt,
+        groupCount: info.community.groupCount,
+      },
+      groups: info.groups.map((g) => ({
+        community: this.alias(g.community),
+        group: this.alias(g.group),
+        name: g.name,
+      })),
+    }
   }
 
   private async mRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {

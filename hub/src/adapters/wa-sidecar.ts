@@ -14,6 +14,9 @@ import { readSidecarAddr, sidecarAddrPath } from "../sidecar/addr.ts"
 import { healthFromStatus, parseSidecarHealth, type NetHealth } from "../health.ts"
 import type {
   ChatSummary,
+  NetCommunity,
+  NetCommunityGroup,
+  NetCommunityInfo,
   NetEvent,
   NetGroup,
   NetGroupInfo,
@@ -143,6 +146,20 @@ interface WireParticipant {
   contact?: string
   role?: string
   added_at?: number
+  name?: string
+}
+
+interface WireCommunity {
+  jid?: string
+  name?: string
+  owner?: string
+  created_at?: number
+  group_count?: number
+}
+
+interface WireCommunityGroup {
+  community?: string
+  group?: string
   name?: string
 }
 
@@ -455,6 +472,24 @@ function toNetParticipant(p: WireParticipant): NetParticipant {
   }
 }
 
+function toNetCommunity(c: WireCommunity): NetCommunity {
+  return {
+    jid: c.jid ?? "",
+    name: c.name ?? "",
+    owner: c.owner ?? "",
+    createdAt: c.created_at ?? 0,
+    groupCount: c.group_count ?? 0,
+  }
+}
+
+function toNetCommunityGroup(g: WireCommunityGroup): NetCommunityGroup {
+  return {
+    community: g.community ?? "",
+    group: g.group ?? "",
+    name: g.name ?? "",
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -686,6 +721,27 @@ export class WaSidecar implements NetworkPort {
   async groupParticipants(chat: string): Promise<NetParticipant[]> {
     const rows = (await this.request("group.participants", { group: chat })) as WireParticipant[] | null
     return (rows ?? []).map(toNetParticipant)
+  }
+
+  async communities(opts: { limit?: number } = {}): Promise<NetCommunity[]> {
+    const params: Record<string, unknown> = {}
+    if (opts.limit !== undefined) {
+      params.limit = opts.limit
+    }
+    const rows = (await this.request("communities", params)) as WireCommunity[] | null
+    return (rows ?? []).map(toNetCommunity)
+  }
+
+  async communityInfo(community: string): Promise<NetCommunityInfo> {
+    const raw = (await this.request("community.info", { community })) as {
+      community?: WireCommunity
+      groups?: WireCommunityGroup[]
+    } | null
+    const groups = raw?.groups ?? []
+    return {
+      community: toNetCommunity(raw?.community ?? {}),
+      groups: groups.map(toNetCommunityGroup),
+    }
   }
 
   async snapshotExport(opts: { out?: string } = {}): Promise<unknown> {

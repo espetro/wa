@@ -79,6 +79,28 @@ export interface NetGroupInfo {
   participants: NetParticipant[]
 }
 
+/** One community in the directory, as the network knows it. */
+export interface NetCommunity {
+  jid: string
+  name: string
+  owner: string
+  createdAt: number
+  groupCount: number
+}
+
+/** One group that belongs to a community. */
+export interface NetCommunityGroup {
+  community: string
+  group: string
+  name: string
+}
+
+/** One community and the groups that belong to it. */
+export interface NetCommunityInfo {
+  community: NetCommunity
+  groups: NetCommunityGroup[]
+}
+
 /** WhatsApp (or any network). Implemented first by the whatsmeow sidecar adapter. */
 export interface NetworkPort {
   readonly id: string // "wa"
@@ -108,6 +130,10 @@ export interface NetworkPort {
   groupInfo?(chat: string): Promise<NetGroupInfo>
   /** The members of one group. Optional, like `groups`. */
   groupParticipants?(chat: string): Promise<NetParticipant[]>
+  /** The community directory. Optional, like `groups`. */
+  communities?(opts?: { limit?: number }): Promise<NetCommunity[]>
+  /** One community and its groups. Optional, like `communities`. */
+  communityInfo?(community: string): Promise<NetCommunityInfo>
   /** Writes the metadata store to a directory. Optional. */
   snapshotExport?(opts: { out?: string }): Promise<unknown>
   /** Reads a snapshot directory into the metadata store. Optional. */
