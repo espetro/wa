@@ -343,7 +343,7 @@ function deleteEveryonePossible(context: CommandContext): boolean {
   return targets.every((message) => message.fromMe && now - message.time <= DELETE_EVERYONE_WINDOW_S)
 }
 
-const hasChat = (context: CommandContext): boolean => context.chat !== null
+const hasChat = (context: CommandContext): context is CommandContext & { chat: ChatView } => context.chat !== null
 const hasSection = (context: CommandContext): boolean => context.sectionId !== null
 const hasMessageTarget = (context: CommandContext): boolean => commandTargetMessages(context).length > 0
 const canReply = (context: CommandContext): boolean => context.pane === "thread" && context.draft === null && replyTargetMessages(context).length === 1
