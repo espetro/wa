@@ -82,14 +82,14 @@ type Server struct {
 	cfg Config
 	log waLog.Logger
 
-	mu           sync.RWMutex
-	container    *sqlstore.Container
-	device       *store.Device
-	client       *whatsmeow.Client
-	meta         *sql.DB
-	ln           net.Listener
-	closed       bool
-	loggedOut    bool
+	mu        sync.RWMutex
+	container *sqlstore.Container
+	device    *store.Device
+	client    *whatsmeow.Client
+	meta      *sql.DB
+	ln        net.Listener
+	closed    bool
+	loggedOut bool
 	// pair is the pairing session auth.login started, reported by auth.state.
 	pair         pairSession
 	reconnecting bool
@@ -133,6 +133,19 @@ type Server struct {
 	// reconnect cannot stack calls, and throttled to one a minute.
 	directorySyncing bool
 	directorySyncAt  time.Time
+
+	// On-demand history requests to the primary phone. The response is a
+	// history-sync notification correlated by the request message id when the
+	// phone includes one, and by being the only request of its kind when it
+	// does not. The anchors are the furthest back a chat has been backfilled,
+	// including messages wa cannot render.
+	historyMu        sync.Mutex
+	recentRequest    *historyRequest
+	backfillRequests map[string]*historyRequest
+	backfillAnchors  map[string]backfillAnchor
+	recentLastAt     time.Time
+	recentFailures   int
+	recentBlocked    time.Time
 }
 
 // New creates a Server (does not open the session or listen yet).
@@ -153,7 +166,14 @@ func New(cfg Config) *Server {
 		cfg.LogOut = io.Discard
 	}
 	// The history progress is unknown until the first chunk arrives.
-	return &Server{cfg: cfg, obs: make(map[int]func(Event)), done: make(chan struct{}), healthHistoryProgress: -1}
+	return &Server{
+		cfg:                   cfg,
+		obs:                   make(map[int]func(Event)),
+		done:                  make(chan struct{}),
+		healthHistoryProgress: -1,
+		backfillRequests:      make(map[string]*historyRequest),
+		backfillAnchors:       make(map[string]backfillAnchor),
+	}
 }
 
 // Done is closed when the server has been asked to stop.
@@ -550,6 +570,20 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 			archive = v
 		}
 		return s.archiveChat(p, archive)
+	case "pin_chat":
+		pinned := true
+		if v, ok := p["pinned"].(bool); ok {
+			pinned = v
+		}
+		return s.pinChat(p, pinned)
+	case "delete_for_me":
+		return s.deleteForMe(p)
+	case "delete_for_everyone":
+		return s.deleteForEveryone(p)
+	case "refresh":
+		return s.refreshRecent(p)
+	case "backfill":
+		return s.backfillChat(p)
 	case "sync":
 		return s.sync()
 	case "contacts":

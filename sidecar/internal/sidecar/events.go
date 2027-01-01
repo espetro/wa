@@ -18,6 +18,15 @@ type Event struct {
 	Event    string         `json:"event"`
 	Message  *Message       `json:"message,omitempty"`
 	Reaction *ReactionEvent `json:"reaction,omitempty"`
+	Messages *MessagesEvent `json:"messages,omitempty"`
+}
+
+// MessagesEvent is a batch mutation of stored messages. Mode "me" means the
+// rows were removed locally; mode "everyone" means they remain as tombstones.
+type MessagesEvent struct {
+	Chat string   `json:"chat"`
+	IDs  []string `json:"ids"`
+	Mode string   `json:"mode"`
 }
 
 // ReactionEvent is a reaction added or removed on a message.
@@ -88,7 +97,18 @@ func (s *Server) handleEvent(raw any) {
 				s.healthHistoryProgress = int(*v.Data.Progress)
 			}
 			s.mu.Unlock()
-			go s.processHistorySync(v.Data)
+			syncType := v.Data.GetSyncType()
+			if syncType == waHistorySync.HistorySync_ON_DEMAND || syncType == waHistorySync.HistorySync_RECENT_CONVERSATIONS_ON_DEMAND {
+				// On-demand payloads are small, and the caller is waiting for a
+				// truthful imported count. Import them synchronously and complete
+				// the matching request instead of treating them like an initial
+				// history chunk.
+				stats := s.processHistorySync(v.Data)
+				s.completeHistoryRequest(v, stats)
+				s.emit(Event{Event: "chats"})
+			} else {
+				go s.processHistorySync(v.Data)
+			}
 		}
 	case *events.OfflineSyncPreview:
 		s.mu.Lock()
@@ -120,6 +140,19 @@ func (s *Server) handleEvent(raw any) {
 		// Contact names are resolved lazily from client.Store.Contacts.
 	case *events.Pin:
 		s.applyChatPatch(v.JID, "is_pinned", boolInt(v.Action.GetPinned()))
+	case *events.DeleteForMe:
+		// A delete-for-me made on another linked device removes the local row
+		// here too. It leaves no tombstone, unlike a revoke.
+		s.mu.RLock()
+		db := s.meta
+		s.mu.RUnlock()
+		if db != nil {
+			chat := v.ChatJID.ToNonAD().String()
+			_, _ = db.Exec(`DELETE FROM messages WHERE chat_id = ? AND id = ?`, chat, v.MessageID)
+			_, _ = db.Exec(`DELETE FROM reactions WHERE msg_id = ?`, v.MessageID)
+			s.emit(Event{Event: "messages_deleted", Messages: &MessagesEvent{Chat: chat, IDs: []string{v.MessageID}, Mode: "me"}})
+			s.emit(Event{Event: "chats"})
+		}
 	case *events.Archive:
 		s.applyChatPatch(v.JID, "is_archived", boolInt(v.Action.GetArchived()))
 	case *events.Mute:
@@ -467,6 +500,12 @@ func (s *Server) handleMessage(evt *events.Message) {
 			if db != nil {
 				_, _ = db.Exec(`UPDATE messages SET revoked = 1 WHERE id = ?`, key.GetID())
 			}
+			chat := key.GetRemoteJID()
+			if chat == "" {
+				chat = evt.Info.Chat.String()
+			}
+			s.emit(Event{Event: "messages_deleted", Messages: &MessagesEvent{Chat: chat, IDs: []string{key.GetID()}, Mode: "everyone"}})
+			s.emit(Event{Event: "chats"})
 		}
 		return
 	}
@@ -580,15 +619,26 @@ func (s *Server) recordMessage(m storedMessage, chatName string, mentionedMe boo
 	}
 }
 
-func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
+type historyImportStats struct {
+	Conversations int
+	Messages      int
+	Oldest        map[string]backfillAnchor
+}
+
+// processHistorySync imports one history payload and reports what it saw.
+// Messages counts rows wa can represent locally; Oldest follows every
+// parseable message, including unsupported ones, so backfill does not ask
+// for the same unrenderable range forever.
+func (s *Server) processHistorySync(data *waHistorySync.HistorySync) historyImportStats {
 	s.mu.RLock()
 	client := s.client
 	db := s.meta
 	s.mu.RUnlock()
 	if client == nil || db == nil {
-		return
+		return historyImportStats{Oldest: map[string]backfillAnchor{}}
 	}
 	ctx := context.Background()
+	stats := historyImportStats{Oldest: make(map[string]backfillAnchor)}
 	for _, conv := range data.GetConversations() {
 		chatJID, err := types.ParseJID(conv.GetID())
 		if err != nil {
@@ -599,6 +649,7 @@ func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
 			continue
 		}
 		chatStr := chatJID.String()
+		stats.Conversations++
 		name := conv.GetName()
 		if name == "" {
 			name = conv.GetDisplayName()
@@ -626,6 +677,16 @@ func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
 				continue
 			}
 			s.canonicalSource(ctx, &evt.Info.MessageSource)
+			if evt.Info.ID != "" && !evt.Info.Timestamp.IsZero() {
+				previous, seen := stats.Oldest[chatStr]
+				if !seen || evt.Info.Timestamp.Unix() < previous.Timestamp {
+					stats.Oldest[chatStr] = backfillAnchor{
+						ID:        string(evt.Info.ID),
+						Timestamp: evt.Info.Timestamp.Unix(),
+						FromMe:    evt.Info.IsFromMe,
+					}
+				}
+			}
 			if r := evt.Message.GetReactionMessage(); r != nil {
 				sender := ""
 				if !evt.Info.IsFromMe {
@@ -672,6 +733,7 @@ func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
 				quotedSender: quotedSender,
 				quotedText:   quotedText,
 			})
+			stats.Messages++
 		}
 		var existingUnread int
 		var existingPinned, existingArchived, existingMentioned bool
@@ -689,6 +751,7 @@ func (s *Server) processHistorySync(data *waHistorySync.HistorySync) {
 		})
 		_ = tx.Commit()
 	}
+	return stats
 }
 
 func editOf(msg *waE2E.Message) (id, text string, ok bool) {
