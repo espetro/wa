@@ -76,6 +76,7 @@ export interface Message {
   text: string
   time: number // unix seconds
   hasMedia?: boolean
+  revoked?: boolean
 }
 
 export type AgentMessage = Partial<{ id: string; text: string; time: number; sender: string; media: boolean }>
@@ -104,9 +105,9 @@ export function projectMessage(
   const sender = p.readFields.includes("raw_ids") ? m.sender : (m.senderName ?? alias(m.sender))
   return {
     id: m.id,
-    ...(p.readFields.includes("text") ? { text: m.text } : {}),
+    ...(p.readFields.includes("text") ? { text: m.revoked ? "message deleted" : m.text } : {}),
     ...(p.readFields.includes("time") ? { time: m.time } : {}),
     ...(p.readFields.includes("sender") ? { sender } : {}),
-    ...(p.readFields.includes("media") ? { media: !!m.hasMedia } : {}),
+    ...(p.readFields.includes("media") ? { media: !!m.hasMedia && !m.revoked } : {}),
   }
 }

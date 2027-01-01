@@ -258,6 +258,46 @@ test(
 )
 
 test(
+  "pin, delete, refresh and backfill map to the sidecar methods",
+  withCtx(async ({ fake, adapter }) => {
+    fake.on("pin_chat", () => "ok")
+    fake.on("delete_for_me", () => ({ deleted: ["m1"], failed: [] }))
+    fake.on("delete_for_everyone", () => ({ deleted: ["m2"], failed: [] }))
+    fake.on("refresh", () => ({ state: "requested" }))
+    fake.on("backfill", () => ({ state: "requested" }))
+
+    await adapter.pinChat!("120363000000000001@g.us", true)
+    await adapter.deleteMessages!("120363000000000001@g.us", ["m1"], "me")
+    await adapter.deleteMessages!("120363000000000001@g.us", ["m2"], "everyone")
+    await adapter.refresh!({ chats: 5, messagesPerChat: 20, wait: false })
+    await adapter.backfill!("120363000000000001@g.us", { count: 50, wait: false })
+
+    assert.deepEqual(fake.calls("pin_chat")[0].params, {
+      chat: "120363000000000001@g.us",
+      pinned: true,
+    })
+    assert.deepEqual(fake.calls("delete_for_me")[0].params, {
+      chat: "120363000000000001@g.us",
+      ids: ["m1"],
+    })
+    assert.deepEqual(fake.calls("delete_for_everyone")[0].params, {
+      chat: "120363000000000001@g.us",
+      ids: ["m2"],
+    })
+    assert.deepEqual(fake.calls("refresh")[0].params, {
+      wait: false,
+      chats: 5,
+      messages_per_chat: 20,
+    })
+    assert.deepEqual(fake.calls("backfill")[0].params, {
+      chat: "120363000000000001@g.us",
+      wait: false,
+      count: 50,
+    })
+  }),
+)
+
+test(
   "error envelope rejects the call",
   withCtx(async ({ fake, adapter }) => {
     fake.on("chats", () => {
@@ -286,7 +326,7 @@ test(
 
       const sub = fake.calls("subscribe")
       assert.equal(sub.length, 1)
-      assert.deepEqual(sub[0].params.events, ["message", "mention", "reaction", "chats"])
+      assert.deepEqual(sub[0].params.events, ["message", "mention", "reaction", "chats", "messages_deleted"])
 
       fake.emit({ event: "message", message: wireMsg })
       const msg = await next(it)
@@ -334,6 +374,11 @@ test(
       fake.emit({ event: "chats" })
       const chatsEv = await next(it)
       assert.deepEqual(chatsEv, { type: "chats" })
+
+      // A deletion event carries the chat, the ids and the mode.
+      fake.emit({ event: "messages_deleted", messages: { chat: wireMsg.chat, ids: ["3EB0FAKE001"], mode: "everyone" } })
+      const del = await next(it)
+      assert.deepEqual(del, { type: "messages_deleted", chat: wireMsg.chat, ids: ["3EB0FAKE001"], mode: "everyone" })
 
       // Unknown event kinds are dropped.
       fake.emit({ event: "reminder", reminder: { chat: wireMsg.chat, text: "fake" } })
