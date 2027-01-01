@@ -2,6 +2,23 @@
 
 All notable changes to `wa` are recorded here.
 
+## 0.8.0 (2027-01-02)
+
+A feature release for daily use: the command center is contextual, messages can be replied to and deleted, chats can be pinned, and wa can finally ask the phone for messages it missed while offline.
+
+### Added
+
+- `wa refresh` asks the primary phone for the newest messages of recent chats (`RECENT_CONVERSATIONS_ON_DEMAND_REQUEST`); `wa backfill <chat>` asks it for older messages in one chat, paging backwards from the oldest stored message. Both return a structured `{state, ...}` answer (`requested`, `answered`, `timeout`, `offline`, `cooldown`, `in_flight`) and are single-flight with cooldowns in the sidecar. `wa_refresh` and `wa_backfill` expose the same operations to agents over MCP; agents get metadata only and still read content through `wa_read`.
+- The command center evaluates every command against the current context — focused pane, open or highlighted chat, cursor message, selection, reply target, draft state — and hides what does not apply. `R` replies to the targeted message with a quoted line above the composer, and `D` opens a delete dialog with "Delete for me" and "Delete for everyone" options; everyone is disabled unless every target is the user's, unrevoked, and inside the client-side window, and WhatsApp stays authoritative on its own rules.
+- Pin and unpin a chat from the command center; pinning goes through WhatsApp app state, so the server-side pin rules apply.
+- `pin_chat` and `delete_messages` are human-only hub methods; delete for everyone leaves tombstones that render as "message deleted" instead of the original body, and a `messages_deleted` event keeps open transcripts and chat lists current.
+- The reply path now sends full quote metadata (`stanzaID`, `participant`, quoted message) for locally known targets, which group replies need.
+
+### Changed
+
+- The old `sync` command is relabeled "Sync chat settings" in the TUI so it no longer masquerades as a message refresh; it still resyncs app state (pins, archives, read marks, mutes, group directory).
+- Batched deletes report per-message failures, so a partial delete-for-everyone says exactly which ids WhatsApp refused.
+
 ## 0.7.1 (2026-12-31)
 
 A fix release for the chat directory and the TUI: real group names, communities, a sidebar preview, and faster startup.
