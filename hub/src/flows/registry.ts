@@ -1292,7 +1292,7 @@ const agentFlows: FlowDefinition[] = [
     entity: "message",
     title: "Read and draft through the MCP server",
     summary:
-      "The user points their agent at wa mcp over stdio. The server exposes seven tools: wa_status, wa_chats, wa_read, wa_search, wa_draft_put, wa_draft_list and wa_draft_discard. There is deliberately no send tool and no approve tool: the agent prepares, the human sends.",
+      "The user points their agent at wa mcp over stdio. The server exposes read tools (wa_status, wa_chats, wa_read, wa_search, wa_refresh, wa_backfill), draft tools (wa_draft_put, wa_draft_list, wa_draft_discard) and the human's account and token tools. There is deliberately no send tool and no approve tool: the agent prepares, the human sends.",
     status: "implemented",
     reason: "shipped",
     initial: "linked",

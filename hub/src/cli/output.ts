@@ -135,6 +135,19 @@ export function renderQueue(items: Record<string, unknown>[]): void {
   }
 }
 
+/** The `{state, ...}` answer of refresh and backfill in human form. */
+export function renderHistoryResult(result: Record<string, unknown>): void {
+  const state = field(result, "state") || "unknown"
+  const parts = [`${state}`]
+  if (result.conversations !== undefined) parts.push(`${num(result.conversations)} chats`)
+  if (result.messages !== undefined) parts.push(`${num(result.messages)} messages`)
+  if (result.has_more === true) parts.push("more available")
+  if (result.retry_at !== undefined) parts.push(`retry at ${new Date(Number(result.retry_at) * 1000).toISOString()}`)
+  write(parts.join("  "))
+  const hint = field(result, "hint")
+  if (hint) write(hint)
+}
+
 export function renderToken(result: Record<string, unknown>): void {
   write(`token: ${text(result.token)}`)
   write(`profile: ${text(result.profile)}`)

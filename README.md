@@ -55,7 +55,7 @@ This downloads the static `linux-x64-musl` tarball (or `linux-arm64-gnu` on ARM6
 ### mise
 
 ```sh
-mise use -g github:espetro/wa@0.7.1
+mise use -g github:espetro/wa@0.8.0
 ```
 
 mise picks the archive for your platform from the GitHub release, verifies its digest, extracts `wa`, and puts it on your mise PATH. The archive stores `wa` with the executable bit set, because mise extracts it exactly as it is stored.
@@ -93,6 +93,8 @@ wa status                              # connection and permission status
 wa chats --limit 5                     # recent chats
 wa read 12345@g.us --limit 20          # read one chat by id or name
 wa search "release notes"              # search message text
+wa refresh                             # ask the phone for the newest messages of recent chats
+wa backfill 12345@g.us --count 50      # ask the phone for older messages in one chat
 wa draft put 12345@g.us "On my way" --note "check before sending"
 wa draft list                          # drafts waiting for your review
 wa queue list                          # queued messages waiting to go out
@@ -137,7 +139,7 @@ wa token create --profile assistant
 }
 ```
 
-The server exposes `wa_status`, `wa_chats`, `wa_read`, `wa_search`, `wa_draft_put`, `wa_draft_list`, and `wa_draft_discard`. Chat ids and phone numbers are aliased for agents, and the audit log records request metadata without message bodies.
+The server exposes `wa_status`, `wa_chats`, `wa_read`, `wa_search`, `wa_refresh`, `wa_backfill`, `wa_draft_put`, `wa_draft_list`, `wa_draft_discard`, and the human-only account and token tools. Chat ids and phone numbers are aliased for agents, and the audit log records request metadata without message bodies.
 
 ## How it fits together
 

@@ -6,7 +6,7 @@
     "bottom": "अंत",
     "copy_msgs": "चयन या मौजूदा मैसेज कॉपी करें",
     "copy_name": "चैट का नाम कॉपी करें",
-    "delete_msg": "मैसेज हटाएँ",
+    "delete_msg": "संदेश हटाएँ",
     "discard_draft": "ड्राफ़्ट हटाएँ",
     "down": "नीचे",
     "extend_down": "चयन नीचे बढ़ाएँ",
@@ -35,7 +35,15 @@
     "directory_tab": "अगला निर्देशिका टैब",
     "command_center": "कमांड सेंटर",
     "mark_unread": "अपठित के रूप में चिह्नित करें",
-    "toggle_layout": "लेआउट बदलें (सपाट/समूहित)"
+    "toggle_layout": "लेआउट बदलें (सपाट/समूहित)",
+    "sync": "WhatsApp के साथ चैट सिंक करें",
+    "backfill_messages": "पुराने संदेश लाएँ",
+    "cancel_reply": "जवाब रद्द करें",
+    "pin_chat": "चैट पिन करें",
+    "refresh_messages": "संदेश रीफ़्रेश करें",
+    "reply_msg": "संदेश का जवाब दें",
+    "unarchive_chat": "संग्रह से निकालें",
+    "unpin_chat": "चैट अनपिन करें"
   },
   "composer": {
     "compose": "लिखें",
@@ -47,7 +55,8 @@
     "queued": "कतार में, {seconds} सेकंड में भेजा जाएगा",
     "sending": "भेजा जा रहा है…",
     "staleDraft": "इस ड्राफ़्ट के बाद नया मैसेज आया है",
-    "staleDraftDiscard": "इस ड्राफ़्ट के बाद नया मैसेज आया है; पहले इसे हटाएँ (x)"
+    "staleDraftDiscard": "इस ड्राफ़्ट के बाद नया मैसेज आया है; पहले इसे हटाएँ (x)",
+    "replyingTo": "{name} को जवाब: {preview}"
   },
   "dialog": {
     "authBigger": "QR कोड दिखाने के लिए टर्मिनल बड़ा करें",
@@ -70,7 +79,15 @@
     "commandCenterEmpty": "कोई कमांड मेल नहीं खाता",
     "commandCenterSearch": "खोजने के लिए टाइप करें…",
     "commands": "कमांड",
-    "suggested": "सुझाए गए"
+    "suggested": "सुझाए गए",
+    "deleteEveryoneUnavailable": "केवल आपके हाल के संदेश सभी के लिए हटाए जा सकते हैं",
+    "deleteForEveryone": "सभी के लिए हटाएँ",
+    "deleteForMe": "मेरे लिए हटाएँ",
+    "deleteInChat": "{chat} में",
+    "deleteKeys": "↑↓ चुनें · enter पुष्टि करें · esc रद्द करें",
+    "deleteQuestionMany": "{count, plural, one {# संदेश हटाने हैं?} other {# संदेश हटाने हैं?}}",
+    "deleteQuestionOne": "संदेश हटाएँ?",
+    "deleteTitle": "संदेश हटाएँ"
   },
   "footer": {
     "auth": "r qr · c कोड · o लॉग आउट · esc बंद करें",
@@ -80,7 +97,9 @@
     "filter": "फ़िल्टर करने के लिए टाइप करें · enter चुनें · esc साफ़ करें",
     "send": "enter भेजें",
     "health": "r रिफ़्रेश · esc बंद",
-    "commandCenter": "खोजने के लिए टाइप करें · enter चलाएँ · esc बंद करें"
+    "commandCenter": "खोजने के लिए टाइप करें · enter चलाएँ · esc बंद करें",
+    "cancelReply": "esc जवाब रद्द करें",
+    "delete": "↑↓ चुनें · enter पुष्टि करें · esc रद्द करें"
   },
   "hint": {
     "copy": "कॉपी",
@@ -91,7 +110,10 @@
     "open": "खोलें",
     "pane": "पैनल",
     "palette": "कमांड",
-    "filter": "फ़िल्टर करें"
+    "filter": "फ़िल्टर करें",
+    "delete": "हटाएँ",
+    "deleteSelected": "{count} हटाएँ",
+    "reply": "जवाब दें"
   },
   "list": {
     "empty": "कोई चैट नहीं",
@@ -117,7 +139,6 @@
     "authUnsupported": "यह hub अभी लिंक या अनलिंक नहीं कर सकता (wa pair इस्तेमाल करें)",
     "copied": "{count, plural, one {# मैसेज कॉपी किया गया} other {# मैसेज कॉपी किए गए}}",
     "copiedName": "चैट का नाम कॉपी किया गया",
-    "deleteUnsupported": "hub अभी हटाने का समर्थन नहीं करता",
     "discarded": "ड्राफ़्ट हटा दिया गया",
     "linked": "लिंक हो गया",
     "loggedOut": "लॉग आउट हो गया",
@@ -130,7 +151,27 @@
     "archived": "चैट आर्काइव किया गया",
     "unarchived": "चैट अनआर्काइव किया गया",
     "noChatSelected": "कोई चैट चयनित नहीं",
-    "newMessage": "{name} में नया संदेश"
+    "newMessage": "{name} में नया संदेश",
+    "synced": "WhatsApp के साथ सिंक हो गया",
+    "syncing": "WhatsApp के साथ सिंक हो रहा है...",
+    "backfillRequested": "बैकफ़िल का अनुरोध किया गया; पुराने संदेश इतिहास सिंक से आते हैं",
+    "backfilling": "WhatsApp से पुराने संदेश माँगे जा रहे हैं...",
+    "chatPinned": "चैट पिन किया गया",
+    "chatUnpinned": "चैट अनपिन किया गया",
+    "deleteFailed": "कोई संदेश नहीं हटाया गया",
+    "deletePartial": "{deleted} हटाए गए · {failed} विफल",
+    "deletedForEveryone": "{count, plural, one {# संदेश सभी के लिए हटाया गया} other {# संदेश सभी के लिए हटाए गए}}",
+    "deletedForMe": "{count, plural, one {# संदेश मेरे लिए हटाया गया} other {# संदेश मेरे लिए हटाए गए}}",
+    "deleting": "संदेश हटाए जा रहे हैं...",
+    "noDeleteTarget": "हटाने के लिए कोई संदेश नहीं",
+    "noReplyTarget": "जवाब देने के लिए कोई संदेश नहीं",
+    "refresh": {
+      "cooldown": "बिना जवाब के अनुरोधों के बाद रीफ़्रेश ठंडा हो रहा है",
+      "in_flight": "एक रीफ़्रेश पहले से फ़ोन की प्रतीक्षा कर रहा है"
+    },
+    "refreshRequested": "रीफ़्रेश का अनुरोध किया गया; नए संदेश इतिहास सिंक से आते हैं",
+    "refreshing": "WhatsApp से हाल के संदेश माँगे जा रहे हैं...",
+    "replyCancelled": "जवाब रद्द किया गया"
   },
   "status": {
     "chats": "{count, plural, one {# चैट} other {# चैट}}",
@@ -162,7 +203,8 @@
     "replyTo": "{id} का जवाब",
     "today": "आज",
     "yesterday": "कल",
-    "you": "आप"
+    "you": "आप",
+    "deleted": "संदेश हटा दिया गया"
   },
   "health": {
     "hint": {

@@ -35,7 +35,15 @@
     "directory_tab": "下一个通讯录标签",
     "command_center": "命令中心",
     "mark_unread": "标记为未读",
-    "toggle_layout": "切换布局（平铺/分组）"
+    "toggle_layout": "切换布局（平铺/分组）",
+    "sync": "与 WhatsApp 同步聊天",
+    "backfill_messages": "回填较早消息",
+    "cancel_reply": "取消回复",
+    "pin_chat": "置顶聊天",
+    "refresh_messages": "刷新消息",
+    "reply_msg": "回复消息",
+    "unarchive_chat": "取消归档",
+    "unpin_chat": "取消置顶聊天"
   },
   "composer": {
     "compose": "撰写",
@@ -47,7 +55,8 @@
     "queued": "已排队，{seconds} 秒后发送",
     "sending": "发送中…",
     "staleDraft": "此草稿之后有新消息",
-    "staleDraftDiscard": "此草稿之后有新消息；请先丢弃（x）"
+    "staleDraftDiscard": "此草稿之后有新消息；请先丢弃（x）",
+    "replyingTo": "回复 {name}：{preview}"
   },
   "dialog": {
     "authBigger": "请放大终端以显示二维码",
@@ -70,7 +79,15 @@
     "commandCenterEmpty": "没有匹配的命令",
     "commandCenterSearch": "输入以搜索…",
     "commands": "命令",
-    "suggested": "建议"
+    "suggested": "建议",
+    "deleteEveryoneUnavailable": "只有你最近的消息可以为所有人删除",
+    "deleteForEveryone": "为所有人删除",
+    "deleteForMe": "为我删除",
+    "deleteInChat": "在 {chat} 中",
+    "deleteKeys": "↑↓ 选择 · enter 确认 · esc 取消",
+    "deleteQuestionMany": "{count, plural, other {删除 # 条消息？}}",
+    "deleteQuestionOne": "删除消息？",
+    "deleteTitle": "删除消息"
   },
   "footer": {
     "auth": "r 二维码 · c 配对码 · o 退出登录 · esc 关闭",
@@ -80,7 +97,9 @@
     "filter": "输入以筛选 · enter 选择 · esc 清除",
     "send": "enter 发送",
     "health": "r 刷新 · esc 关闭",
-    "commandCenter": "输入以搜索 · enter 运行 · esc 关闭"
+    "commandCenter": "输入以搜索 · enter 运行 · esc 关闭",
+    "cancelReply": "esc 取消回复",
+    "delete": "↑↓ 选择 · enter 确认 · esc 取消"
   },
   "hint": {
     "copy": "复制",
@@ -91,7 +110,10 @@
     "open": "打开",
     "pane": "面板",
     "palette": "命令",
-    "filter": "筛选"
+    "filter": "筛选",
+    "delete": "删除",
+    "deleteSelected": "删除 {count} 条",
+    "reply": "回复"
   },
   "list": {
     "empty": "没有聊天",
@@ -117,7 +139,6 @@
     "authUnsupported": "此 hub 暂时无法关联或取消关联（请使用 wa pair）",
     "copied": "{count, plural, other {已复制 # 条消息}}",
     "copiedName": "已复制聊天名称",
-    "deleteUnsupported": "hub 暂不支持删除",
     "discarded": "草稿已丢弃",
     "linked": "已关联",
     "loggedOut": "已退出登录",
@@ -130,7 +151,27 @@
     "archived": "聊天已归档",
     "unarchived": "聊天已取消归档",
     "noChatSelected": "未选择聊天",
-    "newMessage": "{name} 中有新消息"
+    "newMessage": "{name} 中有新消息",
+    "synced": "已与 WhatsApp 同步",
+    "syncing": "正在与 WhatsApp 同步...",
+    "backfillRequested": "已请求回填；较早消息将通过历史同步到达",
+    "backfilling": "正在向 WhatsApp 请求较早的消息...",
+    "chatPinned": "聊天已置顶",
+    "chatUnpinned": "聊天已取消置顶",
+    "deleteFailed": "未删除任何消息",
+    "deletePartial": "已删除 {deleted} · 失败 {failed}",
+    "deletedForEveryone": "{count, plural, other {已为所有人删除 # 条消息}}",
+    "deletedForMe": "{count, plural, other {已为我删除 # 条消息}}",
+    "deleting": "正在删除消息...",
+    "noDeleteTarget": "没有可删除的消息",
+    "noReplyTarget": "没有可回复的消息",
+    "refresh": {
+      "cooldown": "刷新因未获响应的请求而进入冷却",
+      "in_flight": "已有一次刷新正在等待手机响应"
+    },
+    "refreshRequested": "已请求刷新；新消息将通过历史同步到达",
+    "refreshing": "正在向 WhatsApp 请求最新消息...",
+    "replyCancelled": "回复已取消"
   },
   "status": {
     "chats": "{count, plural, other {# 个聊天}}",
@@ -162,7 +203,8 @@
     "replyTo": "回复 {id}",
     "today": "今天",
     "yesterday": "昨天",
-    "you": "你"
+    "you": "你",
+    "deleted": "消息已删除"
   },
   "health": {
     "hint": {

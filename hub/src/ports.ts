@@ -27,13 +27,18 @@ export interface NetMessage {
   time: number // unix seconds
   hasMedia: boolean
   replyTo?: string
+  /** True when the message was revoked for everyone; text is kept for audit but clients render a tombstone. */
+  revoked?: boolean
 }
 
 export type NetEvent =
   | { type: "message"; message: NetMessage }
   | { type: "mention"; message: NetMessage }
   | { type: "reaction"; chat: string; messageId: string; emoji: string; from: string }
+  | { type: "messages_deleted"; chat: string; ids: string[]; mode: "me" | "everyone" }
   | { type: "connection"; connected: boolean }
+  /** The chat list may have changed (app-state sync, manual sync); re-read it. */
+  | { type: "chats" }
 
 export interface NetworkCapabilities {
   send: boolean // false when the session is read-only
@@ -119,6 +124,14 @@ export interface NetworkPort {
    * instead of pretending the chat moved.
    */
   archiveChat?(chat: string, archive: boolean): Promise<void>
+  /** Pins or unpins one chat through WhatsApp app state. Optional, like archiveChat. */
+  pinChat?(chat: string, pinned: boolean): Promise<void>
+  /** Deletes stored messages for this account or revokes them for everyone. Optional. */
+  deleteMessages?(chat: string, ids: string[], mode: "me" | "everyone"): Promise<unknown>
+  /** Asks the primary phone for recent conversations and their latest messages. Optional. */
+  refresh?(opts?: { chats?: number; messagesPerChat?: number; wait?: boolean }): Promise<unknown>
+  /** Asks the primary phone for messages older than the chat's local anchor. Optional. */
+  backfill?(chat: string, opts?: { count?: number; wait?: boolean }): Promise<unknown>
   /**
    * The group directory.
    *
@@ -134,6 +147,12 @@ export interface NetworkPort {
   communities?(opts?: { limit?: number }): Promise<NetCommunity[]>
   /** One community and its groups. Optional, like `communities`. */
   communityInfo?(community: string): Promise<NetCommunityInfo>
+  /**
+   * Forces a resync of the account's app state against WhatsApp: pins,
+   * archives, read marks, mutes and the group directory are refetched.
+   * Optional: an adapter without it has no server-side state to refresh.
+   */
+  sync?(): Promise<unknown>
   /** Writes the metadata store to a directory. Optional. */
   snapshotExport?(opts: { out?: string }): Promise<unknown>
   /** Reads a snapshot directory into the metadata store. Optional. */

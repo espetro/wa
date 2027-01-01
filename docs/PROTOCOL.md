@@ -37,9 +37,12 @@ Reads (filtered through the profile: chat globs, window, fields, id aliasing):
 `logged_out` is the same fact as the health state `logged_out`: true when there is no linked session (`was_linked` or `never_linked`). `action` names the command that repairs it: `wa pair --force` when a device was linked once (the onboarding record is there, or the live fact says a device is linked), plain `wa pair` otherwise. The store file is not evidence of anything: every sidecar start creates it, so on a fresh install it is there and holds no device.
 - `health` -> structured client health (below). Read-only, every profile.
 - `chats {limit?}` -> `ChatSummary[]` (names visible, jids aliased for agent profiles)
+- `sync` -> forces a resync of the account's app state against WhatsApp (pins, archives, read marks, mutes, group directory); returns `{synced, failed[]}`
 - `read {chat, limit?, before?}` -> messages
 - `search {query, chat?, limit?}` -> messages
-- `subscribe {events?}` -> ack, then one JSON event per line (`message`, `mention`, `reaction`, `draft.*`), filtered like reads
+- `refresh {chats?, messagesPerChat?, wait?}` -> asks the primary phone for the newest messages of recent chats; returns `{state, request_id?, conversations?, messages?, has_more?, hint?}` where `state` is `requested`, `answered`, `timeout`, `offline`, `cooldown` or `in_flight`. Metadata only, available to every profile; the phone-mediated request is rate-limited and single-flight in the sidecar.
+- `backfill {chat, count?, wait?}` -> asks the phone for older messages in one chat, anchored on the oldest stored message; needs read permission on the chat and returns the same `{state, ...}` shape.
+- `subscribe {events?}` -> ack, then one JSON event per line (`message`, `mention`, `reaction`, `chats`, `messages_deleted`, `draft.*`), filtered like reads. `chats` means the chat list may have changed; re-read `chats`. `messages_deleted` carries `{chat, ids, mode}` (`me` removed rows, `everyone` tombstones) and is followed by a `chats` event.
 
 Drafts (agent-safe writes):
 
@@ -52,6 +55,8 @@ Human only:
 - `draft.approve {id, text?}` -> sends through SendGuard, returns the Draft
 - `send {chat, text, replyTo?}` -> SendGuard, then NetworkPort.send. In `r` mode the message is queued instead of sent. In `rw` mode it is sent directly.
 - `mark_read {chat, read}`
+- `pin_chat {chat, pinned?}` -> pins or unpins a chat through WhatsApp app state; `pinned` defaults to true. Returns `{ok, chat, pinned}`.
+- `delete_messages {chat, ids, mode}` -> `mode` is `me` (delete for me, removes local rows) or `everyone` (revoke, leaves tombstones). Returns `{ok, mode, deleted[], failed[]}`; a partial batch reports the per-message failures.
 
 Queue (shared outbox):
 

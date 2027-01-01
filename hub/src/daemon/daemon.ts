@@ -137,6 +137,7 @@ const KNOWN_EVENTS = [
   "mention",
   "reaction",
   "connection",
+  "chats",
   "draft.put",
   "draft.approved",
   "draft.discarded",
@@ -147,6 +148,7 @@ const KNOWN_EVENTS = [
   "queue.sent",
   "queue.failed",
   "queue.cancelled",
+  "messages_deleted",
 ]
 
 interface ClientCtx {
@@ -205,6 +207,7 @@ function toMessage(nm: NetMessage): Message {
     text: nm.text,
     time: nm.time,
     hasMedia: nm.hasMedia,
+    revoked: nm.revoked === true,
   }
 }
 
@@ -429,7 +432,26 @@ export class Daemon {
       case "connection":
         this.fanout("connection", () => ({ connected: e.connected }))
         break
+      case "messages_deleted":
+        this.onMessagesDeleted(e)
+        break
+      case "chats":
+        this.fanout("chats", () => ({ refreshed: true }))
+        break
     }
+  }
+
+  private onMessagesDeleted(e: Extract<NetEvent, { type: "messages_deleted" }>): void {
+    this.fanout("messages_deleted", (ctx) => {
+      const chatRef: ChatRef = { id: e.chat, name: this.chatNames.get(e.chat) ?? e.chat }
+      if (!ctx.isHuman && !canRead(ctx.profile as Profile, chatRef)) return null
+      return {
+        chat: ctx.isHuman ? e.chat : this.alias(e.chat),
+        ids: e.ids,
+        mode: e.mode,
+      }
+    })
+    this.fanout("chats", () => ({ refreshed: true }))
   }
 
   private onMessageEvent(kind: "message" | "mention", nm: NetMessage): void {
@@ -685,6 +707,8 @@ export class Daemon {
         return this.mHealth(ctx)
       case "chats":
         return this.mChats(ctx, params)
+      case "sync":
+        return this.mSync(ctx)
       case "groups":
         return this.mGroups(ctx, params)
       case "group.info":
@@ -735,6 +759,14 @@ export class Daemon {
         return this.mMarkRead(ctx, params)
       case "archive":
         return this.mArchive(ctx, params)
+      case "pin_chat":
+        return this.mPinChat(ctx, params)
+      case "delete_messages":
+        return this.mDeleteMessages(ctx, params)
+      case "refresh":
+        return this.mRefresh(ctx, params)
+      case "backfill":
+        return this.mBackfill(ctx, params)
       case "token.create":
         return this.mTokenCreate(ctx, params)
       case "token.revoke":
@@ -1114,6 +1146,17 @@ export class Daemon {
     }
   }
 
+  /**
+   * Forces the network to resync its app state: pins, archives, read marks
+   * and the group directory are refetched from WhatsApp. Like the directory
+   * reads it is account metadata, not message content.
+   */
+  private async mSync(ctx: ClientCtx): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.sync) throw new HubError("unavailable", "the network adapter cannot sync")
+    return this.netCall(() => net.sync!())
+  }
+
   private async mRead(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
     const profile = ctx.profile as Profile
     const chat = await this.resolveChat(ctx, params.chat)
@@ -1468,6 +1511,47 @@ export class Daemon {
     if (!net.archiveChat) throw new HubError("unavailable", "the network adapter cannot archive chats")
     await this.netCall(() => net.archiveChat!(chat.id, archive))
     return { ok: true }
+  }
+
+  private async mPinChat(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const chat = await this.resolveChat(ctx, params.chat)
+    const pinned = params.pinned !== false
+    const net = this.requireNet()
+    if (!net.pinChat) throw new HubError("unavailable", "the network adapter cannot pin chats")
+    await this.netCall(() => net.pinChat!(chat.id, pinned))
+    return { ok: true, chat: chat.id, pinned }
+  }
+
+  private async mDeleteMessages(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    this.requireHuman(ctx)
+    const chat = await this.resolveChat(ctx, params.chat)
+    const ids = Array.isArray(params.ids) ? params.ids.filter((id): id is string => typeof id === "string" && id.length > 0) : []
+    if (ids.length === 0) throw new HubError("bad_request", "ids required")
+    const mode = params.mode === "everyone" ? "everyone" : params.mode === "me" ? "me" : null
+    if (!mode) throw new HubError("bad_request", "mode must be me or everyone")
+    const net = this.requireNet()
+    if (!net.deleteMessages) throw new HubError("unavailable", "the network adapter cannot delete messages")
+    return this.netCall(() => net.deleteMessages!(chat.id, ids, mode))
+  }
+
+  private async mRefresh(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const net = this.requireNet()
+    if (!net.refresh) throw new HubError("unavailable", "the network adapter cannot refresh history")
+    const chats = typeof params.chats === "number" ? params.chats : undefined
+    const messagesPerChat = typeof params.messagesPerChat === "number" ? params.messagesPerChat : undefined
+    const wait = params.wait !== false
+    return this.netCall(() => net.refresh!({ chats, messagesPerChat, wait }))
+  }
+
+  private async mBackfill(ctx: ClientCtx, params: Record<string, unknown>): Promise<unknown> {
+    const chat = await this.resolveChat(ctx, params.chat)
+    await this.requireReadable(ctx, chat)
+    const net = this.requireNet()
+    if (!net.backfill) throw new HubError("unavailable", "the network adapter cannot backfill history")
+    const count = typeof params.count === "number" ? params.count : undefined
+    const wait = params.wait !== false
+    return this.netCall(() => net.backfill!(chat.id, { count, wait }))
   }
 
   private mTokenCreate(ctx: ClientCtx, params: Record<string, unknown>): unknown {

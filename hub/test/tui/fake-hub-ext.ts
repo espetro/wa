@@ -45,6 +45,7 @@ export interface FakeMessage {
   time: number
   hasMedia: boolean
   replyTo?: string
+  revoked?: boolean
 }
 
 export interface FakeDraft {
@@ -269,6 +270,7 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
           text,
           time: Math.floor(Date.now() / 1000),
           hasMedia: false,
+          ...(typeof params.replyTo === "string" ? { replyTo: params.replyTo } : {}),
         }
         messages[chat] = [...(messages[chat] ?? []), sent]
         if (target) {
@@ -295,6 +297,33 @@ export async function startFakeHubExt(opts: FakeHubExtOptions = {}): Promise<Fak
         reply({ result: { ok: true } })
         return
       }
+      case "pin_chat": {
+        const target = chats.find((item) => item.chat === params.chat)
+        const pinned = params.pinned !== false
+        if (target) target.pinned = pinned
+        reply({ result: { ok: true, chat: params.chat, pinned } })
+        return
+      }
+      case "delete_messages": {
+        const chat = String(params.chat ?? "")
+        const ids = Array.isArray(params.ids) ? params.ids.filter((id): id is string => typeof id === "string") : []
+        const mode = params.mode === "everyone" ? "everyone" : "me"
+        const list = messages[chat] ?? []
+        const idSet = new Set(ids)
+        if (mode === "me") {
+          messages[chat] = list.filter((message) => !idSet.has(message.id))
+        } else {
+          messages[chat] = list.map((message) => (idSet.has(message.id) ? { ...message, revoked: true, hasMedia: false } : message))
+        }
+        reply({ result: { ok: true, mode, deleted: ids, failed: [] } })
+        return
+      }
+      case "refresh":
+        reply({ result: { state: "requested", request_id: "fake-refresh", chats: 10, messages_per_chat: 10 } })
+        return
+      case "backfill":
+        reply({ result: { state: "requested", request_id: "fake-backfill", chat: params.chat, count: 50 } })
+        return
       case "auth.state":
       case "auth.login":
       case "auth.logout": {

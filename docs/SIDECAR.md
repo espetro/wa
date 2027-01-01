@@ -32,11 +32,18 @@ What `hub/src/adapters/wa-sidecar.ts` relies on. The implementation is in `sidec
 | `reply` | `chat`, `text`, `reply_to` (required) | `{"id": string, "timestamp": number}` |
 | `mark_read` | `chat` | `"ok"` |
 | `mark_unread` | `chat` | `"ok"` |
-| `subscribe` | `events` (optional list of `message`, `mention`, `reaction`; all when omitted) | `"subscribed"`, then event lines |
+| `pin_chat` | `chat` (required); `pinned` (bool, default true) | `{"ok": true, "chat": "<jid>", "pinned": bool}` |
+| `delete_for_me` | `chat` (required); `ids` (or `id`) | `{"ok": true, "mode": "me", "deleted": ["<id>"], "failed": [{"id","error"}]}` |
+| `delete_for_everyone` | `chat` (required); `ids` (or `id`) | same shape, `"mode": "everyone"` |
+| `refresh` | `chats` (default 10, max 50); `messages_per_chat` (default 10, max 50); `wait` (default true) | `{"state": ...}` |
+| `backfill` | `chat` (required); `count` (default 50, max 100); `wait` (default true) | `{"state": ...}` |
+| `subscribe` | `events` (optional list; `message`, `mention`, `reaction` when omitted — also `chats`, `messages_deleted`, `connection`, …) | `"subscribed"`, then event lines |
 
 Notes:
 
 - `send` and `reply` are gated by the send permission (the resolved device mode; `r` is the default, so the sidecar is read-only until the config says `rw`) and a 20/minute rate limit. `WA_SIDECAR_ALLOW_SEND=1` turns the permission on explicitly, `=0` turns it off. The adapter maps `send_allowed` to the `send` and `reply` capabilities; `markRead` is always available. The sidecar protocol has no `schedule` method, so no schedule capability is exposed.
+- `pin_chat`, `delete_for_me` and `delete_for_everyone` require a live WhatsApp connection; there is no meaningful offline form of them. Pinning goes through `appstate.BuildPin` and deletes go through app-state patches (for me) or per-message revokes (for everyone), so the pin limit and the delete-for-everyone time window stay WhatsApp's rules: a rejection comes back as an error, never as a silent local change. `delete_for_everyone` results are per message: `deleted` lists the ids WhatsApp accepted, `failed` lists the rest with a reason.
+- `refresh` asks the primary phone for the newest messages of the recent conversations (`RECENT_CONVERSATIONS_ON_DEMAND_REQUEST`); `backfill` asks it for older messages in one chat, anchored on the oldest stored message and paging backwards. Both are single-flight per request/chat with short cooldowns after unanswered requests. `state` is `requested` (fire-and-forget or still waiting), `answered` (the phone replied; `conversations`/`messages`/`has_more` say what arrived), `timeout` (the phone never answered), `offline` (WhatsApp is not connected), `cooldown` (too soon after the last request) or `in_flight` (another request is already waiting). The answer arrives asynchronously through the normal history-sync path, so content shows up in `messages`/`chats` reads.
 - `messages.before` is unix **seconds** (the oldest `time` seen), not a message id. The port's `before?: string` is parsed with `Number()`; a non-numeric value is dropped rather than sent.
 - Paging: call `messages` with no `before`, then again with `before` = oldest `time` returned.
 - `pair` is a subcommand of the binary (`wa-sidecar pair`), not a protocol method.
@@ -65,11 +72,12 @@ Message:
  "sender": "<jid or \"\" for you>", "sender_name": "<name or \"You\">",
  "from_me": false, "time": 1700000100, "text": "<body>",
  "media": "image|video|gif|sticker|audio|document (omitted when none)",
- "reply_to": "<message id, omitted when none>"}
+ "reply_to": "<message id, omitted when none>", "revoked": false}
 ```
 
 - Times are unix seconds. Chats/senders are JIDs (`@s.whatsapp.net`, `@g.us`, `@lid`).
 - `text` for media/special messages starts with a tag (`[IMAGE]`, `[VOICE NOTE] 12s`, `[DOCUMENT] name`, …); the adapter's `hasMedia` comes from the `media` field only.
+- `revoked` is true when the message was deleted for everyone; it stays in the store as a tombstone so clients can render "message deleted" instead of the original body.
 - Per-message `forwarded`, `edited`, `deleted`, `mentions`, and `reactions` are stored in the metadata DB but not sent on the wire; `NetMessage` has no fields for them.
 
 ## Events
@@ -82,11 +90,14 @@ After `subscribe` ack, each event is one id-less line:
 {"event": "reaction", "reaction": {"chat": "<jid>", "chat_name": "<name>",
   "message_id": "3EB0…", "sender": "<jid or \"\">", "sender_name": "<name>",
   "emoji": "👍", "from_me": false}}
+{"event": "messages_deleted", "messages": {"chat": "<jid>", "ids": ["<id>", ...],
+  "mode": "me|everyone"}}
 ```
 
 - `message`: every incoming message **including your own** (`from_me` true; also messages sent from your phone).
 - `mention`: a message that @mentions you; also delivered as a `message`.
 - `reaction`: `emoji` empty means the reaction was taken back; own reactions have `sender: ""`, `from_me: true`.
+- `messages_deleted`: a batch of stored messages changed. `mode: "me"` means the rows were removed locally; `mode: "everyone"` means they remain as tombstones (`revoked: true` on the `Message` shape). It also fires for deletions that arrive from WhatsApp itself (revocations and app-state deletes).
 - Events cover only what happens while the app runs; history sync after being offline produces no events. Use `messages` to catch up.
 
 ## Adapter behavior on top

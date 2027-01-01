@@ -190,6 +190,24 @@ test("subscribe fan-out filters events per profile", async () => {
   }
 })
 
+test("chats net event fans out and sync reaches the port", async () => {
+  const rig = await setup()
+  try {
+    const c = await Client.connect(rig.addrFile)
+    await c.request("subscribe", { events: ["chats"] }, rig.humanToken)
+    rig.net.push({ type: "chats" })
+    const ev = await c.nextEvent()
+    assert.equal(ev.event, "chats")
+
+    const res = (await c.request("sync", {}, rig.humanToken)) as { synced?: boolean }
+    assert.equal(res.synced, true)
+    assert.equal(rig.net.syncCalls, 1)
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
 test("sendguard rate limit rejects the second send inside the window", async () => {
   const guard = new SendGuard({
     policy: { minIntervalS: 0, jitterS: 0, maxPerMinute: 1 },
@@ -408,6 +426,60 @@ test("auth.* routes to the network and refuses adapters without it", async () =>
     const lo = (await c.request("auth.logout", {}, rig.humanToken)) as Record<string, unknown>
     assert.equal(lo.state, "unlinked")
     assert.deepEqual(calls, ["state", "login:qr", "logout"])
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
+test("pin_chat and delete_messages are human-only; refresh and backfill follow read rules", async () => {
+  const rig = await setup()
+  try {
+    const { token } = await agentToken(rig, "reader")
+    const c = await Client.connect(rig.addrFile)
+    await expectCode(c.request("pin_chat", { chat: FAMILY.id, pinned: true }, token), "denied")
+    await expectCode(c.request("delete_messages", { chat: FAMILY.id, ids: ["m1"], mode: "me" }, token), "denied")
+
+    // Refresh returns metadata only, so an agent may ask for it.
+    const rf = (await c.request("refresh", { wait: false }, token)) as { state?: string }
+    assert.equal(rf.state, "requested")
+
+    // Backfill needs read permission on the chat, resolved through the alias.
+    const chats = (await c.request("chats", {}, token)) as { chat: string }[]
+    const alias = chats[0]?.chat ?? ""
+    const bf = (await c.request("backfill", { chat: alias, wait: false }, token)) as { state?: string }
+    assert.equal(bf.state, "requested")
+    assert.equal(rig.net.backfillCalls[0]?.chat, FAMILY.id)
+    await expectCode(c.request("backfill", { chat: BOSS.id, wait: false }, token), "denied")
+    c.close()
+
+    const h = await Client.connect(rig.addrFile)
+    await h.request("pin_chat", { chat: FAMILY.id, pinned: true }, rig.humanToken)
+    await h.request("delete_messages", { chat: FAMILY.id, ids: ["m1"], mode: "everyone" }, rig.humanToken)
+    await h.request("backfill", { chat: FAMILY.id, count: 25, wait: false }, rig.humanToken)
+    await h.request("refresh", { chats: 10, messagesPerChat: 10, wait: false }, rig.humanToken)
+    h.close()
+    assert.deepEqual(rig.net.pinCalls, [{ chat: FAMILY.id, pinned: true }])
+    assert.deepEqual(rig.net.deleteCalls, [{ chat: FAMILY.id, ids: ["m1"], mode: "everyone" }])
+    assert.equal(rig.net.backfillCalls.length, 2)
+    assert.equal(rig.net.refreshCalls.length, 2)
+    c.close()
+  } finally {
+    await teardown(rig)
+  }
+})
+
+test("messages_deleted fans out the chat, the ids and the mode, then a chats refresh", async () => {
+  const rig = await setup()
+  try {
+    const c = await Client.connect(rig.addrFile)
+    await c.request("subscribe", { events: ["messages_deleted", "chats"] }, rig.humanToken)
+    rig.net.push({ type: "messages_deleted", chat: FAMILY.id, ids: ["m1", "m2"], mode: "everyone" })
+    const ev = await c.nextEvent()
+    assert.equal(ev.event, "messages_deleted")
+    assert.deepEqual(ev.data, { chat: FAMILY.id, ids: ["m1", "m2"], mode: "everyone" })
+    const ev2 = await c.nextEvent()
+    assert.equal(ev2.event, "chats")
     c.close()
   } finally {
     await teardown(rig)

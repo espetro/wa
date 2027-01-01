@@ -6,7 +6,7 @@
     "bottom": "final",
     "copy_msgs": "copiar la selección o el mensaje actual",
     "copy_name": "copiar nombre del chat",
-    "delete_msg": "eliminar mensaje",
+    "delete_msg": "eliminar mensajes",
     "discard_draft": "descartar borrador",
     "down": "abajo",
     "extend_down": "ampliar selección hacia abajo",
@@ -35,7 +35,15 @@
     "directory_tab": "siguiente pestaña del directorio",
     "command_center": "el centro de comandos",
     "mark_unread": "marcar como no leído",
-    "toggle_layout": "cambiar diseño (plano/agrupado)"
+    "toggle_layout": "cambiar diseño (plano/agrupado)",
+    "sync": "sincronizar chats con WhatsApp",
+    "backfill_messages": "recuperar mensajes anteriores",
+    "cancel_reply": "cancelar respuesta",
+    "pin_chat": "fijar chat",
+    "refresh_messages": "actualizar mensajes",
+    "reply_msg": "responder al mensaje",
+    "unarchive_chat": "desarchivar",
+    "unpin_chat": "desfijar chat"
   },
   "composer": {
     "compose": "redactar",
@@ -47,7 +55,8 @@
     "queued": "en cola, se envía en {seconds}s",
     "sending": "enviando…",
     "staleDraft": "hay un mensaje nuevo desde este borrador",
-    "staleDraftDiscard": "hay un mensaje nuevo desde este borrador; descártalo primero (x)"
+    "staleDraftDiscard": "hay un mensaje nuevo desde este borrador; descártalo primero (x)",
+    "replyingTo": "respondiendo a {name}: {preview}"
   },
   "dialog": {
     "authBigger": "Agranda la terminal para mostrar el código QR",
@@ -70,7 +79,15 @@
     "commandCenterEmpty": "no hay comandos que coincidan",
     "commandCenterSearch": "escribe para buscar…",
     "commands": "Comandos",
-    "suggested": "Sugeridos"
+    "suggested": "Sugeridos",
+    "deleteEveryoneUnavailable": "solo se pueden eliminar para todos tus mensajes recientes",
+    "deleteForEveryone": "Eliminar para todos",
+    "deleteForMe": "Eliminar para mí",
+    "deleteInChat": "en {chat}",
+    "deleteKeys": "↑↓ elegir · enter confirmar · esc cancelar",
+    "deleteQuestionMany": "{count, plural, one {# mensaje por eliminar?} other {# mensajes por eliminar?}}",
+    "deleteQuestionOne": "¿Eliminar mensaje?",
+    "deleteTitle": "eliminar mensajes"
   },
   "footer": {
     "auth": "r qr · c código · o cerrar sesión · esc cerrar",
@@ -80,7 +97,9 @@
     "filter": "escribe para filtrar · enter elegir · esc limpiar",
     "send": "enter enviar",
     "health": "r actualizar · esc cerrar",
-    "commandCenter": "escribe para buscar · enter ejecutar · esc cerrar"
+    "commandCenter": "escribe para buscar · enter ejecutar · esc cerrar",
+    "cancelReply": "esc cancelar respuesta",
+    "delete": "↑↓ elegir · enter confirmar · esc cancelar"
   },
   "hint": {
     "copy": "copiar",
@@ -91,7 +110,10 @@
     "open": "abrir",
     "pane": "panel",
     "palette": "comandos",
-    "filter": "filtrar"
+    "filter": "filtrar",
+    "delete": "eliminar",
+    "deleteSelected": "eliminar {count}",
+    "reply": "responder"
   },
   "list": {
     "empty": "sin chats",
@@ -117,7 +139,6 @@
     "authUnsupported": "este hub aún no puede vincular ni desvincular (usa wa pair)",
     "copied": "{count, plural, one {# mensaje copiado} other {# mensajes copiados}}",
     "copiedName": "nombre del chat copiado",
-    "deleteUnsupported": "el hub aún no admite eliminar",
     "discarded": "borrador descartado",
     "linked": "vinculado",
     "loggedOut": "sesión cerrada",
@@ -130,7 +151,27 @@
     "archived": "chat archivado",
     "unarchived": "chat desarchivado",
     "noChatSelected": "no hay chat seleccionado",
-    "newMessage": "Nuevo mensaje en {name}"
+    "newMessage": "Nuevo mensaje en {name}",
+    "synced": "sincronizado con WhatsApp",
+    "syncing": "sincronizando con WhatsApp...",
+    "backfillRequested": "recuperación solicitada; los mensajes antiguos llegan por la sincronización del historial",
+    "backfilling": "pidiendo a WhatsApp los mensajes anteriores...",
+    "chatPinned": "chat fijado",
+    "chatUnpinned": "chat desfijado",
+    "deleteFailed": "no se eliminó ningún mensaje",
+    "deletePartial": "{deleted} eliminados · {failed} fallidos",
+    "deletedForEveryone": "{count, plural, one {# mensaje eliminado para todos} other {# mensajes eliminados para todos}}",
+    "deletedForMe": "{count, plural, one {# mensaje eliminado para mí} other {# mensajes eliminados para mí}}",
+    "deleting": "eliminando mensajes...",
+    "noDeleteTarget": "no hay mensajes para eliminar",
+    "noReplyTarget": "no hay mensaje al que responder",
+    "refresh": {
+      "cooldown": "la actualización está en pausa tras solicitudes sin respuesta",
+      "in_flight": "ya hay una actualización esperando al teléfono"
+    },
+    "refreshRequested": "actualización solicitada; los mensajes nuevos llegan por la sincronización del historial",
+    "refreshing": "pidiendo a WhatsApp los mensajes recientes...",
+    "replyCancelled": "respuesta cancelada"
   },
   "status": {
     "chats": "{count, plural, one {# chat} other {# chats}}",
@@ -162,7 +203,8 @@
     "replyTo": "respuesta a {id}",
     "today": "Hoy",
     "yesterday": "Ayer",
-    "you": "tú"
+    "you": "tú",
+    "deleted": "mensaje eliminado"
   },
   "health": {
     "hint": {

@@ -147,7 +147,7 @@ test("every catalog has exactly the English keys with the same placeholders", ()
 })
 
 test("every catalog message formats for sample values without throwing or leaking ICU syntax", () => {
-  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1", percent: 40, attempt: 2, when: "Today 14:03", account: "a", path: "/p" }
+  const values = { count: 2, agent: "bot", error: "e", seconds: 3, phone: "+1", id: "m1", percent: 40, attempt: 2, when: "Today 14:03", account: "a", path: "/p", chat: "Test Chat", preview: "hello", deleted: 1, failed: 1 }
   for (const locale of ALL) {
     const { t } = createI18n({ locale, env: {} })
     for (const key of Object.keys(catalogFor("en"))) {
@@ -192,15 +192,19 @@ test("plural audit: counted nouns pluralize; bare numbers and unit abbreviations
   const counted = Object.entries(en).filter(([, message]) => /\{(count|seconds)\b/.test(message))
   assert.deepEqual(counted.map(([key]) => key).sort(), [
     "composer.queued",
+    "dialog.deleteQuestionMany",
     "health.line.historyChunks",
     "health.line.keepalive",
     "health.line.offlinePending",
     "health.line.reconnectNext",
     "hint.copySelected",
+    "hint.deleteSelected",
     "notice.copied",
+    "notice.deletedForEveryone",
+    "notice.deletedForMe",
     "status.chats",
   ])
-  const plural = new Set(["notice.copied", "status.chats", "health.line.historyChunks", "health.line.keepalive", "health.line.offlinePending"])
+  const plural = new Set(["dialog.deleteQuestionMany", "notice.copied", "notice.deletedForEveryone", "notice.deletedForMe", "status.chats", "health.line.historyChunks", "health.line.keepalive", "health.line.offlinePending"])
   for (const [key, message] of counted) {
     assert.equal(message.includes(", plural,"), plural.has(key), key)
   }
@@ -311,6 +315,10 @@ test("the native ICU subset formatter matches intl-messageformat on every catalo
     percent: 40,
     when: "2026-03-03 12:00",
     name: "Test Chat",
+    chat: "Test Chat",
+    preview: "hello",
+    deleted: 1,
+    failed: 1,
   }
   for (const locale of ALL) {
     const catalog = catalogFor(locale)

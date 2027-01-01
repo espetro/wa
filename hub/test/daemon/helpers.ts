@@ -38,7 +38,12 @@ export class FakeNet implements NetworkPort {
   searchResults: NetMessage[] = []
   sent: { chat: string; text: string; replyTo?: string }[] = []
   readMarks: { chat: string; read: boolean }[] = []
+  pinCalls: { chat: string; pinned: boolean }[] = []
+  deleteCalls: { chat: string; ids: string[]; mode: "me" | "everyone" }[] = []
+  refreshCalls: { chats?: number; messagesPerChat?: number; wait?: boolean }[] = []
+  backfillCalls: { chat: string; count?: number; wait?: boolean }[] = []
   failNextSend = false
+  syncCalls = 0
   /** When set, `health()` reports this state (an adapter without it falls back to `status`). */
   healthState: HealthState | null = null
   /** The optional auth methods; unset means the adapter cannot link or unlink. */
@@ -84,6 +89,26 @@ export class FakeNet implements NetworkPort {
   markRead(chat: string, read: boolean) {
     this.readMarks.push({ chat, read })
     return Promise.resolve()
+  }
+  sync() {
+    this.syncCalls++
+    return Promise.resolve({ synced: true, failed: [] })
+  }
+  pinChat(chat: string, pinned: boolean) {
+    this.pinCalls.push({ chat, pinned })
+    return Promise.resolve()
+  }
+  deleteMessages(chat: string, ids: string[], mode: "me" | "everyone") {
+    this.deleteCalls.push({ chat, ids, mode })
+    return Promise.resolve({ ok: true, deleted: ids, failed: [] })
+  }
+  refresh(opts?: { chats?: number; messagesPerChat?: number; wait?: boolean }) {
+    this.refreshCalls.push(opts ?? {})
+    return Promise.resolve({ state: "requested" })
+  }
+  backfill(chat: string, opts?: { count?: number; wait?: boolean }) {
+    this.backfillCalls.push({ chat, ...(opts ?? {}) })
+    return Promise.resolve({ state: "requested" })
   }
   close() {
     this.genDone = true

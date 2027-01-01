@@ -197,7 +197,7 @@ test("a live message arrives, is appended and bumps the chat", async () => {
   try {
     assert.equal(h.controller.state.selectedChat, "p_1")
     h.hub.push({
-      type: "message",
+      event: "message",
       data: {
         chat: "p_1",
         message: {
@@ -231,7 +231,7 @@ test("a live message for another chat raises its unread count", async () => {
   const h = await harness()
   try {
     h.hub.push({
-      type: "message",
+      event: "message",
       data: {
         chat: "p_2",
         message: {
@@ -313,7 +313,7 @@ test("a sent message's real row replaces the composer echo", async () => {
     assert.ok(echoes()[0]?.id.startsWith("local-"))
     // The sidecar records the send, so the real row arrives as a live event.
     h.hub.push({
-      type: "message",
+      event: "message",
       data: {
         chat,
         message: {
@@ -524,7 +524,7 @@ test("a draft that goes stale over the event stream is marked stale", async () =
   })
   try {
     h.hub.push({
-      type: "draft.stale",
+      event: "draft.stale",
       data: {
         draft: {
           id: "d1",

@@ -38,6 +38,7 @@ test("wa_read, wa_search, wa_draft_put and wa_draft_discard refuse missing argum
         ["wa_draft_put", { text: "hi" }, /needs a chat/],
         ["wa_draft_put", { chat: "p_1" }, /needs a text/],
         ["wa_draft_discard", {}, /needs a draft id/],
+        ["wa_backfill", {}, /needs a chat/],
       ] as const) {
         const res = await call(client, tool, args as Record<string, unknown>)
         assert.equal(res.isError, true, `${tool} ${JSON.stringify(args)} should fail`)
@@ -68,6 +69,15 @@ test("the read and draft tools shape their hub parameters", async () => {
 
       await call(client, "wa_search", { query: "saturday", chat: "p_1", limit: 3 })
       assert.deepEqual(hub.requests.at(-1)?.params, { query: "saturday", limit: 3, chat: "p_1" })
+
+      await call(client, "wa_refresh", {})
+      assert.deepEqual(hub.requests.at(-1)?.params, { wait: true })
+
+      await call(client, "wa_refresh", { chats: 20, messagesPerChat: 15, wait: false })
+      assert.deepEqual(hub.requests.at(-1)?.params, { chats: 20, messagesPerChat: 15, wait: false })
+
+      await call(client, "wa_backfill", { chat: "family", count: 25 })
+      assert.deepEqual(hub.requests.at(-1)?.params, { chat: "family", count: 25, wait: true })
 
       await call(client, "wa_draft_put", { chat: "p_1", text: "hi", replyTo: "m2", note: "for review" })
       assert.deepEqual(hub.requests.at(-1)?.params, { chat: "p_1", text: "hi", replyTo: "m2", note: "for review" })

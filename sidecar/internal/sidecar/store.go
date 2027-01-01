@@ -158,6 +158,7 @@ type Message struct {
 	Text       string `json:"text"`
 	Media      string `json:"media,omitempty"`
 	ReplyTo    string `json:"reply_to,omitempty"`
+	Revoked    bool   `json:"revoked"`
 }
 
 // storedMessage is a message row plus the contact fields.
@@ -175,15 +176,16 @@ type storedMessage struct {
 	quotedID     string
 	quotedSender string
 	quotedText   string
+	revoked      bool
 }
 
 const msgColumns = "id, chat_id, contact_id, contact_name, contact_short, timestamp, from_me, forwarded, text, " +
-	"COALESCE(media_type, ''), COALESCE(quoted_id, ''), COALESCE(quoted_sender, ''), COALESCE(quoted_text, '')"
+	"COALESCE(media_type, ''), COALESCE(quoted_id, ''), COALESCE(quoted_sender, ''), COALESCE(quoted_text, ''), COALESCE(revoked, 0)"
 
 func scanMessage(rows *sql.Rows) (storedMessage, error) {
 	var m storedMessage
 	err := rows.Scan(&m.id, &m.chatID, &m.contactID, &m.contactName, &m.contactShort,
-		&m.timestamp, &m.fromMe, &m.forwarded, &m.text, &m.mediaType, &m.quotedID, &m.quotedSender, &m.quotedText)
+		&m.timestamp, &m.fromMe, &m.forwarded, &m.text, &m.mediaType, &m.quotedID, &m.quotedSender, &m.quotedText, &m.revoked)
 	return m, err
 }
 
@@ -339,6 +341,130 @@ func (s *Server) searchMessages(query, chat string, limit int) ([]Message, error
 	return out, rows.Err()
 }
 
+// storedMessageByID reads one message row. It is the local knowledge the
+// write paths need: sender and age for a deletion, text and sender for a
+// reply's quoted-message metadata.
+func (s *Server) storedMessageByID(id string) (storedMessage, bool, error) {
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return storedMessage{}, false, fmt.Errorf("metadata store not open")
+	}
+	rows, err := db.Query(`SELECT `+msgColumns+` FROM messages WHERE id = ?`, id)
+	if err != nil {
+		return storedMessage{}, false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return storedMessage{}, false, rows.Err()
+	}
+	m, err := scanMessage(rows)
+	return m, err == nil, err
+}
+
+// oldestStoredMessage reads the local backfill anchor for one chat.
+func (s *Server) oldestStoredMessage(chat string) (storedMessage, bool, error) {
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return storedMessage{}, false, fmt.Errorf("metadata store not open")
+	}
+	rows, err := db.Query(`SELECT `+msgColumns+` FROM messages WHERE chat_id = ? ORDER BY timestamp ASC LIMIT 1`, chat)
+	if err != nil {
+		return storedMessage{}, false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return storedMessage{}, false, rows.Err()
+	}
+	m, err := scanMessage(rows)
+	return m, err == nil, err
+}
+
+// markMessagesRevoked marks local rows as deleted for everyone. The rows stay
+// visible as tombstones; their original text remains in the store, as it does
+// in WhatsApp's own model, but clients render only the revoked state.
+func (s *Server) markMessagesRevoked(chat string, ids []string) error {
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return fmt.Errorf("metadata store not open")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(`UPDATE messages SET revoked = 1 WHERE chat_id = ? AND id = ?`, chat, id); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	if err := refreshConversationPreviewTx(tx, chat); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteMessagesForMe removes local rows after WhatsApp accepted the
+// delete-for-me app-state mutation. Unlike a revoke, these rows leave no
+// tombstone in the local transcript.
+func (s *Server) deleteMessagesForMe(chat string, ids []string) error {
+	s.mu.RLock()
+	db := s.meta
+	s.mu.RUnlock()
+	if db == nil {
+		return fmt.Errorf("metadata store not open")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(`DELETE FROM messages WHERE chat_id = ? AND id = ?`, chat, id); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM reactions WHERE msg_id = ?`, id); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	if err := refreshConversationPreviewTx(tx, chat); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// refreshConversationPreviewTx recomputes the list-row preview and timestamp
+// after rows disappear or become tombstones. The unread count is chat-level
+// state rather than per-message state, so only an empty transcript clears it;
+// otherwise the app-state truth stays authoritative.
+func refreshConversationPreviewTx(tx *sql.Tx, chat string) error {
+	var id, preview string
+	var ts int64
+	var revoked bool
+	err := tx.QueryRow(`SELECT id, COALESCE(text, ''), timestamp, COALESCE(revoked, 0)
+		FROM messages WHERE chat_id = ? ORDER BY timestamp DESC LIMIT 1`, chat).Scan(&id, &preview, &ts, &revoked)
+	if err == sql.ErrNoRows {
+		_, err = tx.Exec(`UPDATE conversations SET last_msg_time = 0, preview = '', unread = 0, mentioned = 0 WHERE jid = ?`, chat)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if revoked {
+		preview = "message deleted"
+	}
+	_, err = tx.Exec(`UPDATE conversations SET last_msg_time = ?, preview = ? WHERE jid = ?`, ts, preview, chat)
+	return err
+}
+
 func escapeLike(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, "%", `\%`)
@@ -361,6 +487,7 @@ func (m storedMessage) toWire() Message {
 		Text:       m.text,
 		Media:      m.mediaType,
 		ReplyTo:    m.quotedID,
+		Revoked:    m.revoked,
 	}
 	return out
 }

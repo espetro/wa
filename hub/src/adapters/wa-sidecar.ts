@@ -127,6 +127,7 @@ interface WireMessage {
   text?: string
   media?: string
   reply_to?: string
+  revoked?: boolean
 }
 
 interface WireGroup {
@@ -388,7 +389,7 @@ class PushQueue<T> {
   }
 }
 
-const SUBSCRIBE_EVENTS = ["message", "mention", "reaction"]
+const SUBSCRIBE_EVENTS = ["message", "mention", "reaction", "chats", "messages_deleted"]
 
 function toChatSummary(c: WireChat): ChatSummary {
   return {
@@ -422,6 +423,9 @@ function toNetMessage(m: WireMessage): NetMessage {
   if (typeof m.reply_to === "string" && m.reply_to.length > 0) {
     out.replyTo = m.reply_to
   }
+  if (m.revoked === true) {
+    out.revoked = true
+  }
   return out
 }
 
@@ -441,6 +445,15 @@ function toNetEvent(msg: Record<string, unknown>): NetEvent | null {
       emoji: r.emoji ?? "",
       from: sender !== "" ? sender : r.from_me === true ? "me" : "",
     }
+  }
+  if (ev === "messages_deleted") {
+    const raw = (msg.messages ?? {}) as { chat?: string; ids?: unknown; mode?: string }
+    const ids = Array.isArray(raw.ids) ? raw.ids.filter((id): id is string => typeof id === "string") : []
+    const mode = raw.mode === "everyone" ? "everyone" : "me"
+    return { type: "messages_deleted", chat: raw.chat ?? "", ids, mode }
+  }
+  if (ev === "chats") {
+    return { type: "chats" }
   }
   return null // reminder and anything unknown: no NetEvent equivalent
 }
@@ -696,6 +709,28 @@ export class WaSidecar implements NetworkPort {
     await this.request("archive", { chat, archive })
   }
 
+  async pinChat(chat: string, pinned: boolean): Promise<void> {
+    await this.request("pin_chat", { chat, pinned })
+  }
+
+  async deleteMessages(chat: string, ids: string[], mode: "me" | "everyone"): Promise<unknown> {
+    const method = mode === "everyone" ? "delete_for_everyone" : "delete_for_me"
+    return this.request(method, { chat, ids })
+  }
+
+  async refresh(opts: { chats?: number; messagesPerChat?: number; wait?: boolean } = {}): Promise<unknown> {
+    const params: Record<string, unknown> = { wait: opts.wait !== false }
+    if (opts.chats !== undefined) params.chats = opts.chats
+    if (opts.messagesPerChat !== undefined) params.messages_per_chat = opts.messagesPerChat
+    return this.request("refresh", params)
+  }
+
+  async backfill(chat: string, opts: { count?: number; wait?: boolean } = {}): Promise<unknown> {
+    const params: Record<string, unknown> = { chat, wait: opts.wait !== false }
+    if (opts.count !== undefined) params.count = opts.count
+    return this.request("backfill", params)
+  }
+
   async groups(opts: { limit?: number } = {}): Promise<NetGroup[]> {
     const params: Record<string, unknown> = {}
     if (opts.limit !== undefined) {
@@ -742,6 +777,10 @@ export class WaSidecar implements NetworkPort {
       community: toNetCommunity(raw?.community ?? {}),
       groups: groups.map(toNetCommunityGroup),
     }
+  }
+
+  async sync(): Promise<unknown> {
+    return this.request("sync")
   }
 
   async snapshotExport(opts: { out?: string } = {}): Promise<unknown> {

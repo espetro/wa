@@ -9,6 +9,7 @@
 // exists here), the label the user reads, and the keys that already run it.
 
 import type { ActionId, Keymap } from "./keymap.ts"
+import type { ChatView, DraftView, MessageView } from "./model.ts"
 
 /** One command in the command center. */
 export interface Command {
@@ -24,7 +25,42 @@ export interface Command {
   keywords: string
   /** The keys that already run the command; shown next to the label, "" when none. */
   keys: string
+  /** Contextual relevance, ahead of the MRU memory when the query is empty. */
+  suggested?: boolean
 }
+
+/** The message the composer is answering. */
+export interface ReplyTarget {
+  chat: string
+  messageId: string
+  senderName: string
+  preview: string
+}
+
+/**
+ * What the command center may know about the app right now. Commands decide
+ * their own availability from this small snapshot; they never reach into the
+ * TUI controller.
+ */
+export interface CommandContext {
+  pane: "list" | "thread" | "composer" | "other"
+  mode: string
+  /** The chat commands should act on: highlighted in the list, open elsewhere. */
+  chat: ChatView | null
+  /** A highlighted section header, when the list cursor is on one. */
+  sectionId: string | null
+  /** The transcript the transcript-focused commands may act on. */
+  messages: readonly MessageView[]
+  cursorId: string
+  selectedIds: readonly string[]
+  selectionCount: number
+  replyTarget: ReplyTarget | null
+  draft: DraftView | null
+  connected: boolean
+  canSend: boolean
+}
+
+export type CommandPredicate = (context: CommandContext) => boolean
 
 /** The command the center opens on, and the one the cursor is on. */
 export interface CommandCenterState {
@@ -63,6 +99,14 @@ export interface CommandSpec {
   description: string
   /** The keymap action this command is, when it is one; its keys show on the row. */
   actionId?: ActionId
+  /** Hidden when this returns false; unavailable commands cannot be found either. */
+  when?: CommandPredicate
+  /** The action id whose catalog label the command shows when it changes with context (pin/unpin). */
+  labelKey?: (context: CommandContext) => string
+  /** Extra searchable words when they change with context. */
+  keywords?: string | ((context: CommandContext) => string)
+  /** Floats the command into Suggested when the context makes it likely. */
+  suggested?: CommandPredicate
 }
 
 /** Sentence case: the first letter up, the rest as it is. */
@@ -101,7 +145,8 @@ export function commandCenterSections(
   const byAction = new Map(commands.map((command) => [command.action, command]))
   const suggested: Command[] = []
   const taken = new Set<string>()
-  for (const id of [...mru, ...curated]) {
+  const contextual = commands.filter((command) => command.suggested === true).map((command) => command.action)
+  for (const id of [...contextual, ...mru, ...curated]) {
     if (suggested.length >= SUGGESTED_MAX) break
     const command = byAction.get(id)
     if (!command || taken.has(id)) continue
@@ -126,19 +171,22 @@ export function commandCenterSections(
 export function commandCenterCommands(
   keymap: Keymap,
   specs: readonly CommandSpec[],
+  context: CommandContext,
   label: (id: string) => string,
   keywords: (id: string) => string,
 ): Command[] {
   const out: Command[] = []
   for (const spec of specs) {
+    if (spec.when !== undefined && !spec.when(context)) continue
     const bound = spec.actionId === undefined ? [] : keymap.bindings[spec.actionId]
     out.push({
       action: spec.id,
       actionId: spec.actionId,
-      label: sentence(label(spec.id)),
+      label: sentence(label(spec.labelKey ? spec.labelKey(context) : spec.id)),
       description: sentence(spec.description),
-      keywords: keywords(spec.id),
+      keywords: (typeof spec.keywords === "function" ? spec.keywords(context) : spec.keywords ?? keywords(spec.id)).toLowerCase(),
       keys: bound.length > 0 ? bound.join(", ") : "",
+      suggested: spec.suggested?.(context) === true,
     })
   }
   return out

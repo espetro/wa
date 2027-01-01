@@ -29,6 +29,8 @@ export interface MessageView {
   time: number
   replyTo: string
   hasMedia: boolean
+  /** True when the message was revoked for everyone and should render as a tombstone. */
+  revoked: boolean
 }
 
 export interface DraftView {
@@ -124,6 +126,7 @@ export function normalizeMessage(raw: unknown): MessageView | null {
     time: num(r.time),
     replyTo: str(r.replyTo !== undefined ? r.replyTo : r.reply_to),
     hasMedia: bool(r.hasMedia),
+    revoked: bool(r.revoked),
   }
 }
 

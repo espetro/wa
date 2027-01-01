@@ -152,6 +152,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.backfill_messages"]
+value = "回填较早消息"
+source_hash = "661a4293897ce85d8400e6d459a124f2032b9df5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."action.bottom"]
 value = "底部"
 source_hash = "c03e9099aad17cb58e4fff1d93d751105735c9c2"
@@ -159,6 +167,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.cancel_reply"]
+value = "取消回复"
+source_hash = "dea21eac2e3bbe38b216006fbe02fc7edbebe21d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."action.command_center"]
 value = "命令中心"
@@ -185,11 +201,11 @@ updated_at = "2026-12-14T21:21:02Z"
 
 [entries."action.delete_msg"]
 value = "删除消息"
-source_hash = "59815a2b4b6746da7c39025d1b702aa57973b526"
+source_hash = "73504780bc3b6a01a4abb1192f3c8a07a05a3a37"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2027-01-01T23:12:09Z"
 
 [entries."action.directory"]
 value = "通讯录：联系人、群组、社群"
@@ -334,6 +350,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.pin_chat"]
+value = "置顶聊天"
+source_hash = "f9ea7e823a34c0cbcd67fd05037408c92fb5eb34"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."action.prev_chat"]
 value = "上一个聊天"
 source_hash = "d1fff5ab36ef30261fe26729de131a3818c632cb"
@@ -366,6 +390,22 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.refresh_messages"]
+value = "刷新消息"
+source_hash = "9ecd25638640f65c05fbc35eb9b757acf0c64fa9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."action.reply_msg"]
+value = "回复消息"
+source_hash = "b57c981ad0a9d07a78681c1c1efb804f9072cf16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."action.select_mode"]
 value = "可视模式：j/k 扩展选择"
 source_hash = "9d0cd8c7d5145a278e7d4864dc862341b87ac14e"
@@ -382,6 +422,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.sync"]
+value = "与 WhatsApp 同步聊天"
+source_hash = "bf48767c5bd2ebe416a6a5cb5de3ae1c3b41f3ba"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
+
 [entries."action.toggle_layout"]
 value = "切换布局（平铺/分组）"
 source_hash = "c446c54c3473e1775eb86eb5eb0328f73af5d0d5"
@@ -397,6 +445,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.unarchive_chat"]
+value = "取消归档"
+source_hash = "549550b00cb1c17506374d695c979346b1c724e0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."action.unpin_chat"]
+value = "取消置顶聊天"
+source_hash = "3cbebe290610c081325c511c75f7d6851f1a508c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."action.up"]
 value = "向上"
@@ -461,6 +525,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.replyingTo"]
+value = "回复 {name}：{preview}"
+source_hash = "1789d4b7942ba70b2cdeebf8a70a8914ddae5b1f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."composer.sending"]
 value = "发送中…"
@@ -606,6 +678,70 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-30T12:40:39Z"
 
+[entries."dialog.deleteEveryoneUnavailable"]
+value = "只有你最近的消息可以为所有人删除"
+source_hash = "c52cdf1567ca34f40dcc4154923a4a26e102af47"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteForEveryone"]
+value = "为所有人删除"
+source_hash = "e055a8d6ad416538613ccf385d36401059157ebd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteForMe"]
+value = "为我删除"
+source_hash = "7eeed68ef2c22fd477b340d9f568d7e07ecf6c6a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteInChat"]
+value = "在 {chat} 中"
+source_hash = "828b36d2727ea6d8a693cd1f04167e05f2563c70"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteKeys"]
+value = "↑↓ 选择 · enter 确认 · esc 取消"
+source_hash = "b1588f33f884251474f9a32f4106b7f329bc3eb0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteQuestionMany"]
+value = "{count, plural, other {删除 # 条消息？}}"
+source_hash = "c49071ac64bdff0d890db9ffa0c0acd8138db19e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:18:37Z"
+
+[entries."dialog.deleteQuestionOne"]
+value = "删除消息？"
+source_hash = "d536cfe924cd7fa6dfb6df3d9efdbad1de926acd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteTitle"]
+value = "删除消息"
+source_hash = "73504780bc3b6a01a4abb1192f3c8a07a05a3a37"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."dialog.discardKeys"]
 value = "y 丢弃 · n 或 esc 保留"
 source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
@@ -697,6 +833,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."footer.cancelReply"]
+value = "esc 取消回复"
+source_hash = "48038e97af5f6bcfbe662d34b02be8d9b0b034a2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."footer.commandCenter"]
 value = "输入以搜索 · enter 运行 · esc 关闭"
 source_hash = "9970e65f0aa028a7fea9b92b0ce3475529715846"
@@ -712,6 +856,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.delete"]
+value = "↑↓ 选择 · enter 确认 · esc 取消"
+source_hash = "b1588f33f884251474f9a32f4106b7f329bc3eb0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."footer.emoji"]
 value = "↑↓ 选择 · enter 插入 · esc 关闭"
@@ -1047,6 +1199,22 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.delete"]
+value = "删除"
+source_hash = "9485989ff514b5106b7738850fd73c23e8c1e3f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."hint.deleteSelected"]
+value = "删除 {count} 条"
+source_hash = "40f15b27b23cef0ff92ea01c7fc2477fd2605d97"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."hint.extend"]
 value = "选择"
 source_hash = "81448fe273247b533b9f018e96c158cab7901247"
@@ -1094,6 +1262,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.reply"]
+value = "回复"
+source_hash = "a5dfd1e2a15413c239c56947f6e8790101036d25"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."list.empty"]
 value = "没有聊天"
@@ -1239,6 +1415,38 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.backfillRequested"]
+value = "已请求回填；较早消息将通过历史同步到达"
+source_hash = "7d296f705ad62ceab063a514470107e3737ec920"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.backfilling"]
+value = "正在向 WhatsApp 请求较早的消息..."
+source_hash = "1c58b686d4be26167d3346f9426056998d407d60"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.chatPinned"]
+value = "聊天已置顶"
+source_hash = "7e6224d41bbdf5d204a0c13ea82fcef8652a2f41"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.chatUnpinned"]
+value = "聊天已取消置顶"
+source_hash = "84e2d7b1b1c8e4e6c60fbd97ca9fa073846bdb5a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.copied"]
 value = "{count, plural, other {已复制 # 条消息}}"
 source_hash = "050de2521e7dd1340babe8914ff7803618db225b"
@@ -1255,13 +1463,45 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."notice.deleteUnsupported"]
-value = "hub 暂不支持删除"
-source_hash = "55d969c78ac531b187b9f231bb022c6b4d10bc25"
+[entries."notice.deleteFailed"]
+value = "未删除任何消息"
+source_hash = "1ffb23a4569067d0f38bd6a1e890504bf193cd07"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletePartial"]
+value = "已删除 {deleted} · 失败 {failed}"
+source_hash = "888ee02687a636544c36c2d8e8d5db271e72e2ef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletedForEveryone"]
+value = "{count, plural, other {已为所有人删除 # 条消息}}"
+source_hash = "b0652d9d9dc2ad3683ac91b0208e0a2c9d18bf1b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletedForMe"]
+value = "{count, plural, other {已为我删除 # 条消息}}"
+source_hash = "154de21b4cb5152cd23e500f5da6728787728b01"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deleting"]
+value = "正在删除消息..."
+source_hash = "ce6f1512d56f43646f8d98bc400e78b88df303be"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."notice.discarded"]
 value = "草稿已丢弃"
@@ -1311,6 +1551,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-29T16:34:23Z"
 
+[entries."notice.noDeleteTarget"]
+value = "没有可删除的消息"
+source_hash = "346168f9045bdff90b1eca73f8d9bc2425402f2e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.noMessages"]
 value = "没有可选择的消息"
 source_hash = "bb62aedb517fca91096482c0a0acb4005c530d45"
@@ -1319,6 +1567,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.noReplyTarget"]
+value = "没有可回复的消息"
+source_hash = "a0965e10c0e5dad1abd122c25571ab32805907cc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.noUnread"]
 value = "没有未读聊天"
 source_hash = "32947c06a5c36dee94c4df01ab085546c05b1e67"
@@ -1326,6 +1582,46 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.refresh.cooldown"]
+value = "刷新因未获响应的请求而进入冷却"
+source_hash = "b0f5e4fb6575b0f58d9368b7c179d9066e5830ce"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refresh.in_flight"]
+value = "已有一次刷新正在等待手机响应"
+source_hash = "520cc74cd0f476a5296812cb164399b01f649ec4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refreshRequested"]
+value = "已请求刷新；新消息将通过历史同步到达"
+source_hash = "1791379cc74d77c5fda8d0b8441e3e639d36851e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refreshing"]
+value = "正在向 WhatsApp 请求最新消息..."
+source_hash = "c10ca78598b081ab9476de849b8497a8f489823e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.replyCancelled"]
+value = "回复已取消"
+source_hash = "6f4ba2f61b073b9c4837c24f82903df97ef1b157"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."notice.selectFirst"]
 value = "请先打开一个聊天，再按 tab 进入其消息"
@@ -1350,6 +1646,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.synced"]
+value = "已与 WhatsApp 同步"
+source_hash = "90e7392116e0d02207615bd88766f60d6818b907"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
+
+[entries."notice.syncing"]
+value = "正在与 WhatsApp 同步..."
+source_hash = "34d02bbc9050971b76dc4ff64cfda2e325948953"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2026-12-31T13:18:09Z"
 
 [entries."notice.unarchived"]
 value = "聊天已取消归档"
@@ -1508,6 +1820,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
+
+[entries."transcript.deleted"]
+value = "消息已删除"
+source_hash = "ee9511e05985b22f1259e379f8082e613bbf835f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."transcript.empty"]
 value = "没有消息"
