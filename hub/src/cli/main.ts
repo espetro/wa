@@ -16,6 +16,7 @@ import {
   renderDrafts,
   renderGroupInfo,
   renderGroups,
+  renderHistoryResult,
   renderMessages,
   renderParticipants,
   renderQueue,
@@ -101,7 +102,8 @@ function wrapHandlers(node: unknown): void {
 }
 
 const HUB_COMMANDS = [
-  "status", "chats", "read", "search", "watch", "draft", "send", "queue", "token"
+  "status", "chats", "read", "search", "watch", "draft", "send", "queue", "token",
+  "refresh", "backfill"
 ]
 
 interface GlobalOpts {
@@ -178,6 +180,8 @@ function usageFor(cmd: string, args: Record<string, unknown>): string | null {
       return args.chat ? null : "usage: wa read <chat> [--limit <n>] [--before <id>]"
     case "search":
       return args.query ? null : "usage: wa search <query> [--chat <chat>] [--limit <n>]"
+    case "backfill":
+      return args.chat ? null : "usage: wa backfill <chat> [--count <n>] [--no-wait]"
     case "draft": {
       const sub = args.sub
       if (sub === "put") {
@@ -316,6 +320,25 @@ async function handleHubCommands(
         const res = rows(await client.call("search", params))
         if (asJson) emitJson(res)
         else renderMessages(res)
+        break
+      }
+      case "refresh": {
+        const params: Record<string, unknown> = {}
+        if (args.chats !== undefined) params.chats = args.chats
+        if (args.messagesPerChat !== undefined) params.messagesPerChat = args.messagesPerChat
+        params.wait = args.noWait !== true
+        const res = record(await client.call("refresh", params))
+        if (asJson) emitJson(res)
+        else renderHistoryResult(res)
+        break
+      }
+      case "backfill": {
+        const params: Record<string, unknown> = { chat: args.chat }
+        if (args.count !== undefined) params.count = args.count
+        params.wait = args.noWait !== true
+        const res = record(await client.call("backfill", params))
+        if (asJson) emitJson(res)
+        else renderHistoryResult(res)
         break
       }
       case "watch": {
@@ -642,6 +665,36 @@ const program = {
       },
       handler: async (opts, args) => {
         const code = await handleHubCommands("search", { query: args[0], chat: opts.chat, limit: opts.limit }, opts.profile, opts.json, opts.text)
+
+        process.exitCode = code
+
+        return code
+      },
+    }),
+    refresh: command("ask the phone for the newest messages of recent chats", {
+      options: {
+        chats: int({ description: "how many recent chats (default 10, max 50)" }),
+        "messages-per-chat": int({ description: "messages per chat (default 10, max 50)" }),
+        "no-wait": bool({ description: "return immediately instead of waiting for the phone" }),
+        json: jsonOpt, text: textOpt, profile: profileOpt,
+      },
+      handler: async (opts) => {
+        const code = await handleHubCommands("refresh", { chats: opts.chats, messagesPerChat: opts.messagesPerChat, noWait: opts.noWait }, opts.profile, opts.json, opts.text)
+
+        process.exitCode = code
+
+        return code
+      },
+    }),
+    backfill: command("ask the phone for older messages in one chat", {
+      args: [{ name: "chat", description: "chat id or name", optional: true }],
+      options: {
+        count: int({ description: "how many older messages (default 50, max 100)" }),
+        "no-wait": bool({ description: "return immediately instead of waiting for the phone" }),
+        json: jsonOpt, text: textOpt, profile: profileOpt,
+      },
+      handler: async (opts, args) => {
+        const code = await handleHubCommands("backfill", { chat: args[0], count: opts.count, noWait: opts.noWait }, opts.profile, opts.json, opts.text)
 
         process.exitCode = code
 
@@ -1063,7 +1116,7 @@ const ACCOUNT_SUBCOMMANDS = ["create", "list", "select", "update", "delete", "st
 // always printed (double quotes, not the library's single quotes).
 const KNOWN_COMMANDS = new Set([
   "status", "chats", "groups", "group", "read", "search", "watch",
-  "draft", "send", "queue", "token", "account", "daemon", "sidecar",
+  "draft", "send", "queue", "token", "refresh", "backfill", "account", "daemon", "sidecar",
   "migrate", "import", "tui", "mcp", "pair", "unlink", "doctor", "snapshot", "version",
   "help", "--help", "-h", "--version", "-v",
 ])

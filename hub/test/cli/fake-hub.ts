@@ -165,6 +165,12 @@ export async function startFakeHub(opts: FakeHubOptions = {}): Promise<FakeHub> 
       case "search":
         sock.write(JSON.stringify({ id: req.id, result: [MESSAGES[1]] }) + "\n")
         return
+      case "refresh":
+        sock.write(JSON.stringify({ id: req.id, result: { state: "answered", conversations: 3, messages: 12, has_more: false } }) + "\n")
+        return
+      case "backfill":
+        sock.write(JSON.stringify({ id: req.id, result: { state: "answered", conversations: 1, messages: 40, has_more: true } }) + "\n")
+        return
       case "draft.put":
         sock.write(JSON.stringify({ id: req.id, result: DRAFTS[0] }) + "\n")
         return

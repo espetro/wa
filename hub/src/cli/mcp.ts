@@ -223,6 +223,43 @@ export const TOOLS: ToolDefinition[] = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: "wa_refresh",
+    title: "Refresh messages",
+    description:
+      "Ask the primary phone for the newest messages of recent chats. This is the way to repair " +
+      "gaps after the device was offline: the phone answers asynchronously, so `state` may be " +
+      "`requested` (call again later), `answered` (new messages were imported; read them with " +
+      "wa_read), `timeout` (the phone did not answer; check wa_status), `offline`, `cooldown` or " +
+      "`in_flight`. Returns metadata only, never message content.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chats: { type: "number", description: "how many recent chats (default 10, max 50)" },
+        messagesPerChat: { type: "number", description: "messages per chat (default 10, max 50)" },
+        wait: { type: "boolean", description: "wait briefly for the phone's answer (default true)" },
+      },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "wa_backfill",
+    title: "Backfill older messages",
+    description:
+      "Ask the primary phone for older messages in one chat, paging backwards from the oldest " +
+      "stored message. Same `state` values as wa_refresh; `has_more` says whether another call " +
+      "can go further back. Returns metadata only, never message content.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chat: { type: "string", description: "chat id or name" },
+        count: { type: "number", description: "how many older messages (default 50, max 100)" },
+        wait: { type: "boolean", description: "wait briefly for the phone's answer (default true)" },
+      },
+      required: ["chat"],
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: "wa_draft_put",
     title: "Save a draft",
     description:
@@ -517,6 +554,21 @@ export async function callTool(
       const chat = strArg(args.chat)
       if (chat) params.chat = chat
       return client.call("search", params)
+    }
+    case "wa_refresh": {
+      const params: Record<string, unknown> = {}
+      if (typeof args.chats === "number") params.chats = args.chats
+      if (typeof args.messagesPerChat === "number") params.messagesPerChat = args.messagesPerChat
+      params.wait = args.wait !== false
+      return client.call("refresh", params)
+    }
+    case "wa_backfill": {
+      const chat = strArg(args.chat)
+      if (!chat) throw new HubError("bad_request", "wa_backfill needs a chat")
+      const params: Record<string, unknown> = { chat }
+      if (typeof args.count === "number") params.count = args.count
+      params.wait = args.wait !== false
+      return client.call("backfill", params)
     }
     case "wa_draft_put": {
       const chat = strArg(args.chat)

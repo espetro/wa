@@ -17,6 +17,8 @@ test("MCP tool list has NO send or approve tool", () => {
     "wa_chats",
     "wa_read",
     "wa_search",
+    "wa_refresh",
+    "wa_backfill",
     "wa_draft_put",
     "wa_draft_list",
     "wa_draft_discard",
