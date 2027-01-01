@@ -6,7 +6,7 @@
     "bottom": "Ende",
     "copy_msgs": "Auswahl oder aktuelle Nachricht kopieren",
     "copy_name": "Chatnamen kopieren",
-    "delete_msg": "Nachricht löschen",
+    "delete_msg": "Nachrichten löschen",
     "discard_draft": "Entwurf verwerfen",
     "down": "nach unten",
     "extend_down": "Auswahl nach unten erweitern",
@@ -36,7 +36,14 @@
     "command_center": "die Befehlszentrale",
     "mark_unread": "als ungelesen markieren",
     "toggle_layout": "Layout wechseln (flach/gruppiert)",
-    "sync": "Chats mit WhatsApp synchronisieren"
+    "sync": "Chats mit WhatsApp synchronisieren",
+    "backfill_messages": "ältere Nachrichten nachladen",
+    "cancel_reply": "Antwort abbrechen",
+    "pin_chat": "Chat anheften",
+    "refresh_messages": "Nachrichten aktualisieren",
+    "reply_msg": "auf Nachricht antworten",
+    "unarchive_chat": "dearchivieren",
+    "unpin_chat": "Chat loslösen"
   },
   "composer": {
     "compose": "schreiben",
@@ -48,7 +55,8 @@
     "queued": "in Warteschlange, Versand in {seconds} s",
     "sending": "wird gesendet…",
     "staleDraft": "neue Nachricht seit diesem Entwurf",
-    "staleDraftDiscard": "neue Nachricht seit diesem Entwurf; erst verwerfen (x)"
+    "staleDraftDiscard": "neue Nachricht seit diesem Entwurf; erst verwerfen (x)",
+    "replyingTo": "Antwort an {name}: {preview}"
   },
   "dialog": {
     "authBigger": "Terminal vergrößern, um den QR-Code anzuzeigen",
@@ -71,7 +79,15 @@
     "commandCenterEmpty": "keine Befehle passen",
     "commandCenterSearch": "tippen zum Suchen…",
     "commands": "Befehle",
-    "suggested": "Vorgeschlagen"
+    "suggested": "Vorgeschlagen",
+    "deleteEveryoneUnavailable": "nur deine letzten Nachrichten können für alle gelöscht werden",
+    "deleteForEveryone": "Für alle löschen",
+    "deleteForMe": "Für mich löschen",
+    "deleteInChat": "in {chat}",
+    "deleteKeys": "↑↓ wählen · enter bestätigen · esc abbrechen",
+    "deleteQuestionMany": "{count, plural, one {# Nachricht löschen?} other {# Nachrichten löschen?}}",
+    "deleteQuestionOne": "Nachricht löschen?",
+    "deleteTitle": "Nachrichten löschen"
   },
   "footer": {
     "auth": "r qr · c Code · o abmelden · esc schließen",
@@ -81,7 +97,9 @@
     "filter": "tippen zum Filtern · enter wählen · esc leeren",
     "send": "enter senden",
     "health": "r aktualisieren · esc schließen",
-    "commandCenter": "tippen zum Suchen · enter ausführen · esc schließen"
+    "commandCenter": "tippen zum Suchen · enter ausführen · esc schließen",
+    "cancelReply": "esc Antwort abbrechen",
+    "delete": "↑↓ wählen · enter bestätigen · esc abbrechen"
   },
   "hint": {
     "copy": "kopieren",
@@ -92,7 +110,10 @@
     "open": "öffnen",
     "pane": "Bereich",
     "palette": "Befehle",
-    "filter": "filtern"
+    "filter": "filtern",
+    "delete": "löschen",
+    "deleteSelected": "{count} löschen",
+    "reply": "antworten"
   },
   "list": {
     "empty": "keine Chats",
@@ -118,7 +139,6 @@
     "authUnsupported": "dieser Hub kann noch nicht verknüpfen oder trennen (wa pair verwenden)",
     "copied": "{count, plural, one {# Nachricht kopiert} other {# Nachrichten kopiert}}",
     "copiedName": "Chatname kopiert",
-    "deleteUnsupported": "Löschen wird vom Hub noch nicht unterstützt",
     "discarded": "Entwurf verworfen",
     "linked": "verknüpft",
     "loggedOut": "abgemeldet",
@@ -133,7 +153,25 @@
     "noChatSelected": "kein Chat ausgewählt",
     "newMessage": "Neue Nachricht in {name}",
     "synced": "mit WhatsApp synchronisiert",
-    "syncing": "synchronisiere mit WhatsApp..."
+    "syncing": "synchronisiere mit WhatsApp...",
+    "backfillRequested": "Nachladen angefordert; ältere Nachrichten kommen über die Verlaufssynchronisierung",
+    "backfilling": "ältere Nachrichten von WhatsApp anfordern...",
+    "chatPinned": "Chat angeheftet",
+    "chatUnpinned": "Chat gelöst",
+    "deleteFailed": "keine Nachrichten gelöscht",
+    "deletePartial": "{deleted} gelöscht · {failed} fehlgeschlagen",
+    "deletedForEveryone": "{count, plural, one {# Nachricht für alle gelöscht} other {# Nachrichten für alle gelöscht}}",
+    "deletedForMe": "{count, plural, one {# Nachricht für mich gelöscht} other {# Nachrichten für mich gelöscht}}",
+    "deleting": "Nachrichten werden gelöscht...",
+    "noDeleteTarget": "keine Nachrichten zum Löschen",
+    "noReplyTarget": "keine Nachricht zum Antworten",
+    "refresh": {
+      "cooldown": "Aktualisierung pausiert nach unbeantworteten Anfragen",
+      "in_flight": "eine Aktualisierung wartet bereits auf das Handy"
+    },
+    "refreshRequested": "Aktualisierung angefordert; neue Nachrichten kommen über die Verlaufssynchronisierung",
+    "refreshing": "neueste Nachrichten von WhatsApp anfordern...",
+    "replyCancelled": "Antwort abgebrochen"
   },
   "status": {
     "chats": "{count, plural, one {# Chat} other {# Chats}}",
@@ -165,7 +203,8 @@
     "replyTo": "Antwort auf {id}",
     "today": "Heute",
     "yesterday": "Gestern",
-    "you": "du"
+    "you": "du",
+    "deleted": "Nachricht gelöscht"
   },
   "health": {
     "hint": {

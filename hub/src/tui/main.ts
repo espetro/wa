@@ -27,7 +27,7 @@ import { qrCells, qrMatrix } from "./qr.ts"
 import { type Emoji, closedShortcode, emojiMatches, trailingQuery } from "./emoji.ts"
 import { type ActionId, ACTIONS, buildKeymap, configPath as defaultConfigPath, loadKeyConfig, typesText } from "./keymap.ts"
 import { type ChatListConfig, type ChatRow, type ChatSection, buildChatSections, chatRows, readChatListConfig, sectionIdOf, sectionTitle, sectionValue } from "./chatlist.ts"
-import { type Command, type CommandCenterState, type CommandSection, type CommandSpec, commandCenterCommands, commandCenterSections, emptyCommandCenter } from "./commandcenter.ts"
+import { type Command, type CommandCenterState, type CommandContext, type CommandSection, type CommandSpec, type ReplyTarget, commandCenterCommands, commandCenterSections, emptyCommandCenter } from "./commandcenter.ts"
 import { CommandPalette } from "./commandpalette.ts"
 import { type MruEntry, loadMru, mruIds, mruPath as defaultMruPath, mruRecord, saveMru } from "./mru.ts"
 import { type Toast, type ToastQueue, type ToastTone, advanceToasts, drawToast, emptyToasts, pushToast } from "./toast.ts"
@@ -113,7 +113,7 @@ export type DirectoryTab = "contacts" | "groups" | "communities"
 /** The transcript's ScrollArea handle, taken directly from tui's exported ScrollArea.Root. */
 export type TranscriptScrollApi = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"]
 /** `filter` is the list's filter input; `confirm` and the rest are dialogs over everything. */
-export type Mode = "normal" | "filter" | "confirm" | "auth" | "health" | "accounts" | "commandCenter"
+export type Mode = "normal" | "filter" | "confirm" | "delete" | "auth" | "health" | "accounts" | "commandCenter"
 
 export interface SendState {
   status: "idle" | "pending" | "queued" | "failed"
@@ -123,6 +123,17 @@ export interface SendState {
 }
 
 /** What the hub says about the WhatsApp link (`auth.state`). Not in the real hub yet: fixture only. */
+export interface DeleteConfirmState {
+  chat: string
+  chatName: string
+  ids: string[]
+  /** The first line of the single-message preview, when there is one. */
+  preview: string
+  /** 0 is Delete for me; 1 is Delete for everyone. */
+  index: number
+  everyone: boolean
+}
+
 export interface AuthInfo {
   state: "linked" | "unlinked" | "pairing"
   mode: "qr" | "code"
@@ -171,6 +182,10 @@ export interface TuiState {
   highlighted: string
   filter: string
   select: SelectState
+  /** The message the composer is answering; cleared on send, cancel or chat switch. */
+  reply: ReplyTarget | null
+  /** The delete confirmation currently open, or null. */
+  deleteConfirm: DeleteConfirmState | null
   auth: AuthState
   /** The composer's `:shortcode` picker: the highlighted row, and a query the user dismissed. */
   emoji: { index: number; dismissed: string }
@@ -292,19 +307,55 @@ const PALETTE_KEYWORDS: Partial<Record<string, string>> = {
   mark_unread: "unread read",
   auto_compose: "compose write reply",
   discard_draft: "draft agent discard",
-  delete_msg: "delete remove",
+  delete_msg: "delete remove messages",
+  reply_msg: "reply answer message",
+  cancel_reply: "cancel reply",
+  pin_chat: "pin unpin favorite chat",
+  refresh_messages: "refresh fetch latest messages history whatsapp phone",
+  backfill_messages: "backfill older history messages",
   auth: "login logout unlink link qr pair whatsapp sign out",
   health: "status diagnostics",
   accounts: "profile switch",
-  sync: "refresh sync whatsapp update resync",
+  sync: "sync chat settings app state pins archives read marks",
 }
+
+/** WhatsApp's delete-for-everyone window is not a wa promise; this is only the UX gate. */
+const DELETE_EVERYONE_WINDOW_S = 60 * 60 * 2 - 10 * 60
+
+function commandTargetMessages(context: CommandContext): MessageView[] {
+  const ids = new Set(context.selectedIds)
+  return context.messages.filter((message) => ids.has(message.id))
+}
+
+function replyTargetMessages(context: CommandContext): MessageView[] {
+  const targets = commandTargetMessages(context)
+  return targets.length === 1 && !targets[0]?.revoked && !(targets[0]?.id.startsWith("local-") ?? false) ? targets : []
+}
+
+function deletableMessages(context: CommandContext): MessageView[] {
+  return commandTargetMessages(context).filter((message) => !message.revoked && !message.id.startsWith("local-"))
+}
+
+function deleteEveryonePossible(context: CommandContext): boolean {
+  const targets = deletableMessages(context)
+  if (targets.length === 0) return false
+  const now = Math.floor(Date.now() / 1000)
+  return targets.every((message) => message.fromMe && now - message.time <= DELETE_EVERYONE_WINDOW_S)
+}
+
+const hasChat = (context: CommandContext): boolean => context.chat !== null
+const hasSection = (context: CommandContext): boolean => context.sectionId !== null
+const hasMessageTarget = (context: CommandContext): boolean => commandTargetMessages(context).length > 0
+const canReply = (context: CommandContext): boolean => context.pane === "thread" && context.draft === null && replyTargetMessages(context).length === 1
+const canDelete = (context: CommandContext): boolean => context.pane === "thread" && context.connected && deletableMessages(context).length > 0
 
 /**
  * The commands the command center offers, in the order it lists them.
  *
  * Every feature that lost its dedicated key lives here: the dialogs, the
  * chat and transcript commands, and the pane commands that still have keys
- * (their bindings show on the right of each row).
+ * (their bindings show on the right of each row). `when` is the availability
+ * predicate; a command that cannot run is not searchable either.
  */
 const COMMAND_SPECS: CommandSpec[] = [
   { id: "next_pane", description: "Move to the next pane", actionId: "next_pane" },
@@ -317,23 +368,51 @@ const COMMAND_SPECS: CommandSpec[] = [
   { id: "bottom", description: "Bottom of the list or transcript" },
   { id: "prev_page", description: "Page up" },
   { id: "next_page", description: "Page down" },
-  { id: "archive_chat", description: "Archive this chat" },
+  {
+    id: "archive_chat",
+    description: "Archive or unarchive this chat",
+    when: (context) => hasChat(context) || hasSection(context),
+    labelKey: (context) => (context.chat?.archived === true ? "unarchive_chat" : "archive_chat"),
+    suggested: (context) => hasChat(context) && context.chat.unread > 0,
+  },
+  {
+    id: "pin_chat",
+    description: "Pin or unpin this chat",
+    when: (context) => hasChat(context) && context.connected,
+    labelKey: (context) => (context.chat?.pinned === true ? "unpin_chat" : "pin_chat"),
+    keywords: "pin unpin favorite",
+    suggested: (context) => hasChat(context) && context.chat.pinned !== true,
+  },
   { id: "toggle_layout", description: "Flat or grouped chat list" },
   { id: "directory", description: "Contacts, groups and communities" },
-  { id: "directory_tab", description: "Next directory tab" },
-  { id: "select_mode", description: "Visual selection mode" },
-  { id: "mark_msg", description: "Mark a message" },
-  { id: "copy_msgs", description: "Copy the selection or message", actionId: "copy_msgs" },
-  { id: "copy_name", description: "Copy the chat name", actionId: "copy_name" },
-  { id: "mark_read", description: "Mark the chat read" },
-  { id: "mark_unread", description: "Mark the chat unread" },
-  { id: "auto_compose", description: "Focus the composer" },
-  { id: "discard_draft", description: "Discard the agent draft" },
-  { id: "delete_msg", description: "Delete a message" },
+  { id: "directory_tab", description: "Next directory tab", when: (context) => context.pane === "list" },
+  { id: "select_mode", description: "Visual selection mode", when: (context) => context.pane === "thread" },
+  { id: "mark_msg", description: "Mark a message", when: (context) => context.pane === "thread" && hasMessageTarget(context) },
+  { id: "copy_msgs", description: "Copy the selection or message", actionId: "copy_msgs", when: (context) => context.pane === "thread" && hasMessageTarget(context) },
+  { id: "copy_name", description: "Copy the chat name", actionId: "copy_name", when: (context) => context.pane !== "composer" },
+  { id: "reply_msg", description: "Reply to the message", actionId: "reply_msg", when: canReply, suggested: canReply },
+  { id: "delete_msg", description: "Delete the selected messages", actionId: "delete_msg", when: canDelete, suggested: canDelete },
+  { id: "cancel_reply", description: "Cancel the reply", when: (context) => context.replyTarget !== null },
+  { id: "mark_read", description: "Mark the chat read", when: hasChat },
+  { id: "mark_unread", description: "Mark the chat unread", when: hasChat },
+  { id: "auto_compose", description: "Focus the composer", when: hasChat },
+  { id: "discard_draft", description: "Discard the agent draft", when: (context) => context.draft !== null },
+  {
+    id: "refresh_messages",
+    description: "Fetch the latest messages from WhatsApp",
+    when: (context) => context.connected,
+    keywords: "refresh latest history phone",
+  },
+  {
+    id: "backfill_messages",
+    description: "Fetch older messages in this chat",
+    when: (context) => context.connected && hasChat(context),
+    keywords: "backfill older history",
+  },
   { id: "auth", description: "Log in or out of WhatsApp" },
   { id: "health", description: "Client health and diagnostics" },
   { id: "accounts", description: "The accounts and the one you act as" },
-  { id: "sync", description: "Sync chats with WhatsApp" },
+  { id: "sync", description: "Sync chat settings with WhatsApp" },
   { id: "quit", description: "Quit", actionId: "quit" },
 ]
 
@@ -434,6 +513,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     highlighted: "",
     filter: "",
     select: emptySelect(),
+    reply: null,
+    deleteConfirm: null,
     auth: { info: null, confirmLogout: false, busy: false },
     emoji: { index: 0, dismissed: "" },
     emojiOpen: false,
@@ -651,6 +732,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   function selectChat(chatId: string): void {
     if (!chatId) return
     state.select = emptySelect()
+    state.reply = null
+    state.deleteConfirm = null
     state.selectedChat = chatId
     const list = visibleChats()
     const index = list.findIndex((chat) => chat.id === chatId)
@@ -952,6 +1035,15 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       }
       return
     }
+    if (type === "messages_deleted") {
+      const data = ev.data && typeof ev.data === "object" ? (ev.data as Record<string, unknown>) : ev
+      const chat = str(data.chat)
+      const ids = Array.isArray(data.ids) ? data.ids.filter((id): id is string => typeof id === "string" && id !== "") : []
+      const mode = data.mode === "everyone" ? "everyone" : "me"
+      if (chat !== "" && ids.length > 0) applyDeletedLocally(chat, ids, mode)
+      void pollChats()
+      return
+    }
     if (type === "chats") {
       // App state moved on WhatsApp's side (or a sync ran): the chat list is
       // the truth again, so re-read it. The open transcript follows through
@@ -1027,18 +1119,20 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       return
     }
     const chatId = state.selectedChat
+    const reply = state.reply?.chat === chatId ? state.reply : null
     state.send = { status: "pending", text, queuedAt: state.now, error: "" }
     state.error = ""
     state.notice = t("notice.sending")
     redraw()
     try {
-      const result = await conn.call("send", { chat: chatId, text })
+      const result = await conn.call("send", { chat: chatId, text, ...(reply ? { replyTo: reply.messageId } : {}) })
       if (stopped) return
       if (result && typeof result === "object") {
         const r = result as Record<string, unknown>
         if (r.queued === true) {
           const sendsIn = num(r.sendsIn !== undefined ? r.sendsIn : r.sends_in, 0)
           state.send = { status: "queued", text, queuedAt: nowSeconds() + sendsIn, error: "" }
+          state.reply = null
           state.notice = t("composer.queued", { seconds: sendsIn })
           redraw()
           return
@@ -1047,6 +1141,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       if (state.composer === text) {
         state.composer = ""
       }
+      state.reply = null
       rememberSent(chatId, text)
       composerHistory.reset()
       state.send = { status: "idle", text: "", queuedAt: 0, error: "" }
@@ -1060,8 +1155,9 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         fromMe: true,
         text,
         time: nowSeconds(),
-        replyTo: "",
+        replyTo: reply?.messageId ?? "",
         hasMedia: false,
+        revoked: false,
       }
       const list = state.messages[chatId] ?? []
       state.messages[chatId] = [...list, local]
@@ -1295,10 +1391,41 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
    * Rebuilt on every draw: the keymap and the language follow the config
    * file, so the labels and the shortcut hints have to be read fresh.
    */
+  /** The small snapshot every command's availability and label reads. */
+  function commandContextNow(): CommandContext {
+    const pane = state.pane === "list" || state.pane === "thread" || state.pane === "composer" ? state.pane : "other"
+    const sectionId = pane === "list" ? sectionIdOf(state.highlighted) : null
+    let chatId = ""
+    if (pane === "list") {
+      chatId = sectionId === null ? state.highlighted || state.selectedChat : ""
+    } else {
+      chatId = state.selectedChat
+    }
+    const chat = state.chats.find((item) => item.id === chatId) ?? null
+    const selected = selectedIds()
+    const hasSelection = state.select.anchor !== "" || state.select.marked.length > 0 || state.select.visual
+    const selectedList = hasSelection ? [...selected] : state.select.cursor !== "" ? [state.select.cursor] : []
+    return {
+      pane,
+      mode: state.mode,
+      chat,
+      sectionId,
+      messages: openMessages(),
+      cursorId: state.select.cursor,
+      selectedIds: selectedList,
+      selectionCount: selectedList.length,
+      replyTarget: state.reply,
+      draft: currentDraft(),
+      connected: state.connection === "connected" && state.hubConnected,
+      canSend: state.canSend,
+    }
+  }
+
   function commandItems(): Command[] {
     return commandCenterCommands(
       keymap,
       COMMAND_SPECS,
+      commandContextNow(),
       (id) => t(`action.${id}`),
       (id) => PALETTE_KEYWORDS[id] ?? "",
     )
@@ -1525,8 +1652,13 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       else state.notice = t("notice.noAgentDraft")
     },
     delete_msg: () => {
-      state.notice = t("notice.deleteUnsupported")
+      if (state.pane === "thread") openDeleteConfirm()
+      else state.notice = t("notice.selectFirst")
     },
+    pin_chat: () => void pinCurrent(),
+    cancel_reply: () => cancelReply(),
+    refresh_messages: () => void refreshMessages(),
+    backfill_messages: () => void backfillMessages(),
     auth: () => void openAuth(),
     health: () => void openHealth(),
     accounts: () => void openAccounts(),
@@ -1737,6 +1869,152 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     state.notice = t("notice.copied", { count: chosen.length })
   }
 
+  /** Message ids the reply and delete commands may act on, oldest first. */
+  function actionTargetIds(): string[] {
+    ensureCursor()
+    const context = commandContextNow()
+    const ids = new Set(context.selectedIds)
+    return openMessages()
+      .filter((message) => ids.has(message.id) && !message.revoked && !message.id.startsWith("local-"))
+      .map((message) => message.id)
+  }
+
+  function replyTargetMessage(): MessageView | null {
+    const ids = actionTargetIds()
+    if (ids.length !== 1) return null
+    return openMessages().find((message) => message.id === ids[0]) ?? null
+  }
+
+  function startReply(): void {
+    const message = replyTargetMessage()
+    if (!message) {
+      state.notice = t("notice.noReplyTarget")
+      return
+    }
+    const chatId = viewChatId()
+    const preview = (message.revoked ? t("transcript.deleted") : message.text).replace(/\s+/g, " ").trim()
+    state.reply = {
+      chat: chatId,
+      messageId: message.id,
+      senderName: message.fromMe ? t("transcript.you") : message.senderName || message.sender,
+      preview: preview === "" && message.hasMedia ? t("transcript.media") : preview,
+    }
+    clearSelection()
+    setPane("composer")
+    state.notice = ""
+  }
+
+  function cancelReply(): void {
+    state.reply = null
+    state.notice = t("notice.replyCancelled")
+    redraw()
+  }
+
+  function openDeleteConfirm(): void {
+    const ids = actionTargetIds()
+    if (ids.length === 0) {
+      state.notice = t("notice.noDeleteTarget")
+      return
+    }
+    const chatId = viewChatId()
+    const chat = state.chats.find((item) => item.id === chatId)
+    const messages = openMessages().filter((message) => ids.includes(message.id))
+    const single = messages.length === 1 ? messages[0] : null
+    const preview = single === null ? "" : (single.revoked ? t("transcript.deleted") : single.text).replace(/\s+/g, " ").trim()
+    const now = Math.floor(Date.now() / 1000)
+    const everyone = messages.every((message) => message.fromMe && now - message.time <= DELETE_EVERYONE_WINDOW_S)
+    state.deleteConfirm = {
+      chat: chatId,
+      chatName: chat?.name ?? chatId,
+      ids,
+      preview,
+      index: 0,
+      everyone,
+    }
+    state.mode = "delete"
+    redraw()
+  }
+
+  function closeDeleteConfirm(): void {
+    state.mode = "normal"
+    state.deleteConfirm = null
+    redraw()
+  }
+
+  function deleteConfirmMode(): "me" | "everyone" {
+    const confirm = state.deleteConfirm
+    return confirm !== null && confirm.everyone && confirm.index === 1 ? "everyone" : "me"
+  }
+
+  function moveDeleteConfirm(delta: number): void {
+    const confirm = state.deleteConfirm
+    if (!confirm) return
+    if (!confirm.everyone) {
+      confirm.index = 0
+      return
+    }
+    confirm.index = (confirm.index + (delta > 0 ? 1 : -1) + 2) % 2
+  }
+
+  function deleteConfirmTargets(): MessageView[] {
+    const confirm = state.deleteConfirm
+    if (!confirm) return []
+    return (state.messages[confirm.chat] ?? []).filter((message) => confirm.ids.includes(message.id))
+  }
+
+  function applyDeletedLocally(chatId: string, ids: string[], mode: "me" | "everyone"): void {
+    const idSet = new Set(ids)
+    if (mode === "me") {
+      state.messages[chatId] = (state.messages[chatId] ?? []).filter((message) => !idSet.has(message.id))
+    } else {
+      state.messages[chatId] = (state.messages[chatId] ?? []).map((message) =>
+        idSet.has(message.id) ? { ...message, revoked: true, hasMedia: false } : message,
+      )
+    }
+    const selected = new Set(state.select.marked)
+    for (const id of ids) selected.delete(id)
+    state.select.marked = [...selected]
+    if (idSet.has(state.select.cursor)) {
+      const remaining = state.messages[chatId] ?? []
+      state.select.cursor = remaining[remaining.length - 1]?.id ?? ""
+      state.select.follow = true
+    }
+    clearSelection()
+  }
+
+  async function confirmDelete(mode: "me" | "everyone"): Promise<void> {
+    const confirm = state.deleteConfirm
+    if (!confirm) return
+    state.mode = "normal"
+    state.deleteConfirm = null
+    state.notice = t("notice.deleting")
+    redraw()
+    try {
+      const result = await conn.call("delete_messages", { chat: confirm.chat, ids: confirm.ids, mode })
+      if (stopped) return
+      const rawDeleted = result && typeof result === "object"
+        ? (result as Record<string, unknown>).deleted
+        : undefined
+      const deleted = Array.isArray(rawDeleted) ? rawDeleted.filter((id): id is string => typeof id === "string") : undefined
+      const failed = result && typeof result === "object" && Array.isArray((result as Record<string, unknown>).failed)
+        ? ((result as Record<string, unknown>).failed as unknown[]).length
+        : 0
+      const ids = deleted ?? confirm.ids
+      applyDeletedLocally(confirm.chat, ids, mode)
+      void pollChats()
+      if (ids.length === 0) {
+        state.notice = t("notice.deleteFailed")
+      } else if (failed > 0) {
+        state.notice = t("notice.deletePartial", { deleted: ids.length, failed })
+      } else {
+        state.notice = t(mode === "me" ? "notice.deletedForMe" : "notice.deletedForEveryone", { count: ids.length })
+      }
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
   /** The chat the list cursor names; a highlighted section header names the open chat instead. */
   function cursorChatId(): string {
     const id = state.pane === "list" ? state.highlighted || state.selectedChat : state.selectedChat
@@ -1824,6 +2102,73 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     redraw()
   }
 
+  /** Pins or unpins the chat the command center resolved, then re-sorts the list. */
+  async function pinCurrent(): Promise<void> {
+    const context = commandContextNow()
+    const chat = context.chat
+    if (!chat) {
+      state.notice = t("notice.noChatSelected")
+      return
+    }
+    const pinned = !chat.pinned
+    try {
+      await conn.call("pin_chat", { chat: chat.id, pinned })
+      if (stopped) return
+      chat.pinned = pinned
+      state.chats = sortChats(state.chats)
+      ensureHighlight()
+      state.notice = t(pinned ? "notice.chatPinned" : "notice.chatUnpinned")
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
+  /**
+   * Asks WhatsApp's primary phone for the newest messages. The call is
+   * fire-and-forget here: the phone answers asynchronously and the chats
+   * event or the next poll brings the imported rows in.
+   */
+  async function refreshMessages(): Promise<void> {
+    state.notice = t("notice.refreshing")
+    redraw()
+    try {
+      const result = await conn.call("refresh", { wait: false })
+      if (stopped) return
+      const stateName = result && typeof result === "object" ? str((result as Record<string, unknown>).state) : ""
+      state.notice = stateName === "cooldown" || stateName === "in_flight"
+        ? t(`notice.refresh.${stateName}`)
+        : t("notice.refreshRequested")
+      void pollChats()
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
+  /** Asks the phone for a page of messages older than this chat's local anchor. */
+  async function backfillMessages(): Promise<void> {
+    const chat = commandContextNow().chat
+    if (!chat) {
+      state.notice = t("notice.noChatSelected")
+      return
+    }
+    state.notice = t("notice.backfilling")
+    redraw()
+    try {
+      const result = await conn.call("backfill", { chat: chat.id, wait: false })
+      if (stopped) return
+      const stateName = result && typeof result === "object" ? str((result as Record<string, unknown>).state) : ""
+      state.notice = stateName === "cooldown" || stateName === "in_flight"
+        ? t(`notice.refresh.${stateName}`)
+        : t("notice.backfillRequested")
+      void pollChats()
+    } catch (err) {
+      if (!stopped) state.error = describeError(err)
+    }
+    redraw()
+  }
+
   function openHighlighted(): void {
     ensureHighlight()
     let chat = visibleChats().find((item) => item.id === state.highlighted)
@@ -1903,6 +2248,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       case "send_msg":
         void sendCurrent()
         return true
+      case "reply_msg":
+        if (state.pane === "thread") startReply()
+        else state.notice = t("notice.selectFirst")
+        return true
+      case "delete_msg":
+        if (state.pane === "thread") openDeleteConfirm()
+        else state.notice = t("notice.selectFirst")
+        return true
       case "leave_insert":
         setPane("thread")
         return true
@@ -1958,7 +2311,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     }
     if (key.event === "release") return false
     // Dialogs take their keys first; anything left over is swallowed so it cannot reach the panes.
-    if (state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
+    if (state.mode === "confirm" || state.mode === "delete" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return true
     if (state.mode === "commandCenter") return commandCenterKeys(key)
     if (state.mode === "filter") {
       if (key.name === "escape") return back()
@@ -1996,6 +2349,10 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
       // command, and a draft must not trap the user in the pane.
       if (keymap.action(key, "normal") === "command_center") {
         openCommandCenter()
+        return true
+      }
+      if (key.name === "escape" && state.reply) {
+        cancelReply()
         return true
       }
       const action = keymap.action(key, "insert")
@@ -2397,7 +2754,8 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
           root.api.setValue(state.composer)
         }
         const wanted = clamp(root.api.rows(inner), 1, maxRows)
-        const [transcriptRect, ruleRect, inputRect] = split(rest, "rows", [-1, 1, wanted])
+        const reply = state.reply?.chat === viewId ? state.reply : null
+        const [transcriptRect, ruleRect, inputRect] = split(rest, "rows", [-1, 1, wanted + (reply ? 1 : 0)])
         if (!transcriptRect || !ruleRect || !inputRect) return
         const theme = frame.theme
         const label = draft ? t(draft.stale ? "composer.draftStale" : "composer.draft", { agent: draft.agent }) : t("composer.compose")
@@ -2405,8 +2763,14 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
         const composerFocused = state.pane === "composer"
         drawRule(frame, ruleRect, `${composerFocused ? `${FOCUS_MARK} ` : ""}${label}`, labelStyle, status.text, theme[status.style], composerFocused ? theme.primary : undefined)
         drawTranscript(frame, transcriptRect)
-        text(frame, inputRect.x, inputRect.y, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
-        Textarea.Field(root, { x: inputRect.x + 2, y: inputRect.y, columns: inner, rows: wanted })
+        const inputY = inputRect.y + (reply ? 1 : 0)
+        if (reply) {
+          const line = { x: inputRect.x, y: inputRect.y, columns: inner, rows: 1 }
+          text(frame, inputRect.x, inputRect.y, "↩ ", theme.info, line)
+          text(frame, inputRect.x + 2, inputRect.y, truncate(t("composer.replyingTo", { name: reply.senderName, preview: reply.preview }), Math.max(1, inner - 2)), theme.muted, line)
+        }
+        text(frame, inputRect.x, inputY, "❯", state.pane === "composer" ? theme.primary : theme.muted, inputRect)
+        Textarea.Field(root, { x: inputRect.x + 2, y: inputY, columns: inner, rows: wanted })
       },
     )
   }
@@ -2813,11 +3177,89 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
     )
   }
 
+  /**
+   * The delete dialog: Delete for me is always the safe default; Delete for
+   * everyone is shown disabled with its reason when the selection cannot use
+   * it, the way the phone's own sheet explains the window.
+   */
+  function drawDeleteDialog(frame: Frame): void {
+    const confirm = state.deleteConfirm
+    const open = state.mode === "delete" && confirm !== null
+    Dialog.Root(
+      frame,
+      {
+        id: "delete",
+        label: t("dialog.deleteTitle"),
+        open,
+        title: ` ${t("dialog.deleteTitle")} `,
+        onOpenChange: (next) => {
+          if (!next && state.mode === "delete") closeDeleteConfirm()
+        },
+        keys: (key) => {
+          if (key.event === "release") return false
+          if (key.name === "up" || (key.name === "char" && key.text === "k")) {
+            moveDeleteConfirm(-1)
+            redraw()
+            return true
+          }
+          if (key.name === "down" || (key.name === "char" && key.text === "j")) {
+            moveDeleteConfirm(1)
+            redraw()
+            return true
+          }
+          if (key.name === "enter") {
+            void confirmDelete(deleteConfirmMode())
+            return true
+          }
+          if (key.name === "escape") {
+            closeDeleteConfirm()
+            return true
+          }
+          return false
+        },
+      },
+      (root) => {
+        if (!open || !confirm) return
+        const count = confirm.ids.length
+        const question = count === 1 ? t("dialog.deleteQuestionOne") : t("dialog.deleteQuestionMany", { count })
+        const width = Math.min(frame.rect.columns - 2, 58)
+        const height = Math.min(frame.rect.rows - 2, 10)
+        Dialog.Content(root, center(frame.rect, width, height), (content) => {
+          const inner = { x: content.rect.x + 1, y: content.rect.y, columns: Math.max(1, content.rect.columns - 2), rows: content.rect.rows }
+          const theme = frame.theme
+          let y = inner.y
+          const line = (value: string, style: StyleInput = theme.selected): void => {
+            if (y < inner.y + inner.rows) text(frame, inner.x, y, truncate(value, inner.columns), style, inner)
+            y += 1
+          }
+          line(question, theme.heading)
+          line(t("dialog.deleteInChat", { chat: confirm.chatName }), theme.muted)
+          if (confirm.preview !== "") line(confirm.preview, theme.muted)
+          y += 1
+          const options: { mode: "me" | "everyone"; label: string; enabled: boolean }[] = [
+            { mode: "me", label: t("dialog.deleteForMe"), enabled: true },
+            { mode: "everyone", label: t("dialog.deleteForEveryone"), enabled: confirm.everyone },
+          ]
+          options.forEach((option, index) => {
+            const selected = confirm.index === index && option.enabled
+            const style = selected ? focusStyle(theme) : option.enabled ? theme.selected : theme.muted
+            const marker = selected ? "▌" : " "
+            line(`${marker} ${option.label}`, style)
+          })
+          if (!confirm.everyone) line(t("dialog.deleteEveryoneUnavailable"), theme.muted)
+          const keysY = inner.y + inner.rows - 1
+          if (keysY > y) text(frame, inner.x, keysY, truncate(t("dialog.deleteKeys"), inner.columns), theme.muted, inner)
+        })
+      },
+    )
+  }
+
   function drawDialogs(frame: Frame): void {
     drawCommandCenterDialog(frame)
     drawAuthDialog(frame)
     drawHealthDialog(frame)
     drawAccountsDialog(frame)
+    drawDeleteDialog(frame)
     const confirmOpen = state.mode === "confirm"
     const draft = currentDraft()
     Dialog.Root(
@@ -2860,7 +3302,7 @@ export function createTui(opts: RunTuiOptions = {}): TuiController {
   /** Moves tui's focus to the pane the state names, once, after the frame's parts are drawn. */
   function applyFocus(frame: Frame): void {
     if (!focusDirty) return
-    if (state.mode === "confirm" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return
+    if (state.mode === "confirm" || state.mode === "delete" || state.mode === "auth" || state.mode === "health" || state.mode === "accounts") return
     const id = state.mode === "filter" ? "filter" : state.pane === "list" ? (state.directoryTabOpen ? "directory" : "chats") : state.pane === "thread" ? "transcript" : "composer"
     // The dirty flag stays set until the part's own onFocus clears it: a dialog
     // closing in the same frame restores the old focus after this runs, and a

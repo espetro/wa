@@ -242,7 +242,7 @@ export function transcriptRows(list: MessageView[], columns: number, now: number
       const quoted = truncate(`│ ${findQuoted(list, msg, t)}`, width)
       out.push({ kind: "quote", text: quoted, time: "", own: msg.fromMe, msgId: msg.id })
     }
-    const body = msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
+    const body = msg.revoked ? t("transcript.deleted") : msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
     const lines = wrap(body, width)
     if (lines.length === 0) lines.push("")
     for (const line of lines) out.push({ kind: "body", text: line, time: "", own: msg.fromMe, msgId: msg.id })
@@ -261,7 +261,7 @@ export function copyLine(msg: MessageView, t: Translate): string {
   const d = new Date(msg.time * 1000)
   const stamp = `${pad2n(d.getHours())}:${pad2n(d.getMinutes())}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`
   const who = msg.fromMe ? t("transcript.you") : msg.senderName || msg.sender
-  const body = msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
+  const body = msg.revoked ? t("transcript.deleted") : msg.text === "" && msg.hasMedia ? t("transcript.media") : msg.text
   return `[${stamp}] ${who}: ${body}`
 }
 
@@ -269,7 +269,10 @@ export function copyLine(msg: MessageView, t: Translate): string {
 function findQuoted(list: MessageView[], msg: MessageView, t: Translate): string {
   if (!msg.replyTo) return ""
   for (const other of list) {
-    if (other.id === msg.replyTo) return `${other.senderName || other.sender}: ${other.text.replace(/\s+/g, " ")}`
+    if (other.id === msg.replyTo) {
+      const quoted = other.revoked ? t("transcript.deleted") : other.text.replace(/\s+/g, " ")
+      return `${other.senderName || other.sender}: ${quoted}`
+    }
   }
   return t("transcript.replyTo", { id: msg.replyTo })
 }
@@ -455,6 +458,24 @@ function hintSegments(parts: readonly string[]): FooterSeg[] {
   return segs
 }
 
+/** The messages R and D may act on: the selection, or the cursor when nothing is selected. */
+function footerTargetMessages(state: TuiState): MessageView[] {
+  const list = state.messages[state.selectedChat] ?? []
+  const ids = new Set(state.select.marked)
+  if (state.select.anchor !== "") {
+    const anchor = list.findIndex((message) => message.id === state.select.anchor)
+    const cursor = list.findIndex((message) => message.id === state.select.cursor)
+    if (anchor >= 0 && cursor >= 0) {
+      for (let index = Math.min(anchor, cursor); index <= Math.max(anchor, cursor); index++) {
+        const id = list[index]?.id
+        if (id !== undefined) ids.add(id)
+      }
+    }
+  }
+  if (ids.size === 0 && state.select.cursor !== "") ids.add(state.select.cursor)
+  return list.filter((message) => ids.has(message.id) && !message.revoked && !message.id.startsWith("local-"))
+}
+
 /**
  * The footer: the hints of the focused pane centered over the width, the
  * shortcuts color-coded, and the version and the last update on the right.
@@ -493,21 +514,27 @@ export function drawFooter(frame: Frame, rect: Rect, state: TuiState, keymap: Ke
   let keyed = true
   if (state.mode === "commandCenter") { parts = [t("footer.commandCenter")]; keyed = false }
   else if (state.mode === "confirm") { parts = [t("footer.confirm")]; keyed = false }
+  else if (state.mode === "delete") { parts = [t("footer.delete")]; keyed = false }
   else if (state.mode === "health") { parts = [t("footer.health")]; keyed = false }
   else if (state.mode === "auth") { parts = [state.auth.confirmLogout ? t("dialog.authLogoutKeys") : state.auth.info?.state === "linked" ? t("dialog.authLinkedKeys") : t("footer.auth")]; keyed = false }
   else if (state.mode === "filter") { parts = [t("footer.filter")]; keyed = false }
   else if (state.pane === "composer" && state.emojiOpen) { parts = [t("footer.emoji")]; keyed = false }
   else if (state.pane === "composer") {
     parts = fitHintParts(
-      [t("footer.send"), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")])],
+      [t("footer.send"), ...(state.reply ? [t("footer.cancelReply")] : []), t("footer.emojiHint"), ...hintParts(keymap, [hint("next_pane", "hint.pane")])],
       room,
     )
   } else if (state.pane === "thread") {
     const picked = state.select.count
     const copyKey = keymap.bindings.copy_msgs[0] ?? "ctrl+c"
+    const targets = footerTargetMessages(state)
+    const replyKey = keymap.bindings.reply_msg[0] ?? "R"
+    const deleteKey = keymap.bindings.delete_msg[0] ?? "D"
     parts = fitHintParts(
       [
         moveHint,
+        ...(targets.length === 1 ? [`${replyKey} ${t("hint.reply")}`] : []),
+        ...(targets.length > 0 ? [`${deleteKey} ${targets.length > 1 ? t("hint.deleteSelected", { count: targets.length }) : t("hint.delete")}`] : []),
         `${copyKey} ${picked > 1 ? t("hint.copySelected", { count: picked }) : t("hint.copy")}`,
         `${keymap.bindings.extend_down[0] ?? "shift+down"} ${t("hint.extend")}`,
         ...hintParts(keymap, [

@@ -6,7 +6,7 @@
     "bottom": "fim",
     "copy_msgs": "copiar a seleção ou a mensagem atual",
     "copy_name": "copiar o nome da conversa",
-    "delete_msg": "apagar mensagem",
+    "delete_msg": "excluir mensagens",
     "discard_draft": "descartar rascunho",
     "down": "abaixo",
     "extend_down": "estender a seleção para baixo",
@@ -36,7 +36,14 @@
     "command_center": "o centro de comandos",
     "mark_unread": "marcar como não lida",
     "toggle_layout": "alternar layout (plano/agrupado)",
-    "sync": "sincronizar conversas com o WhatsApp"
+    "sync": "sincronizar conversas com o WhatsApp",
+    "backfill_messages": "recuperar mensagens antigas",
+    "cancel_reply": "cancelar resposta",
+    "pin_chat": "fixar conversa",
+    "refresh_messages": "atualizar mensagens",
+    "reply_msg": "responder à mensagem",
+    "unarchive_chat": "desarquivar",
+    "unpin_chat": "desafixar conversa"
   },
   "composer": {
     "compose": "escrever",
@@ -48,7 +55,8 @@
     "queued": "na fila, envio em {seconds}s",
     "sending": "enviando…",
     "staleDraft": "nova mensagem desde este rascunho",
-    "staleDraftDiscard": "nova mensagem desde este rascunho; descarte-o primeiro (x)"
+    "staleDraftDiscard": "nova mensagem desde este rascunho; descarte-o primeiro (x)",
+    "replyingTo": "respondendo a {name}: {preview}"
   },
   "dialog": {
     "authBigger": "Aumente o terminal para mostrar o código QR",
@@ -71,7 +79,15 @@
     "commandCenterEmpty": "nenhum comando corresponde",
     "commandCenterSearch": "digite para buscar…",
     "commands": "Comandos",
-    "suggested": "Sugeridos"
+    "suggested": "Sugeridos",
+    "deleteEveryoneUnavailable": "apenas suas mensagens recentes podem ser excluídas para todos",
+    "deleteForEveryone": "Excluir para todos",
+    "deleteForMe": "Excluir para mim",
+    "deleteInChat": "em {chat}",
+    "deleteKeys": "↑↓ escolher · enter confirmar · esc cancelar",
+    "deleteQuestionMany": "{count, plural, one {# mensagem para excluir?} other {# mensagens para excluir?}}",
+    "deleteQuestionOne": "Excluir mensagem?",
+    "deleteTitle": "excluir mensagens"
   },
   "footer": {
     "auth": "r qr · c código · o sair · esc fechar",
@@ -81,7 +97,9 @@
     "filter": "digite para filtrar · enter escolher · esc limpar",
     "send": "enter enviar",
     "health": "r atualizar · esc fechar",
-    "commandCenter": "digite para buscar · enter executar · esc fechar"
+    "commandCenter": "digite para buscar · enter executar · esc fechar",
+    "cancelReply": "esc cancelar resposta",
+    "delete": "↑↓ escolher · enter confirmar · esc cancelar"
   },
   "hint": {
     "copy": "copiar",
@@ -92,7 +110,10 @@
     "open": "abrir",
     "pane": "painel",
     "palette": "comandos",
-    "filter": "filtrar"
+    "filter": "filtrar",
+    "delete": "excluir",
+    "deleteSelected": "excluir {count}",
+    "reply": "responder"
   },
   "list": {
     "empty": "nenhuma conversa",
@@ -118,7 +139,6 @@
     "authUnsupported": "este hub ainda não consegue conectar nem desconectar (use wa pair)",
     "copied": "{count, plural, one {# mensagem copiada} other {# mensagens copiadas}}",
     "copiedName": "nome da conversa copiado",
-    "deleteUnsupported": "o hub ainda não oferece suporte a apagar",
     "discarded": "rascunho descartado",
     "linked": "conectado",
     "loggedOut": "sessão encerrada",
@@ -133,7 +153,25 @@
     "noChatSelected": "nenhum chat selecionado",
     "newMessage": "Nova mensagem em {name}",
     "synced": "sincronizado com o WhatsApp",
-    "syncing": "sincronizando com o WhatsApp..."
+    "syncing": "sincronizando com o WhatsApp...",
+    "backfillRequested": "recuperação solicitada; mensagens antigas chegam pela sincronização do histórico",
+    "backfilling": "pedindo mensagens antigas ao WhatsApp...",
+    "chatPinned": "conversa fixada",
+    "chatUnpinned": "conversa desafixada",
+    "deleteFailed": "nenhuma mensagem excluída",
+    "deletePartial": "{deleted} excluídas · {failed} com falha",
+    "deletedForEveryone": "{count, plural, one {# mensagem excluída para todos} other {# mensagens excluídas para todos}}",
+    "deletedForMe": "{count, plural, one {# mensagem excluída para mim} other {# mensagens excluídas para mim}}",
+    "deleting": "excluindo mensagens...",
+    "noDeleteTarget": "nenhuma mensagem para excluir",
+    "noReplyTarget": "nenhuma mensagem para responder",
+    "refresh": {
+      "cooldown": "atualização em pausa após solicitações sem resposta",
+      "in_flight": "uma atualização já está aguardando o telefone"
+    },
+    "refreshRequested": "atualização solicitada; novas mensagens chegam pela sincronização do histórico",
+    "refreshing": "pedindo mensagens recentes ao WhatsApp...",
+    "replyCancelled": "resposta cancelada"
   },
   "status": {
     "chats": "{count, plural, one {# conversa} other {# conversas}}",
@@ -165,7 +203,8 @@
     "replyTo": "resposta a {id}",
     "today": "Hoje",
     "yesterday": "Ontem",
-    "you": "você"
+    "you": "você",
+    "deleted": "mensagem excluída"
   },
   "health": {
     "hint": {

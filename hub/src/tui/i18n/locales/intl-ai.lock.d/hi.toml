@@ -152,6 +152,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.backfill_messages"]
+value = "पुराने संदेश लाएँ"
+source_hash = "661a4293897ce85d8400e6d459a124f2032b9df5"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."action.bottom"]
 value = "अंत"
 source_hash = "c03e9099aad17cb58e4fff1d93d751105735c9c2"
@@ -159,6 +167,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.cancel_reply"]
+value = "जवाब रद्द करें"
+source_hash = "dea21eac2e3bbe38b216006fbe02fc7edbebe21d"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."action.command_center"]
 value = "कमांड सेंटर"
@@ -184,12 +200,12 @@ model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
 [entries."action.delete_msg"]
-value = "मैसेज हटाएँ"
-source_hash = "59815a2b4b6746da7c39025d1b702aa57973b526"
+value = "संदेश हटाएँ"
+source_hash = "73504780bc3b6a01a4abb1192f3c8a07a05a3a37"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2027-01-01T23:12:09Z"
 
 [entries."action.directory"]
 value = "निर्देशिका: संपर्क, समूह, समुदाय"
@@ -334,6 +350,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."action.pin_chat"]
+value = "चैट पिन करें"
+source_hash = "f9ea7e823a34c0cbcd67fd05037408c92fb5eb34"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."action.prev_chat"]
 value = "पिछली चैट"
 source_hash = "d1fff5ab36ef30261fe26729de131a3818c632cb"
@@ -365,6 +389,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.refresh_messages"]
+value = "संदेश रीफ़्रेश करें"
+source_hash = "9ecd25638640f65c05fbc35eb9b757acf0c64fa9"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."action.reply_msg"]
+value = "संदेश का जवाब दें"
+source_hash = "b57c981ad0a9d07a78681c1c1efb804f9072cf16"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."action.select_mode"]
 value = "विज़ुअल मोड: j/k चयन बढ़ाते हैं"
@@ -405,6 +445,22 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."action.unarchive_chat"]
+value = "संग्रह से निकालें"
+source_hash = "549550b00cb1c17506374d695c979346b1c724e0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."action.unpin_chat"]
+value = "चैट अनपिन करें"
+source_hash = "3cbebe290610c081325c511c75f7d6851f1a508c"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."action.up"]
 value = "ऊपर"
@@ -469,6 +525,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."composer.replyingTo"]
+value = "{name} को जवाब: {preview}"
+source_hash = "1789d4b7942ba70b2cdeebf8a70a8914ddae5b1f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."composer.sending"]
 value = "भेजा जा रहा है…"
@@ -614,6 +678,70 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-30T12:40:39Z"
 
+[entries."dialog.deleteEveryoneUnavailable"]
+value = "केवल आपके हाल के संदेश सभी के लिए हटाए जा सकते हैं"
+source_hash = "c52cdf1567ca34f40dcc4154923a4a26e102af47"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteForEveryone"]
+value = "सभी के लिए हटाएँ"
+source_hash = "e055a8d6ad416538613ccf385d36401059157ebd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteForMe"]
+value = "मेरे लिए हटाएँ"
+source_hash = "7eeed68ef2c22fd477b340d9f568d7e07ecf6c6a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteInChat"]
+value = "{chat} में"
+source_hash = "828b36d2727ea6d8a693cd1f04167e05f2563c70"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteKeys"]
+value = "↑↓ चुनें · enter पुष्टि करें · esc रद्द करें"
+source_hash = "b1588f33f884251474f9a32f4106b7f329bc3eb0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteQuestionMany"]
+value = "{count, plural, one {# संदेश हटाने हैं?} other {# संदेश हटाने हैं?}}"
+source_hash = "c49071ac64bdff0d890db9ffa0c0acd8138db19e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:18:37Z"
+
+[entries."dialog.deleteQuestionOne"]
+value = "संदेश हटाएँ?"
+source_hash = "d536cfe924cd7fa6dfb6df3d9efdbad1de926acd"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."dialog.deleteTitle"]
+value = "संदेश हटाएँ"
+source_hash = "73504780bc3b6a01a4abb1192f3c8a07a05a3a37"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."dialog.discardKeys"]
 value = "y हटाएँ · n या esc रखें"
 source_hash = "c4166c856a5e8bd11d333c198842dc52206a2d23"
@@ -705,6 +833,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."footer.cancelReply"]
+value = "esc जवाब रद्द करें"
+source_hash = "48038e97af5f6bcfbe662d34b02be8d9b0b034a2"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."footer.commandCenter"]
 value = "खोजने के लिए टाइप करें · enter चलाएँ · esc बंद करें"
 source_hash = "9970e65f0aa028a7fea9b92b0ce3475529715846"
@@ -720,6 +856,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."footer.delete"]
+value = "↑↓ चुनें · enter पुष्टि करें · esc रद्द करें"
+source_hash = "b1588f33f884251474f9a32f4106b7f329bc3eb0"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."footer.emoji"]
 value = "↑↓ चुनें · enter डालें · esc बंद करें"
@@ -1055,6 +1199,22 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."hint.delete"]
+value = "हटाएँ"
+source_hash = "9485989ff514b5106b7738850fd73c23e8c1e3f7"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."hint.deleteSelected"]
+value = "{count} हटाएँ"
+source_hash = "40f15b27b23cef0ff92ea01c7fc2477fd2605d97"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."hint.extend"]
 value = "चुनें"
 source_hash = "81448fe273247b533b9f018e96c158cab7901247"
@@ -1102,6 +1262,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."hint.reply"]
+value = "जवाब दें"
+source_hash = "a5dfd1e2a15413c239c56947f6e8790101036d25"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."list.empty"]
 value = "कोई चैट नहीं"
@@ -1247,6 +1415,38 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.backfillRequested"]
+value = "बैकफ़िल का अनुरोध किया गया; पुराने संदेश इतिहास सिंक से आते हैं"
+source_hash = "7d296f705ad62ceab063a514470107e3737ec920"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.backfilling"]
+value = "WhatsApp से पुराने संदेश माँगे जा रहे हैं..."
+source_hash = "1c58b686d4be26167d3346f9426056998d407d60"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.chatPinned"]
+value = "चैट पिन किया गया"
+source_hash = "7e6224d41bbdf5d204a0c13ea82fcef8652a2f41"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.chatUnpinned"]
+value = "चैट अनपिन किया गया"
+source_hash = "84e2d7b1b1c8e4e6c60fbd97ca9fa073846bdb5a"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.copied"]
 value = "{count, plural, one {# मैसेज कॉपी किया गया} other {# मैसेज कॉपी किए गए}}"
 source_hash = "050de2521e7dd1340babe8914ff7803618db225b"
@@ -1263,13 +1463,45 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
-[entries."notice.deleteUnsupported"]
-value = "hub अभी हटाने का समर्थन नहीं करता"
-source_hash = "55d969c78ac531b187b9f231bb022c6b4d10bc25"
+[entries."notice.deleteFailed"]
+value = "कोई संदेश नहीं हटाया गया"
+source_hash = "1ffb23a4569067d0f38bd6a1e890504bf193cd07"
 origin = "ai"
 reviewed = false
 model = "replay"
-updated_at = "2026-12-14T21:21:02Z"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletePartial"]
+value = "{deleted} हटाए गए · {failed} विफल"
+source_hash = "888ee02687a636544c36c2d8e8d5db271e72e2ef"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletedForEveryone"]
+value = "{count, plural, one {# संदेश सभी के लिए हटाया गया} other {# संदेश सभी के लिए हटाए गए}}"
+source_hash = "b0652d9d9dc2ad3683ac91b0208e0a2c9d18bf1b"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deletedForMe"]
+value = "{count, plural, one {# संदेश मेरे लिए हटाया गया} other {# संदेश मेरे लिए हटाए गए}}"
+source_hash = "154de21b4cb5152cd23e500f5da6728787728b01"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.deleting"]
+value = "संदेश हटाए जा रहे हैं..."
+source_hash = "ce6f1512d56f43646f8d98bc400e78b88df303be"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."notice.discarded"]
 value = "ड्राफ़्ट हटा दिया गया"
@@ -1319,6 +1551,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-29T16:34:23Z"
 
+[entries."notice.noDeleteTarget"]
+value = "हटाने के लिए कोई संदेश नहीं"
+source_hash = "346168f9045bdff90b1eca73f8d9bc2425402f2e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.noMessages"]
 value = "चुनने के लिए कोई मैसेज नहीं"
 source_hash = "bb62aedb517fca91096482c0a0acb4005c530d45"
@@ -1327,6 +1567,14 @@ reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
 
+[entries."notice.noReplyTarget"]
+value = "जवाब देने के लिए कोई संदेश नहीं"
+source_hash = "a0965e10c0e5dad1abd122c25571ab32805907cc"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
 [entries."notice.noUnread"]
 value = "कोई अपठित चैट नहीं"
 source_hash = "32947c06a5c36dee94c4df01ab085546c05b1e67"
@@ -1334,6 +1582,46 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-14T21:21:02Z"
+
+[entries."notice.refresh.cooldown"]
+value = "बिना जवाब के अनुरोधों के बाद रीफ़्रेश ठंडा हो रहा है"
+source_hash = "b0f5e4fb6575b0f58d9368b7c179d9066e5830ce"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refresh.in_flight"]
+value = "एक रीफ़्रेश पहले से फ़ोन की प्रतीक्षा कर रहा है"
+source_hash = "520cc74cd0f476a5296812cb164399b01f649ec4"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refreshRequested"]
+value = "रीफ़्रेश का अनुरोध किया गया; नए संदेश इतिहास सिंक से आते हैं"
+source_hash = "1791379cc74d77c5fda8d0b8441e3e639d36851e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.refreshing"]
+value = "WhatsApp से हाल के संदेश माँगे जा रहे हैं..."
+source_hash = "c10ca78598b081ab9476de849b8497a8f489823e"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
+
+[entries."notice.replyCancelled"]
+value = "जवाब रद्द किया गया"
+source_hash = "6f4ba2f61b073b9c4837c24f82903df97ef1b157"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."notice.selectFirst"]
 value = "पहले कोई चैट खोलें और उसके मैसेज तक पहुँचने के लिए tab दबाएँ"
@@ -1532,6 +1820,14 @@ origin = "ai"
 reviewed = false
 model = "replay"
 updated_at = "2026-12-15T13:08:41Z"
+
+[entries."transcript.deleted"]
+value = "संदेश हटा दिया गया"
+source_hash = "ee9511e05985b22f1259e379f8082e613bbf835f"
+origin = "ai"
+reviewed = false
+model = "replay"
+updated_at = "2027-01-01T23:11:28Z"
 
 [entries."transcript.empty"]
 value = "कोई मैसेज नहीं"

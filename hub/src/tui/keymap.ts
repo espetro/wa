@@ -39,6 +39,8 @@ export const ACTIONS = {
   extend_down: { nchat: "extend_down", keys: ["shift+down"], description: "extend selection down", scope: "normal" },
   extend_up: { nchat: "extend_up", keys: ["shift+up"], description: "extend selection up", scope: "normal" },
   copy_msgs: { nchat: "copy_msgs", keys: ["c"], description: "copy selection or current message", scope: "normal" },
+  reply_msg: { nchat: "reply_msg", keys: ["R"], description: "reply to message", scope: "normal" },
+  delete_msg: { nchat: "delete_msg", keys: ["D"], description: "delete messages", scope: "normal" },
   copy_name: { nchat: "copy_name", keys: ["ctrl+shift+c"], description: "copy chat name", scope: "normal" },
   // Composer scope. The Textarea component owns Enter (send) and Shift+Enter, Alt+Enter and
   // Ctrl+J (newline) itself, so those defaults are display-only; a remapped send_msg key and
